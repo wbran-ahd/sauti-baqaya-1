@@ -1,0 +1,6 @@
+{
+  "name": "Sauti Baqaya (صوتی بقیہ)",
+  "description": "مشترکہ فیملی کھاتہ — آواز اور دستی اندراج کے ساتھ ریئل ٹائم گھریلو حساب کتاب",
+  "requestFramePermissions": ["microphone", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

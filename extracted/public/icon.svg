@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#e7e3de" />
+      <stop offset="55%" stop-color="#dcdad9" />
+      <stop offset="100%" stop-color="#cfc8c1" />
+    </linearGradient>
+    <linearGradient id="auraGrad" x1="120" y1="112" x2="392" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="50%" stop-color="#a855f7" />
+      <stop offset="100%" stop-color="#f97316" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)" />
+  <rect x="24" y="24" width="464" height="464" rx="92" stroke="#ffffff" stroke-opacity="0.7" stroke-width="6" />
+  <rect x="128" y="106" width="256" height="8" rx="4" fill="url(#auraGrad)" />
+  <!-- Minimal ink wallet + coin emblem matching Sauti Baqaya icons -->
+  <path d="M132 212C132 192 148 176 168 176H344C364 176 380 192 380 212V344C380 364 364 380 344 380H168C148 380 132 364 132 344V212Z" fill="#faf9f8" stroke="#1e293b" stroke-width="14" stroke-linejoin="round" />
+  <path d="M140 206L290 156C308 150 328 162 332 180" stroke="#1e293b" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" />
+  <rect x="296" y="256" width="96" height="54" rx="14" fill="#f2f0ee" stroke="#1e293b" stroke-width="12" />
+  <circle cx="328" cy="283" r="9" fill="#1e293b" />
+  <circle cx="212" cy="278" r="34" fill="#f1f5f9" stroke="#1e293b" stroke-width="12" />
+  <path d="M212 260V296M196 278H228" stroke="#0f766e" stroke-width="10" stroke-linecap="round" />
+</svg>

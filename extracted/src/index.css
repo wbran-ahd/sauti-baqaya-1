@@ -1,0 +1,44 @@
+@import "tailwindcss";
+
+@keyframes sbAuraDrift {
+  0% {
+    background-position: 0% 50%;
+    opacity: 0.72;
+  }
+  50% {
+    background-position: 50% 50%;
+    opacity: 0.9;
+  }
+  100% {
+    background-position: 100% 50%;
+    opacity: 0.76;
+  }
+}
+
+.sb-aura-line {
+  background: linear-gradient(
+    90deg,
+    rgba(239, 68, 68, 0.72) 0%,
+    rgba(245, 158, 11, 0.72) 16%,
+    rgba(16, 185, 129, 0.72) 34%,
+    rgba(56, 189, 248, 0.68) 54%,
+    rgba(168, 85, 247, 0.68) 74%,
+    rgba(244, 63, 94, 0.72) 90%,
+    rgba(239, 68, 68, 0.72) 100%
+  );
+  background-size: 260% 100%;
+  animation: sbAuraDrift 7s ease-in-out infinite alternate;
+}
+
+.sb-aura-glow {
+  background: linear-gradient(
+    90deg,
+    rgba(239, 68, 68, 0.45) 0%,
+    rgba(250, 204, 21, 0.45) 22%,
+    rgba(34, 197, 94, 0.45) 45%,
+    rgba(56, 189, 248, 0.42) 68%,
+    rgba(239, 68, 68, 0.45) 100%
+  );
+  background-size: 260% 100%;
+  animation: sbAuraDrift 7s ease-in-out infinite alternate;
+}

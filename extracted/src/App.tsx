@@ -1,0 +1,2174 @@
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { User as FirebaseUser, onAuthStateChanged } from "firebase/auth";
+import {
+  collection,
+  doc,
+  setDoc,
+  deleteDoc,
+  onSnapshot,
+  getDocs,
+  getDoc,
+  query,
+  where,
+  serverTimestamp,
+  updateDoc,
+} from "firebase/firestore";
+import { Mic, ShieldAlert, WifiOff } from "lucide-react";
+import {
+  auth,
+  db,
+  testConnection,
+  signInWithGoogle,
+  signOutUser,
+  OperationType,
+  handleFirestoreError,
+} from "./firebase";
+import {
+  ADMIN_PERMISSIONS,
+  ArchivedMonth,
+  DEFAULT_MEMBER_PERMISSIONS,
+  EntryType,
+  FAMILY_MEMBERS,
+  FamilyMember,
+  INITIAL_ENTRIES,
+  INITIAL_MEMBERS,
+  LedgerEntry,
+  MemberPermissions,
+  buildArchivedMonthReportText,
+  buildReportText,
+  computeMemberBreakdown,
+  computeTotals,
+  createEntryId,
+  decodeQrPayload,
+  filterEntries,
+  formatEntryTimestamp,
+  formatPKR,
+  getNextMonthKeyAndLabel,
+  getSystemCurrentMonthInfo,
+  normalizePermissions,
+  parseVoiceCommand,
+  sanitizeText,
+} from "./utils/ledger";
+import {
+  BaqiWalletCoinsIcon,
+  JamaBundleHandIcon,
+  KharchaTransferHandsIcon,
+} from "./components/SketchIcons";
+import { LedgerDetailCard } from "./components/LedgerDetailCard";
+import {
+  FamilyMembersModal,
+  ManualAddModal,
+  QrCodeModal,
+  VoiceInputModal,
+} from "./components/Modals";
+import { QrScannerPanel } from "./components/QrScannerPanel";
+import { useOnlineStatus, usePWAInstall } from "./hooks/usePWA";
+
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+  [index: number]: SpeechRecognitionAlternativeLike;
+}
+
+interface SpeechRecognitionEventLike {
+  resultIndex: number;
+  results: ArrayLike<SpeechRecognitionResultLike>;
+}
+
+interface SpeechRecognitionInstance {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onstart: (() => void) | null;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+interface SpeechRecognitionConstructor {
+  new (): SpeechRecognitionInstance;
+}
+
+declare global {
+  interface Window {
+    SpeechRecognition?: SpeechRecognitionConstructor;
+    webkitSpeechRecognition?: SpeechRecognitionConstructor;
+  }
+}
+
+interface ActiveMemberSession {
+  memberId: string;
+  memberName: string;
+  inviteCode: string;
+  familyId?: string;
+  permissions: MemberPermissions;
+}
+
+const STORAGE_KEYS = {
+  entries: "sb_local_entries_v1",
+  members: "sb_local_members_v1",
+  archives: "sb_local_archives_v1",
+  monthMeta: "sb_local_month_meta_v1",
+  budget: "sb_local_budget_v1",
+  memberSession: "sb_active_member_session_v1",
+  revoked: "sb_member_revoked_v1",
+};
+
+function readLocalArray<T>(key: string, fallback: T[]): T[] {
+  try {
+    if (typeof window === "undefined") return fallback;
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function readLocalMonthMeta(
+  key: string,
+  fallback: { monthKey: string; label: string }
+): { monthKey: string; label: string } {
+  try {
+    if (typeof window === "undefined") return fallback;
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<{
+      monthKey: string;
+      label: string;
+    }> | null;
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      typeof parsed.monthKey === "string" &&
+      parsed.monthKey.trim() &&
+      typeof parsed.label === "string" &&
+      parsed.label.trim()
+    ) {
+      return { monthKey: parsed.monthKey, label: parsed.label };
+    }
+    return fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function readLocalMemberSession(): ActiveMemberSession | null {
+  try {
+    if (typeof window === "undefined") return null;
+    const raw = window.localStorage.getItem(STORAGE_KEYS.memberSession);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ActiveMemberSession> | null;
+    if (
+      parsed &&
+      typeof parsed.memberId === "string" &&
+      typeof parsed.memberName === "string" &&
+      typeof parsed.inviteCode === "string"
+    ) {
+      return {
+        memberId: parsed.memberId,
+        memberName: parsed.memberName,
+        inviteCode: parsed.inviteCode,
+        familyId: typeof parsed.familyId === "string" ? parsed.familyId : undefined,
+        permissions: normalizePermissions(parsed.permissions),
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function readLocalBudget(): number {
+  try {
+    if (typeof window === "undefined") return 0;
+    const raw = window.localStorage.getItem(STORAGE_KEYS.budget);
+    const num = Number(raw);
+    return Number.isFinite(num) && num >= 0 ? Math.round(num) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function readLocalRevoked(): boolean {
+  try {
+    if (typeof window === "undefined") return false;
+    return window.localStorage.getItem(STORAGE_KEYS.revoked) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeLocalJson(key: string, value: unknown): void {
+  try {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(key, JSON.stringify(value));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export default function App() {
+  const isOnline = useOnlineStatus();
+  const { isInstallable, isIOS, promptInstall } = usePWAInstall();
+
+  const [isMemberOnboardingUrl, setIsMemberOnboardingUrl] = useState<boolean>(
+    () => {
+      if (typeof window === "undefined") return false;
+      return new URLSearchParams(window.location.search).get("mode") === "member";
+    }
+  );
+
+  // شروع میں کوئی ٹیب کھلا نہیں ہوگا (null)
+  const [activeTab, setActiveTab] = useState<"jama" | "kharcha" | "baqi" | null>(
+    null
+  );
+  const [entries, setEntries] = useState<LedgerEntry[]>(() =>
+    readLocalArray<LedgerEntry>(STORAGE_KEYS.entries, INITIAL_ENTRIES)
+  );
+
+  // فیملی ممبران، اختیارات اور QR کوڈ رسائی اسٹیٹ
+  const [members, setMembers] = useState<FamilyMember[]>(() =>
+    readLocalArray<FamilyMember>(STORAGE_KEYS.members, INITIAL_MEMBERS).map(
+      (m) => ({
+        ...m,
+        permissions: normalizePermissions(
+          m.permissions,
+          m.role === "ایڈمن" ? ADMIN_PERMISSIONS : DEFAULT_MEMBER_PERMISSIONS
+        ),
+      })
+    )
+  );
+  const [isMembersModalOpen, setIsMembersModalOpen] = useState(false);
+  const [selectedQrMember, setSelectedQrMember] =
+    useState<FamilyMember | null>(null);
+  const [newMemberName, setNewMemberName] = useState("");
+  const [newMemberPermissions, setNewMemberPermissions] =
+    useState<MemberPermissions>({ ...DEFAULT_MEMBER_PERMISSIONS });
+  const [activeMemberSession, setActiveMemberSession] =
+    useState<ActiveMemberSession | null>(() => readLocalMemberSession());
+  const [isCurrentUserRevoked, setIsCurrentUserRevoked] = useState<boolean>(
+    () => readLocalRevoked()
+  );
+
+  // تلاش، فلٹر اور ماہانہ بجٹ
+  const [searchQuery, setSearchQuery] = useState("");
+  const [memberFilter, setMemberFilter] = useState("all");
+  const [monthlyBudget, setMonthlyBudget] = useState<number>(() =>
+    readLocalBudget()
+  );
+
+  // Firebase Auth اسٹیٹ اور محفوظ ErrorBoundary برج
+  const [user, setUser] = useState<FirebaseUser | null>(null);
+  const [fatalError, setFatalError] = useState<Error | null>(null);
+  const seededUidRef = useRef<string | null>(null);
+  const autoRolloverCheckedRef = useRef(false);
+
+  if (fatalError) {
+    throw fatalError;
+  }
+
+  const initialMonth = getSystemCurrentMonthInfo();
+  const savedMonthMeta = readLocalMonthMeta(
+    STORAGE_KEYS.monthMeta,
+    initialMonth
+  );
+
+  const [activeMonthKey, setActiveMonthKey] = useState<string>(
+    savedMonthMeta.monthKey
+  );
+  const [currentMonthLabel, setCurrentMonthLabel] = useState<string>(
+    savedMonthMeta.label
+  );
+  const [archivedMonths, setArchivedMonths] = useState<ArchivedMonth[]>(() =>
+    readLocalArray<ArchivedMonth>(STORAGE_KEYS.archives, [])
+  );
+  const [selectedArchiveId, setSelectedArchiveId] = useState<string | null>(
+    null
+  );
+
+  // اینیمیشن ٹرانزیشن اسٹیٹ
+  const [cardKey, setCardKey] = useState(0);
+  const [isAnimating, setIsAnimating] = useState(false);
+
+  // وائس / مائیک اوورلے اسٹیٹ
+  const [isMicOpen, setIsMicOpen] = useState(false);
+  const [isListening, setIsListening] = useState(false);
+  const [voiceTranscript, setVoiceTranscript] = useState("");
+  const [voiceFeedback, setVoiceFeedback] = useState("");
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+
+  // دستی اندراج اور ترمیم موڈل اسٹیٹ
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
+  const [newType, setNewType] = useState<EntryType>("kharcha");
+  const [newMember, setNewMember] = useState(FAMILY_MEMBERS[0]);
+  const [newTitle, setNewTitle] = useState("");
+  const [newAmount, setNewAmount] = useState("");
+  const [newNote, setNewNote] = useState("");
+
+  // ٹوسٹ پیغام اور وقت
+  const [toastMessage, setToastMessage] = useState("");
+  // Google سائن اِن کے لیے Firebase میں شامل کرنے والا ہوسٹ (خرابی کی صورت میں)
+  const [googleDomainHint, setGoogleDomainHint] = useState("");
+  const [currentDateText, setCurrentDateText] = useState("");
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const transitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
+
+  const isAdminMode = !activeMemberSession;
+  const activePermissions: MemberPermissions = useMemo(() => {
+    if (!activeMemberSession) return ADMIN_PERMISSIONS;
+    return normalizePermissions(activeMemberSession.permissions);
+  }, [activeMemberSession]);
+
+  const targetFamilyId = useMemo(() => {
+    if (activeMemberSession?.familyId) return activeMemberSession.familyId;
+    return user?.uid || "";
+  }, [activeMemberSession, user]);
+
+  const memberOptionsList = useMemo(() => {
+    const names = new Set<string>(FAMILY_MEMBERS);
+    members.forEach((m) => {
+      if (m.name && m.role !== "ایڈمن") names.add(m.name);
+    });
+    return Array.from(names);
+  }, [members]);
+
+  const showToast = useCallback((msg: string) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    setToastMessage(sanitizeText(msg, 120));
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage("");
+    }, 3200);
+  }, []);
+
+  const reportFirestoreError = useCallback(
+    (error: unknown, operationType: OperationType, path: string | null) => {
+      try {
+        handleFirestoreError(error, operationType, path);
+      } catch (err) {
+        setFatalError(err instanceof Error ? err : new Error(String(err)));
+      }
+    },
+    []
+  );
+
+  // لوکل اسٹیٹ محفوظ رکھیں
+  useEffect(() => {
+    if (!user) writeLocalJson(STORAGE_KEYS.entries, entries);
+  }, [entries, user]);
+
+  useEffect(() => {
+    if (!user) writeLocalJson(STORAGE_KEYS.members, members);
+  }, [members, user]);
+
+  useEffect(() => {
+    if (!user) writeLocalJson(STORAGE_KEYS.archives, archivedMonths);
+  }, [archivedMonths, user]);
+
+  useEffect(() => {
+    if (!user) {
+      writeLocalJson(STORAGE_KEYS.monthMeta, {
+        monthKey: activeMonthKey,
+        label: currentMonthLabel,
+      });
+    }
+  }, [activeMonthKey, currentMonthLabel, user]);
+
+  useEffect(() => {
+    try {
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(STORAGE_KEYS.budget, String(monthlyBudget));
+      }
+    } catch {
+      // ignore
+    }
+  }, [monthlyBudget]);
+
+  useEffect(() => {
+    try {
+      if (typeof window !== "undefined") {
+        if (activeMemberSession) {
+          window.localStorage.setItem(
+            STORAGE_KEYS.memberSession,
+            JSON.stringify(activeMemberSession)
+          );
+        } else {
+          window.localStorage.removeItem(STORAGE_KEYS.memberSession);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, [activeMemberSession]);
+
+  useEffect(() => {
+    try {
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(
+          STORAGE_KEYS.revoked,
+          isCurrentUserRevoked ? "1" : "0"
+        );
+      }
+    } catch {
+      // ignore
+    }
+  }, [isCurrentUserRevoked]);
+
+  // لوکل موڈ میں بھی ممبر حذف یا معطل ہونے پر فوری طور پر ایپ بند کرنا
+  useEffect(() => {
+    if (!activeMemberSession || activeMemberSession.familyId) return;
+    const matched = members.find(
+      (m) =>
+        m.id === activeMemberSession.memberId ||
+        String(m.inviteCode || "").toUpperCase() ===
+          activeMemberSession.inviteCode.toUpperCase()
+    );
+    if (!matched || !matched.active) {
+      setIsCurrentUserRevoked(true);
+      setActiveTab(null);
+      setIsMicOpen(false);
+      setIsAddModalOpen(false);
+      setIsMembersModalOpen(false);
+      return;
+    }
+    const nextPerms = normalizePermissions(matched.permissions);
+    if (
+      JSON.stringify(nextPerms) !==
+      JSON.stringify(activeMemberSession.permissions)
+    ) {
+      setActiveMemberSession((prev) =>
+        prev ? { ...prev, permissions: nextPerms, memberName: matched.name } : prev
+      );
+    }
+  }, [members, activeMemberSession]);
+
+  useEffect(() => {
+    testConnection();
+    const updateDateDisplay = () => {
+      try {
+        const now = new Date();
+        const day = now.getDate();
+        const month = now.getMonth() + 1;
+        const year = now.getFullYear();
+        setCurrentDateText(`${day}/${month}/${year}`);
+      } catch {
+        setCurrentDateText("25/11/2026");
+      }
+    };
+    updateDateDisplay();
+    const timer = setInterval(updateDateDisplay, 60000);
+    return () => {
+      clearInterval(timer);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (transitionTimerRef.current) clearTimeout(transitionTimerRef.current);
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, []);
+
+  const handleCloseCard = useCallback(() => {
+    if (!activeTab) return;
+    if (transitionTimerRef.current) {
+      clearTimeout(transitionTimerRef.current);
+    }
+    setIsAnimating(true);
+    transitionTimerRef.current = setTimeout(() => {
+      setActiveTab(null);
+      setIsAnimating(false);
+    }, 150);
+  }, [activeTab]);
+
+  // Escape کی دبانے پر کھلے پینل یا موڈلز بند کرنے کی سہولت
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (selectedQrMember) {
+          setSelectedQrMember(null);
+          return;
+        }
+        if (isMembersModalOpen) {
+          setIsMembersModalOpen(false);
+          return;
+        }
+        if (isMicOpen) {
+          if (recognitionRef.current) {
+            try {
+              recognitionRef.current.stop();
+            } catch {
+              // ignore
+            }
+          }
+          setIsListening(false);
+          setIsMicOpen(false);
+          return;
+        }
+        if (isAddModalOpen) {
+          setIsAddModalOpen(false);
+          setEditingEntryId(null);
+          return;
+        }
+        if (activeTab) {
+          handleCloseCard();
+        }
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    selectedQrMember,
+    isMembersModalOpen,
+    isMicOpen,
+    isAddModalOpen,
+    activeTab,
+    handleCloseCard,
+  ]);
+
+  // Firebase Auth listener
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(
+      auth,
+      (currentUser) => {
+        setUser(currentUser);
+      },
+      (error) => {
+        console.warn("Firebase Auth state listener warning:", error);
+      }
+    );
+    return () => unsubscribe();
+  }, []);
+
+  // Cloud Firestore Real-Time Listeners (ایڈمن اور QR ممبر دونوں کے لیے)
+  useEffect(() => {
+    if (!user || !user.emailVerified) return;
+
+    const isCrossFamilyMember = Boolean(
+      activeMemberSession?.familyId && activeMemberSession.familyId !== user.uid
+    );
+    const familyId = isCrossFamilyMember
+      ? activeMemberSession!.familyId!
+      : user.uid;
+
+    let cancelled = false;
+    const unsubscribers: Array<() => void> = [];
+    const familyDocRef = doc(db, "families", familyId);
+    const entriesCol = collection(db, "families", familyId, "entries");
+    const membersCol = collection(db, "families", familyId, "members");
+    const archivesCol = collection(db, "families", familyId, "archives");
+
+    const initAndSubscribe = async () => {
+      if (!isCrossFamilyMember && seededUidRef.current !== familyId) {
+        try {
+          const familySnap = await getDoc(familyDocRef);
+          if (cancelled) return;
+          if (!familySnap.exists()) {
+            const sys = getSystemCurrentMonthInfo();
+            await setDoc(familyDocRef, {
+              ownerUid: familyId,
+              activeMonthKey: sys.monthKey,
+              activeMonthLabel: sys.label,
+              updatedAt: serverTimestamp(),
+            });
+          }
+
+          const existingEntriesSnap = await getDocs(
+            query(entriesCol, where("ownerUid", "==", familyId))
+          );
+          if (cancelled) return;
+          if (existingEntriesSnap.empty) {
+            for (const item of INITIAL_ENTRIES) {
+              await setDoc(doc(entriesCol, item.id), {
+                ...item,
+                ownerUid: familyId,
+                createdAtMs: Number(item.createdAtMs) || Date.now(),
+                createdAt: serverTimestamp(),
+              });
+            }
+          }
+
+          const existingMembersSnap = await getDocs(
+            query(membersCol, where("ownerUid", "==", familyId))
+          );
+          if (cancelled) return;
+          if (existingMembersSnap.empty) {
+            for (const mem of INITIAL_MEMBERS) {
+              await setDoc(doc(membersCol, mem.id), {
+                ...mem,
+                ownerUid: familyId,
+                createdAt: serverTimestamp(),
+              });
+              if (mem.role !== "ایڈمن") {
+                await setDoc(doc(db, "invites", mem.inviteCode), {
+                  inviteCode: mem.inviteCode,
+                  familyId,
+                  ownerUid: familyId,
+                  memberId: mem.id,
+                  memberName: mem.name,
+                  permissions: mem.permissions,
+                  active: mem.active,
+                  createdAt: serverTimestamp(),
+                  updatedAt: serverTimestamp(),
+                });
+              }
+            }
+          }
+
+          seededUidRef.current = familyId;
+        } catch (error) {
+          if (!cancelled) {
+            reportFirestoreError(
+              error,
+              OperationType.WRITE,
+              `families/${familyId}`
+            );
+          }
+          return;
+        }
+      }
+
+      if (cancelled) return;
+
+      // اگر یہ ڈیوائس QR ممبر کے طور پر دوسرے فیملی سے جڑی ہے تو لائیو Grant مانیٹر کریں (فوری رسائی ختم کرنے کے لیے)
+      if (isCrossFamilyMember) {
+        const grantRef = doc(db, "families", familyId, "grants", user.uid);
+        unsubscribers.push(
+          onSnapshot(
+            grantRef,
+            (grantSnap) => {
+              if (!grantSnap.exists()) {
+                setIsCurrentUserRevoked(true);
+                setActiveTab(null);
+                setIsMicOpen(false);
+                setIsAddModalOpen(false);
+                return;
+              }
+              const gData = grantSnap.data();
+              if (!gData || gData.active !== true) {
+                setIsCurrentUserRevoked(true);
+                setActiveTab(null);
+                setIsMicOpen(false);
+                setIsAddModalOpen(false);
+                return;
+              }
+              setIsCurrentUserRevoked(false);
+              const livePerms = normalizePermissions(gData.permissions);
+              setActiveMemberSession((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      memberName: gData.memberName || prev.memberName,
+                      permissions: livePerms,
+                    }
+                  : prev
+              );
+            },
+            () => {
+              setIsCurrentUserRevoked(true);
+              setActiveTab(null);
+            }
+          )
+        );
+      }
+
+      unsubscribers.push(
+        onSnapshot(
+          familyDocRef,
+          (docSnap) => {
+            if (docSnap.exists()) {
+              const data = docSnap.data();
+              if (data?.activeMonthKey) setActiveMonthKey(data.activeMonthKey);
+              if (data?.activeMonthLabel)
+                setCurrentMonthLabel(data.activeMonthLabel);
+              if (typeof data?.monthlyBudget === "number") {
+                setMonthlyBudget(data.monthlyBudget);
+              }
+            }
+          },
+          (error) => {
+            if (isCrossFamilyMember) {
+              setIsCurrentUserRevoked(true);
+              return;
+            }
+            reportFirestoreError(
+              error,
+              OperationType.GET,
+              `families/${familyId}`
+            );
+          }
+        )
+      );
+
+      unsubscribers.push(
+        onSnapshot(
+          query(entriesCol, where("ownerUid", "==", familyId)),
+          (snapshot) => {
+            const liveList = snapshot.docs.map(
+              (d) => ({ id: d.id, ...d.data() }) as LedgerEntry
+            );
+            liveList.sort(
+              (a, b) =>
+                (Number(b.createdAtMs) || 0) - (Number(a.createdAtMs) || 0)
+            );
+            setEntries(liveList);
+          },
+          (error) => {
+            if (isCrossFamilyMember) {
+              setIsCurrentUserRevoked(true);
+              return;
+            }
+            reportFirestoreError(
+              error,
+              OperationType.LIST,
+              `families/${familyId}/entries`
+            );
+          }
+        )
+      );
+
+      if (!isCrossFamilyMember) {
+        unsubscribers.push(
+          onSnapshot(
+            query(membersCol, where("ownerUid", "==", familyId)),
+            (snapshot) => {
+              const liveMembers = snapshot.docs.map((d) => {
+                const raw = d.data() as FamilyMember;
+                return {
+                  ...raw,
+                  id: d.id,
+                  permissions: normalizePermissions(
+                    raw.permissions,
+                    raw.role === "ایڈمن"
+                      ? ADMIN_PERMISSIONS
+                      : DEFAULT_MEMBER_PERMISSIONS
+                  ),
+                };
+              });
+              setMembers(liveMembers);
+            },
+            (error) => {
+              reportFirestoreError(
+                error,
+                OperationType.LIST,
+                `families/${familyId}/members`
+              );
+            }
+          )
+        );
+      }
+
+      unsubscribers.push(
+        onSnapshot(
+          query(archivesCol, where("ownerUid", "==", familyId)),
+          (snapshot) => {
+            const list = snapshot.docs.map(
+              (d) => ({ id: d.id, ...d.data() }) as ArchivedMonth
+            );
+            list.sort(
+              (a, b) =>
+                (Number(b.archivedAtMs) || 0) - (Number(a.archivedAtMs) || 0)
+            );
+            setArchivedMonths(list.slice(0, 12));
+          },
+          (error) => {
+            if (!isCrossFamilyMember) {
+              reportFirestoreError(
+                error,
+                OperationType.LIST,
+                `families/${familyId}/archives`
+              );
+            }
+          }
+        )
+      );
+    };
+
+    void initAndSubscribe();
+
+    return () => {
+      cancelled = true;
+      unsubscribers.forEach((unsub) => unsub());
+    };
+  }, [user, activeMemberSession?.familyId, reportFirestoreError]);
+
+  const { totalJama, totalKharcha, totalBaqi } = computeTotals(entries);
+  const memberBreakdown = useMemo(
+    () => computeMemberBreakdown(entries),
+    [entries]
+  );
+
+  const performMonthlyArchiveAndRollover = useCallback(
+    async ({
+      closingMonthKey,
+      closingMonthLabel,
+      nextMonthKey,
+      nextMonthLabel,
+      isAutomatic = false,
+    }: {
+      closingMonthKey: string;
+      closingMonthLabel: string;
+      nextMonthKey: string;
+      nextMonthLabel: string;
+      isAutomatic?: boolean;
+    }) => {
+      if (!isAdminMode) return;
+      const carryAmount = totalBaqi;
+      const archiveId = `${sanitizeText(closingMonthKey, 40).replace(/[^a-zA-Z0-9_-]/g, "-") || createEntryId()}-${Date.now()}`;
+      const archiveEntries = entries.slice(0, 500).map((e) => ({
+        id: e.id,
+        type: e.type,
+        title: e.title,
+        amount: Number(e.amount) || 0,
+        memberName: e.memberName,
+        dateTime: e.dateTime,
+        note: e.note || "",
+        createdAtMs: Number(e.createdAtMs) || Date.now(),
+      }));
+
+      const safeClosingMonthKey = sanitizeText(closingMonthKey, 32) || "month";
+      const safeClosingMonthLabel =
+        sanitizeText(closingMonthLabel, 64) || "ماہانہ ریکارڈ";
+      const safeNextMonthKey = sanitizeText(nextMonthKey, 32) || "next";
+      const safeNextMonthLabel =
+        sanitizeText(nextMonthLabel, 64) || "نیا مہینہ";
+
+      const archiveRecord: ArchivedMonth = {
+        id: archiveId,
+        monthKey: safeClosingMonthKey,
+        monthLabel: safeClosingMonthLabel,
+        totalJama,
+        totalKharcha,
+        closingBaqi: carryAmount,
+        entriesCount: archiveEntries.length,
+        entries: archiveEntries,
+        archivedAtMs: Date.now(),
+        archivedDateText: sanitizeText(formatEntryTimestamp(new Date()), 64),
+      };
+
+      const oldIds = entries.map((item) => item.id);
+      const openingEntry: LedgerEntry | null =
+        carryAmount !== 0
+          ? {
+              id: createEntryId(),
+              type: carryAmount > 0 ? "jama" : "kharcha",
+              title: sanitizeText(
+                `پچھلے مہینے (${safeClosingMonthLabel}) کا بقایا بیلنس`,
+                140
+              ),
+              amount: Math.abs(carryAmount),
+              memberName: "نبیل",
+              dateTime: sanitizeText(formatEntryTimestamp(new Date()), 64),
+              note: sanitizeText(
+                `${safeClosingMonthLabel} کے اختتام پر بچنے والی رقم خودکار طور پر ${safeNextMonthLabel} میں منتقل ہوئی`,
+                240
+              ),
+              createdAtMs: Date.now(),
+            }
+          : null;
+
+      if (user && user.emailVerified) {
+        const familyId = user.uid;
+        try {
+          await setDoc(doc(db, "families", familyId, "archives", archiveId), {
+            ...archiveRecord,
+            ownerUid: familyId,
+            createdAt: serverTimestamp(),
+          });
+          await updateDoc(doc(db, "families", familyId), {
+            activeMonthKey: safeNextMonthKey,
+            activeMonthLabel: safeNextMonthLabel,
+            updatedAt: serverTimestamp(),
+          });
+          for (const oldId of oldIds) {
+            await deleteDoc(doc(db, "families", familyId, "entries", oldId));
+          }
+          if (openingEntry) {
+            await setDoc(
+              doc(db, "families", familyId, "entries", openingEntry.id),
+              {
+                ...openingEntry,
+                ownerUid: familyId,
+                createdAt: serverTimestamp(),
+              }
+            );
+          }
+        } catch (error) {
+          reportFirestoreError(
+            error,
+            OperationType.WRITE,
+            `families/${familyId}/archives/${archiveId}`
+          );
+          return;
+        }
+      } else {
+        setArchivedMonths((prev) => [archiveRecord, ...prev].slice(0, 12));
+        setEntries(openingEntry ? [openingEntry] : []);
+      }
+
+      setActiveMonthKey(safeNextMonthKey);
+      setCurrentMonthLabel(safeNextMonthLabel);
+      setCardKey((prev) => prev + 1);
+      showToast(
+        isAutomatic
+          ? `نیا مہینہ (${safeNextMonthLabel}) خودکار شروع ہو گیا اور ${safeClosingMonthLabel} کلاؤڈ میں محفوظ ہو گیا!`
+          : `${safeNextMonthLabel} شروع ہو گیا! ${safeClosingMonthLabel} کا پورا ریکارڈ کلاؤڈ میں محفوظ کر دیا گیا ہے۔`
+      );
+    },
+    [
+      isAdminMode,
+      entries,
+      totalBaqi,
+      totalJama,
+      totalKharcha,
+      user,
+      showToast,
+      reportFirestoreError,
+    ]
+  );
+
+  // خودکار ماہانہ تبدیلی
+  useEffect(() => {
+    if (!isAdminMode) return;
+    const sysMonth = getSystemCurrentMonthInfo();
+    if (autoRolloverCheckedRef.current) return;
+    if (!/^\d{4}-\d{2}$/.test(activeMonthKey)) return;
+    if (activeMonthKey >= sysMonth.monthKey) return;
+
+    autoRolloverCheckedRef.current = true;
+    void performMonthlyArchiveAndRollover({
+      closingMonthKey: activeMonthKey,
+      closingMonthLabel: currentMonthLabel,
+      nextMonthKey: sysMonth.monthKey,
+      nextMonthLabel: sysMonth.label,
+      isAutomatic: true,
+    });
+  }, [
+    isAdminMode,
+    activeMonthKey,
+    currentMonthLabel,
+    performMonthlyArchiveAndRollover,
+  ]);
+
+  const handleSelectTab = (tab: "jama" | "kharcha" | "baqi") => {
+    if (
+      (tab === "jama" && !activePermissions.canViewJama) ||
+      (tab === "kharcha" && !activePermissions.canViewKharcha) ||
+      (tab === "baqi" && !activePermissions.canViewBaqi)
+    ) {
+      showToast("آپ کو اس حصے کو دیکھنے کی اجازت نہیں ہے۔");
+      return;
+    }
+
+    if (transitionTimerRef.current) {
+      clearTimeout(transitionTimerRef.current);
+    }
+
+    if (tab === activeTab) {
+      setIsAnimating(true);
+      transitionTimerRef.current = setTimeout(() => {
+        setActiveTab(null);
+        setIsAnimating(false);
+      }, 150);
+      return;
+    }
+
+    setSearchQuery("");
+    setMemberFilter("all");
+
+    if (!activeTab) {
+      setActiveTab(tab);
+      setCardKey((prev) => prev + 1);
+      return;
+    }
+
+    setIsAnimating(true);
+    transitionTimerRef.current = setTimeout(() => {
+      setActiveTab(tab);
+      setCardKey((prev) => prev + 1);
+      setIsAnimating(false);
+    }, 140);
+  };
+
+  const filteredEntries =
+    activeTab && activeTab !== "baqi"
+      ? filterEntries(entries, activeTab, searchQuery, memberFilter)
+      : [];
+
+  const handleDownloadReport = (tabType: "jama" | "kharcha" | "baqi") => {
+    if (!activePermissions.canDownloadReport) {
+      showToast("آپ کو رپورٹ ڈاؤن لوڈ کرنے کی اجازت نہیں ہے۔");
+      return;
+    }
+    try {
+      const content = buildReportText(tabType, currentMonthLabel, entries);
+      const blob = new Blob(["\uFEFF" + content], {
+        type: "text/plain;charset=utf-8",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Sauti-Baqaya-${tabType || "report"}.txt`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast("رپورٹ فائل آپ کے موبائل/کمپیوٹر میں ڈاؤن لوڈ ہو گئی ہے!");
+    } catch {
+      showToast("رپورٹ ڈاؤن لوڈ کرنے میں مسئلہ پیش آیا۔");
+    }
+  };
+
+  const handleSaveMonthlyBudget = async (budget: number) => {
+    if (!isAdminMode) return;
+    setMonthlyBudget(budget);
+    if (user && user.emailVerified) {
+      try {
+        await updateDoc(doc(db, "families", user.uid), {
+          monthlyBudget: budget,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        reportFirestoreError(
+          error,
+          OperationType.UPDATE,
+          `families/${user.uid}`
+        );
+        return;
+      }
+    }
+    showToast(
+      budget > 0
+        ? `ماہانہ خرچ حد ${formatPKR(budget)} مقرر ہو گئی!`
+        : "ماہانہ بجٹ کی حد ختم کر دی گئی۔"
+    );
+  };
+
+  const startVoiceRecording = () => {
+    if (!activePermissions.canUseVoice) {
+      showToast("آپ کو وائس اندراج کی اجازت نہیں ہے۔");
+      return;
+    }
+    setIsMicOpen(true);
+    setVoiceTranscript("");
+    setVoiceFeedback(
+      "بولیں... مثلاً: 'چھوٹے بھائی نے تین ہزار دو سو روپے راشن پر خرچ کیے' یا '50000 روپے سعودیہ سے جمع ہوئے'"
+    );
+
+    const SpeechRecognition =
+      typeof window !== "undefined" &&
+      (window.SpeechRecognition || window.webkitSpeechRecognition);
+
+    if (!SpeechRecognition) {
+      setIsListening(false);
+      setVoiceFeedback(
+        "اس براؤزر میں براہِ راست مائیک سپورٹ دستیاب نہیں — نیچے نمونہ آواز ٹیسٹ کریں یا لکھ کر شامل کریں۔"
+      );
+      return;
+    }
+
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+
+    try {
+      const recognition = new SpeechRecognition();
+      recognition.lang = "ur-PK";
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 1;
+
+      recognition.onstart = () => {
+        setIsListening(true);
+      };
+
+      recognition.onresult = (event) => {
+        try {
+          let transcriptText = "";
+          const results = event?.results;
+          if (!results) return;
+          const startIdx =
+            typeof event.resultIndex === "number" ? event.resultIndex : 0;
+          for (let i = startIdx; i < results.length; i++) {
+            const chunk = results[i]?.[0]?.transcript;
+            if (typeof chunk === "string") {
+              transcriptText += chunk;
+            }
+          }
+          setVoiceTranscript(sanitizeText(transcriptText, 220));
+        } catch {
+          // ignore malformed recognition event
+        }
+      };
+
+      recognition.onerror = () => {
+        setIsListening(false);
+        setVoiceFeedback(
+          "آواز واضح سنائی نہیں دی، دوبارہ کوشش کریں یا نمونہ بٹن دبائیں۔"
+        );
+      };
+
+      recognition.onend = () => {
+        setIsListening(false);
+      };
+
+      recognitionRef.current = recognition;
+      recognition.start();
+    } catch {
+      setIsListening(false);
+      setVoiceFeedback("مائیک شروع کرنے میں مسئلہ آیا۔");
+    }
+  };
+
+  const stopVoiceRecording = () => {
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+    setIsListening(false);
+  };
+
+  const processAndSaveVoiceText = async (rawText: string) => {
+    if (!activePermissions.canUseVoice) {
+      showToast("آپ کو وائس اندراج کی اجازت نہیں ہے۔");
+      return;
+    }
+    const parsed = parseVoiceCommand(rawText);
+    if (!parsed) {
+      showToast("براہِ کرم پہلے بولیں یا کوئی جملہ درج کریں۔");
+      return;
+    }
+
+    if (
+      (parsed.detectedType === "jama" && !activePermissions.canAddJama) ||
+      (parsed.detectedType === "kharcha" && !activePermissions.canAddKharcha)
+    ) {
+      showToast(
+        parsed.detectedType === "jama"
+          ? "آپ کو جمع اندراج شامل کرنے کی اجازت نہیں ہے۔"
+          : "آپ کو خرچ اندراج شامل کرنے کی اجازت نہیں ہے۔"
+      );
+      return;
+    }
+
+    const memberDisplay = activeMemberSession
+      ? activeMemberSession.memberName
+      : parsed.detectedMember;
+
+    const newItem: LedgerEntry = {
+      id: createEntryId(),
+      type: parsed.detectedType,
+      title: parsed.cleanText,
+      amount: parsed.extractedAmount,
+      memberName: memberDisplay,
+      dateTime: formatEntryTimestamp(new Date()),
+      note: `${parsed.detectedCategory} • آواز کے ذریعے لائیو شامل کیا گیا`,
+      createdAtMs: Date.now(),
+    };
+
+    if (user && user.emailVerified && targetFamilyId) {
+      try {
+        await setDoc(
+          doc(db, "families", targetFamilyId, "entries", newItem.id),
+          {
+            ...newItem,
+            ownerUid: targetFamilyId,
+            createdAt: serverTimestamp(),
+          }
+        );
+      } catch (error) {
+        reportFirestoreError(
+          error,
+          OperationType.CREATE,
+          `families/${targetFamilyId}/entries/${newItem.id}`
+        );
+        return;
+      }
+    } else {
+      setEntries((prev) => [newItem, ...prev]);
+    }
+
+    if (
+      (parsed.detectedType === "jama" && activePermissions.canViewJama) ||
+      (parsed.detectedType === "kharcha" && activePermissions.canViewKharcha)
+    ) {
+      setActiveTab(parsed.detectedType);
+      setCardKey((prev) => prev + 1);
+    }
+    setIsMicOpen(false);
+    stopVoiceRecording();
+    showToast(
+      `${memberDisplay} کی انٹری (${formatPKR(parsed.extractedAmount)}) محفوظ ہو گئی!`
+    );
+  };
+
+  const handleOpenEditEntry = (entry: LedgerEntry) => {
+    if (!activePermissions.canEditEntries) {
+      showToast("آپ کو اندراج میں ترمیم کی اجازت نہیں ہے۔");
+      return;
+    }
+    setEditingEntryId(entry.id);
+    setNewType(entry.type);
+    setNewMember(entry.memberName);
+    setNewTitle(entry.title);
+    setNewAmount(String(entry.amount));
+    setNewNote(entry.note || "");
+    setIsAddModalOpen(true);
+  };
+
+  const handleManualAddOrEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const safeTitle = sanitizeText(newTitle, 140);
+    const parsedAmount = Number(newAmount);
+
+    if (
+      !safeTitle ||
+      !Number.isFinite(parsedAmount) ||
+      parsedAmount <= 0 ||
+      parsedAmount > 100000000
+    ) {
+      showToast("براہِ کرم تفصیل اور درست رقم درج کریں۔");
+      return;
+    }
+
+    const safeMember = sanitizeText(newMember, 64) || FAMILY_MEMBERS[0];
+    const safeNote =
+      sanitizeText(newNote, 200) || "گھر کے مشترکہ کھاتے میں درج کیا گیا";
+    const entryType: EntryType = newType === "jama" ? "jama" : "kharcha";
+
+    if (editingEntryId) {
+      if (!activePermissions.canEditEntries) {
+        showToast("آپ کو ترمیم کی اجازت نہیں ہے۔");
+        return;
+      }
+      if (user && user.emailVerified && targetFamilyId) {
+        try {
+          await updateDoc(
+            doc(db, "families", targetFamilyId, "entries", editingEntryId),
+            {
+              type: entryType,
+              title: safeTitle,
+              amount: Math.round(parsedAmount),
+              memberName: safeMember,
+              note: safeNote,
+            }
+          );
+        } catch (error) {
+          reportFirestoreError(
+            error,
+            OperationType.UPDATE,
+            `families/${targetFamilyId}/entries/${editingEntryId}`
+          );
+          return;
+        }
+      } else {
+        setEntries((prev) =>
+          prev.map((item) =>
+            item.id === editingEntryId
+              ? {
+                  ...item,
+                  type: entryType,
+                  title: safeTitle,
+                  amount: Math.round(parsedAmount),
+                  memberName: safeMember,
+                  note: safeNote,
+                }
+              : item
+          )
+        );
+      }
+
+      setEditingEntryId(null);
+      setIsAddModalOpen(false);
+      setNewTitle("");
+      setNewAmount("");
+      setNewNote("");
+      showToast("اندراج میں ترمیم محفوظ ہو گئی!");
+      return;
+    }
+
+    if (
+      (entryType === "jama" && !activePermissions.canAddJama) ||
+      (entryType === "kharcha" && !activePermissions.canAddKharcha)
+    ) {
+      showToast("آپ کو اس قسم کا اندراج شامل کرنے کی اجازت نہیں ہے۔");
+      return;
+    }
+
+    const entry: LedgerEntry = {
+      id: createEntryId(),
+      type: entryType,
+      title: safeTitle,
+      amount: Math.round(parsedAmount),
+      memberName: safeMember,
+      dateTime: formatEntryTimestamp(new Date()),
+      note: safeNote,
+      createdAtMs: Date.now(),
+    };
+
+    if (user && user.emailVerified && targetFamilyId) {
+      try {
+        await setDoc(doc(db, "families", targetFamilyId, "entries", entry.id), {
+          ...entry,
+          ownerUid: targetFamilyId,
+          createdAt: serverTimestamp(),
+        });
+      } catch (error) {
+        reportFirestoreError(
+          error,
+          OperationType.CREATE,
+          `families/${targetFamilyId}/entries/${entry.id}`
+        );
+        return;
+      }
+    } else {
+      setEntries((prev) => [entry, ...prev]);
+    }
+
+    if (
+      (entry.type === "jama" && activePermissions.canViewJama) ||
+      (entry.type === "kharcha" && activePermissions.canViewKharcha)
+    ) {
+      setActiveTab(entry.type);
+      setCardKey((prev) => prev + 1);
+    }
+    setIsAddModalOpen(false);
+    setNewTitle("");
+    setNewAmount("");
+    setNewNote("");
+    showToast("نیا اندراج تمام گھر والوں کے لیے اپڈیٹ ہو گیا!");
+  };
+
+  const handleDeleteEntry = async (id: string) => {
+    if (!activePermissions.canDeleteEntries) {
+      showToast("آپ کو اندراج حذف کرنے کی اجازت نہیں ہے۔");
+      return;
+    }
+    if (user && user.emailVerified && targetFamilyId) {
+      try {
+        await deleteDoc(doc(db, "families", targetFamilyId, "entries", id));
+      } catch (error) {
+        reportFirestoreError(
+          error,
+          OperationType.DELETE,
+          `families/${targetFamilyId}/entries/${id}`
+        );
+        return;
+      }
+    } else {
+      setEntries((prev) => prev.filter((item) => item.id !== id));
+    }
+    showToast("اندراج کھاتے سے ہٹا دیا گیا۔");
+  };
+
+  const handleStartNewMonthCarryForward = async () => {
+    autoRolloverCheckedRef.current = true;
+    const closingMonth = currentMonthLabel;
+    const next = getNextMonthKeyAndLabel(activeMonthKey, closingMonth);
+    await performMonthlyArchiveAndRollover({
+      closingMonthKey: activeMonthKey,
+      closingMonthLabel: closingMonth,
+      nextMonthKey: next.monthKey,
+      nextMonthLabel: next.label,
+      isAutomatic: false,
+    });
+  };
+
+  const handleDownloadArchivedMonth = (archive: ArchivedMonth) => {
+    if (!activePermissions.canDownloadReport) return;
+    try {
+      const content = buildArchivedMonthReportText(archive);
+      const blob = new Blob(["\uFEFF" + content], {
+        type: "text/plain;charset=utf-8",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Sauti-Baqaya-Archive-${archive.monthLabel}.txt`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast(`${archive.monthLabel} کا محفوظ ریکارڈ ڈاؤن لوڈ ہو گیا!`);
+    } catch {
+      showToast("محفوظ ریکارڈ ڈاؤن لوڈ کرنے میں مسئلہ آیا۔");
+    }
+  };
+
+  const handleAddFamilyMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = sanitizeText(newMemberName, 40);
+    if (!cleanName) {
+      showToast("براہِ کرم ممبر کا نام لکھیں۔");
+      return;
+    }
+    const randomNum = Math.floor(1000 + Math.random() * 9000);
+    const created: FamilyMember = {
+      id: createEntryId(),
+      name: cleanName,
+      role: "رکن",
+      joinedAt: formatEntryTimestamp(new Date()),
+      inviteCode: `SB-FAM-${randomNum}`,
+      active: true,
+      permissions: normalizePermissions(newMemberPermissions),
+    };
+
+    if (user && user.emailVerified) {
+      const familyId = user.uid;
+      try {
+        await setDoc(doc(db, "families", familyId, "members", created.id), {
+          ...created,
+          ownerUid: familyId,
+          createdAt: serverTimestamp(),
+        });
+        await setDoc(doc(db, "invites", created.inviteCode), {
+          inviteCode: created.inviteCode,
+          familyId,
+          ownerUid: familyId,
+          memberId: created.id,
+          memberName: created.name,
+          permissions: created.permissions,
+          active: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        reportFirestoreError(
+          error,
+          OperationType.CREATE,
+          `families/${familyId}/members/${created.id}`
+        );
+        return;
+      }
+    } else {
+      setMembers((prev) => [...prev, created]);
+    }
+
+    setNewMemberName("");
+    setSelectedQrMember(created);
+    showToast(`${cleanName} کے لیے QR کوڈ بن گیا ہے!`);
+  };
+
+  const handleUpdateMemberPermissions = async (
+    member: FamilyMember,
+    perms: MemberPermissions
+  ) => {
+    if (!member || member.role === "ایڈمن") return;
+    const safePerms = normalizePermissions(perms);
+
+    if (user && user.emailVerified) {
+      const familyId = user.uid;
+      try {
+        await updateDoc(doc(db, "families", familyId, "members", member.id), {
+          permissions: safePerms,
+        });
+        await setDoc(
+          doc(db, "invites", member.inviteCode),
+          {
+            inviteCode: member.inviteCode,
+            familyId,
+            ownerUid: familyId,
+            memberId: member.id,
+            memberName: member.name,
+            permissions: safePerms,
+            active: member.active,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+        const grantsSnap = await getDocs(
+          query(
+            collection(db, "families", familyId, "grants"),
+            where("ownerUid", "==", familyId)
+          )
+        );
+        for (const gDoc of grantsSnap.docs) {
+          if (gDoc.data()?.memberId === member.id) {
+            await updateDoc(gDoc.ref, {
+              permissions: safePerms,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+      } catch (error) {
+        reportFirestoreError(
+          error,
+          OperationType.UPDATE,
+          `families/${familyId}/members/${member.id}`
+        );
+        return;
+      }
+    } else {
+      setMembers((prev) =>
+        prev.map((m) =>
+          m.id === member.id ? { ...m, permissions: safePerms } : m
+        )
+      );
+    }
+
+    showToast(`${member.name} کے اختیارات اپڈیٹ ہو گئے!`);
+  };
+
+  const handleToggleMemberActive = async (member: FamilyMember) => {
+    if (!member || member.role === "ایڈمن") return;
+    const nextActive = !member.active;
+
+    if (user && user.emailVerified) {
+      const familyId = user.uid;
+      try {
+        await updateDoc(doc(db, "families", familyId, "members", member.id), {
+          active: nextActive,
+        });
+        await updateDoc(doc(db, "invites", member.inviteCode), {
+          active: nextActive,
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+        const grantsSnap = await getDocs(
+          query(
+            collection(db, "families", familyId, "grants"),
+            where("ownerUid", "==", familyId)
+          )
+        );
+        for (const gDoc of grantsSnap.docs) {
+          if (gDoc.data()?.memberId === member.id) {
+            await updateDoc(gDoc.ref, {
+              active: nextActive,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+      } catch (error) {
+        reportFirestoreError(
+          error,
+          OperationType.UPDATE,
+          `families/${familyId}/members/${member.id}`
+        );
+        return;
+      }
+    } else {
+      setMembers((prev) =>
+        prev.map((m) =>
+          m.id === member.id ? { ...m, active: nextActive } : m
+        )
+      );
+    }
+
+    showToast(
+      nextActive
+        ? `${member.name} کی رسائی دوبارہ بحال کر دی گئی۔`
+        : `${member.name} کے لیے ایپ کی رسائی فوری بند کر دی گئی۔`
+    );
+  };
+
+  const handleDeleteMember = async (member: FamilyMember) => {
+    if (!member || member.role === "ایڈمن") return;
+
+    if (user && user.emailVerified) {
+      const familyId = user.uid;
+      try {
+        const grantsSnap = await getDocs(
+          query(
+            collection(db, "families", familyId, "grants"),
+            where("ownerUid", "==", familyId)
+          )
+        );
+        for (const gDoc of grantsSnap.docs) {
+          if (gDoc.data()?.memberId === member.id) {
+            await deleteDoc(gDoc.ref);
+          }
+        }
+        await deleteDoc(doc(db, "invites", member.inviteCode)).catch(() => {});
+        await deleteDoc(doc(db, "families", familyId, "members", member.id));
+      } catch (error) {
+        reportFirestoreError(
+          error,
+          OperationType.DELETE,
+          `families/${familyId}/members/${member.id}`
+        );
+        return;
+      }
+    } else {
+      setMembers((prev) => prev.filter((m) => m.id !== member.id));
+    }
+
+    if (selectedQrMember && selectedQrMember.id === member.id) {
+      setSelectedQrMember(null);
+    }
+    showToast(`${member.name} کو ختم کر دیا گیا — اب وہ ایپ استعمال نہیں کر سکتا۔`);
+  };
+
+  const handleQrDecoded = async (rawText: string) => {
+    const decoded = decodeQrPayload(rawText);
+    if (!decoded) {
+      showToast("یہ QR کوڈ درست نہیں ہے۔ براہِ کرم اصل QR استعمال کریں۔");
+      return;
+    }
+
+    // اگر صارف Google سے لاگ ان ہے اور کلاؤڈ دعوت موجود ہے
+    if (user && user.emailVerified) {
+      try {
+        const inviteSnap = await getDoc(doc(db, "invites", decoded.code));
+        if (inviteSnap.exists()) {
+          const inv = inviteSnap.data();
+          if (inv?.active !== true) {
+            showToast("ایڈمن نے یہ QR کوڈ معطل یا ختم کر دیا ہے۔");
+            return;
+          }
+          const perms = normalizePermissions(inv.permissions);
+          if (inv.familyId && inv.familyId !== user.uid) {
+            await setDoc(
+              doc(db, "families", inv.familyId, "grants", user.uid),
+              {
+                memberUid: user.uid,
+                familyId: inv.familyId,
+                ownerUid: inv.ownerUid,
+                memberId: inv.memberId,
+                inviteCode: inv.inviteCode,
+                memberName: inv.memberName,
+                permissions: perms,
+                active: true,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              }
+            );
+          }
+          setActiveMemberSession({
+            memberId: inv.memberId,
+            memberName: inv.memberName,
+            inviteCode: inv.inviteCode,
+            familyId: inv.familyId !== user.uid ? inv.familyId : undefined,
+            permissions: perms,
+          });
+          setIsCurrentUserRevoked(false);
+          setIsMemberOnboardingUrl(false);
+          setIsMembersModalOpen(false);
+          showToast(`${inv.memberName} کے QR سے ایپ کامیابی سے فعال ہو گئی!`);
+          return;
+        }
+      } catch {
+        // fallback to local matching if offline or local preview
+      }
+    }
+
+    const found = members.find(
+      (m) => String(m.inviteCode || "").toUpperCase() === decoded.code
+    );
+
+    if (!found) {
+      if (decoded.familyId && (!user || !user.emailVerified)) {
+        showToast(
+          "دوسری ڈیوائس کے کھاتے سے جڑنے کے لیے پہلے Google سنک سے سائن ان کریں۔"
+        );
+        return;
+      }
+      showToast("یہ QR کوڈ درست نہیں یا ایڈمن نے ختم کر دیا ہے۔");
+      return;
+    }
+
+    if (!found.active) {
+      showToast("ایڈمن نے آپ کی رسائی معطل کر دی ہے۔ اب آپ یہ ایپ استعمال نہیں کر سکتے۔");
+      return;
+    }
+
+    const effectivePermissions = normalizePermissions(
+      found.permissions || decoded.permissions
+    );
+
+    setActiveMemberSession({
+      memberId: found.id,
+      memberName: found.name,
+      inviteCode: found.inviteCode,
+      permissions: effectivePermissions,
+    });
+    setIsCurrentUserRevoked(false);
+    setIsMemberOnboardingUrl(false);
+    setIsMembersModalOpen(false);
+    setActiveTab(null);
+    showToast(`${found.name} کے QR کوڈ سے ایپ شروع ہو گئی!`);
+  };
+
+  const handleExitMemberSession = () => {
+    setActiveMemberSession(null);
+    setIsCurrentUserRevoked(false);
+    setActiveTab(null);
+    showToast("ایڈمن موڈ بحال ہو گیا۔");
+  };
+
+  const handleCopyText = (text: string, toastMsg: string) => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).catch(() => {});
+      } else {
+        const textArea = document.createElement("textarea");
+        textArea.value = text;
+        textArea.style.position = "fixed";
+        textArea.style.opacity = "0";
+        document.body.appendChild(textArea);
+        textArea.select();
+        document.execCommand("copy");
+        document.body.removeChild(textArea);
+      }
+      showToast(toastMsg);
+    } catch {
+      showToast(text);
+    }
+  };
+
+  const handleCopyMemberLink = () => {
+    if (typeof window === "undefined") return;
+    const url = `${window.location.origin}/?mode=member`;
+    handleCopyText(url, "ممبر جوائن لنک کاپی ہو گیا!");
+  };
+
+  const handleGoogleSignIn = async () => {
+    try {
+      await signInWithGoogle();
+      setGoogleDomainHint("");
+      showToast("Google اکاؤنٹ کے ساتھ Cloud Sync فعال ہو گیا!");
+    } catch (error: unknown) {
+      const code =
+        typeof error === "object" && error !== null && "code" in error
+          ? String((error as { code?: string }).code || "")
+          : "";
+      if (code === "auth/popup-blocked") {
+        showToast("پاپ اپ بلاک ہے — براہِ کرم براؤزر میں پاپ اپ کی اجازت دیں۔");
+      } else if (code === "auth/popup-closed-by-user") {
+        showToast("Google سائن اِن ونڈو بند کر دی گئی۔");
+      } else if (code === "auth/unauthorized-domain") {
+        setGoogleDomainHint(
+          typeof window !== "undefined" ? window.location.hostname : ""
+        );
+        showToast("یہ ڈومین Firebase Auth میں مجاز نہیں ہے۔");
+      } else {
+        showToast("Google لاگ ان مکمل نہیں ہو سکا۔");
+      }
+    }
+  };
+
+  const handleGoogleSignOut = async () => {
+    try {
+      await signOutUser();
+      seededUidRef.current = null;
+      showToast("Cloud Sync سے لاگ آؤٹ ہو گئے۔");
+    } catch {
+      showToast("لاگ آؤٹ کرنے میں مسئلہ آیا۔");
+    }
+  };
+
+  const showMemberLockScreen =
+    isCurrentUserRevoked || (isMemberOnboardingUrl && !activeMemberSession);
+
+  return (
+    <div
+      dir="rtl"
+      onClick={handleCloseCard}
+      className="min-h-screen w-full relative overflow-hidden flex flex-col justify-between select-none text-slate-800"
+      style={{
+        background:
+          "linear-gradient(155deg, #d8d9db 0%, #dcdad9 38%, #dfd8d4 72%, #d4d3d3 100%)",
+        fontFamily:
+          "'Noto Sans Arabic', 'Noto Naskh Arabic', 'Segoe UI', system-ui, -apple-system, sans-serif",
+        lineHeight: 1.55,
+      }}
+    >
+      {/* نرم محیطی روشنی کے شیڈز */}
+      <div
+        className="pointer-events-none absolute -top-32 right-1/4 h-96 w-96 rounded-full opacity-55 blur-3xl transition-transform duration-700"
+        style={{ background: "rgba(255, 255, 255, 0.62)" }}
+      />
+      <div
+        className="pointer-events-none absolute bottom-0 left-1/4 h-96 w-96 rounded-full opacity-50 blur-3xl transition-transform duration-700"
+        style={{ background: "rgba(226, 208, 198, 0.72)" }}
+      />
+      <div
+        className="pointer-events-none absolute top-1/3 left-1/2 -translate-x-1/2 h-72 w-72 rounded-full opacity-30 blur-3xl"
+        style={{ background: "rgba(219, 234, 254, 0.45)" }}
+      />
+
+      {/* اسٹیٹس بار: کلک کرنے پر فیملی ممبران / QR کوڈ پینل کھلتا ہے */}
+      <header
+        onClick={(e) => e.stopPropagation()}
+        className="relative z-20 w-full px-6 sm:px-10 pt-4 pb-2 flex items-center justify-between text-xs text-slate-600"
+      >
+        <div className="inline-flex flex-col items-start group">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (!showMemberLockScreen) {
+                setIsMembersModalOpen(true);
+              }
+            }}
+            title="فیملی ممبران اور QR رسائی کھولیں"
+            className="font-semibold text-slate-700 group-hover:text-slate-950 transition-colors duration-200 cursor-pointer"
+          >
+            Family AI Agent
+          </button>
+
+          {/* Family AI Agent کے بالکل نیچے انتہائی باریک بال جیسی چمکتی ہوئی ملٹی کلر لکیر */}
+          <div
+            aria-hidden="true"
+            className="relative mt-1 h-[1px] w-[82%] mx-auto rounded-full overflow-hidden transition-all duration-300 group-hover:h-[1.25px]"
+          >
+            <div className="h-full w-full rounded-full opacity-85 blur-[0.45px] sb-aura-line" />
+            <div className="pointer-events-none absolute inset-0 rounded-full blur-[1.5px] opacity-30 sb-aura-glow" />
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {!isOnline && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100/90 text-amber-900 border border-amber-200 text-[11px] font-semibold">
+              <WifiOff className="w-3 h-3" />
+              <span>آف لائن</span>
+            </span>
+          )}
+          <div
+            dir="ltr"
+            className="tracking-wide font-semibold text-slate-600 px-2.5 py-0.5 rounded-full bg-white/40 backdrop-blur-xs border border-white/50"
+          >
+            {currentDateText || "25/11/2026"}
+          </div>
+        </div>
+      </header>
+
+      {/* اگر صارف ختم کر دیا گیا ہو یا ممبر لنک پر QR درکار ہو تو مکمل لاک اسکرین + 2 آپشنز */}
+      {showMemberLockScreen ? (
+        <main
+          onClick={(e) => e.stopPropagation()}
+          className="relative z-10 flex-1 w-full max-w-md mx-auto px-6 py-8 flex items-center justify-center"
+        >
+          <div
+            role="region"
+            aria-label="QR رسائی اسکرین"
+            className="w-full rounded-[28px] bg-[#faf9f8]/95 backdrop-blur-xl border border-white shadow-[0_28px_70px_-18px_rgba(15,23,42,0.16)] p-6 space-y-4"
+          >
+            {isCurrentUserRevoked && (
+              <div className="rounded-2xl bg-rose-50 border border-rose-200 px-3.5 py-3 flex items-start gap-2.5 text-xs text-rose-800">
+                <ShieldAlert className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
+                <span>
+                  ایڈمن نے آپ کی رسائی ختم یا معطل کر دی ہے۔ اب آپ یہ ایپ
+                  استعمال نہیں کر سکتے۔
+                </span>
+              </div>
+            )}
+
+            <QrScannerPanel
+              onDecoded={handleQrDecoded}
+              title={
+                isCurrentUserRevoked
+                  ? "ایپ دوبارہ چلانے کے لیے نیا QR اسکین کریں"
+                  : "صوتی بقیہ میں خوش آمدید"
+              }
+              subtitle="ایپ شروع کرنے کے لیے نیچے دی گئی 2 آپشنز میں سے کوئی ایک منتخب کریں:"
+            />
+
+            {!user && (
+              <div className="pt-2 border-t border-slate-200/70 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                <span>دوسری ڈیوائس کے کلاؤڈ کھاتے کے لیے:</span>
+                <button
+                  type="button"
+                  onClick={handleGoogleSignIn}
+                  className="px-2.5 py-1 rounded-lg bg-slate-900 text-white font-semibold cursor-pointer"
+                >
+                  Google سنک
+                </button>
+              </div>
+            )}
+          </div>
+        </main>
+      ) : (
+        <>
+          {/* مرکزی ورک اسپیس: اوپر ایک ہی سیدھی قطار میں جمع، خرچ اور بقایا */}
+          <main className="relative z-10 flex-1 w-full max-w-4xl mx-auto px-6 sm:px-10 py-6 flex flex-col items-center justify-start gap-6">
+            <nav
+              onClick={(e) => e.stopPropagation()}
+              aria-label="کھاتے کے بنیادی حصے"
+              className="w-full flex items-center justify-between pt-2"
+            >
+              {activePermissions.canViewJama ? (
+                <button
+                  type="button"
+                  onClick={() => handleSelectTab("jama")}
+                  title="جمع"
+                  aria-label="جمع"
+                  className={`px-3 py-2 rounded-2xl border transition-all duration-300 flex items-center justify-center cursor-pointer ${
+                    activeTab === "jama"
+                      ? "bg-white/85 border-white shadow-[0_8px_24px_rgba(15,23,42,0.07)] backdrop-blur-md -translate-y-[1px] scale-105"
+                      : "bg-transparent border-transparent hover:bg-white/40 hover:border-white/50 opacity-90 hover:opacity-100"
+                  }`}
+                >
+                  <JamaBundleHandIcon className="w-14 h-12 sm:w-16 sm:h-14" />
+                </button>
+              ) : (
+                <div className="w-16" aria-hidden="true" />
+              )}
+
+              {activePermissions.canViewKharcha ? (
+                <button
+                  type="button"
+                  onClick={() => handleSelectTab("kharcha")}
+                  title="خرچ"
+                  aria-label="خرچ"
+                  className={`px-3 py-2 rounded-2xl border transition-all duration-300 flex items-center justify-center cursor-pointer ${
+                    activeTab === "kharcha"
+                      ? "bg-white/85 border-white shadow-[0_8px_24px_rgba(15,23,42,0.07)] backdrop-blur-md -translate-y-[1px] scale-105"
+                      : "bg-transparent border-transparent hover:bg-white/40 hover:border-white/50 opacity-90 hover:opacity-100"
+                  }`}
+                >
+                  <KharchaTransferHandsIcon className="w-14 h-12 sm:w-16 sm:h-14" />
+                </button>
+              ) : (
+                <div className="w-16" aria-hidden="true" />
+              )}
+
+              {activePermissions.canViewBaqi ? (
+                <button
+                  type="button"
+                  onClick={() => handleSelectTab("baqi")}
+                  title="بقایا"
+                  aria-label="بقایا"
+                  className={`px-3 py-2 rounded-2xl border transition-all duration-300 flex items-center justify-center cursor-pointer ${
+                    activeTab === "baqi"
+                      ? "bg-white/85 border-white shadow-[0_8px_24px_rgba(15,23,42,0.07)] backdrop-blur-md -translate-y-[1px] scale-105"
+                      : "bg-transparent border-transparent hover:bg-white/40 hover:border-white/50 opacity-90 hover:opacity-100"
+                  }`}
+                >
+                  <BaqiWalletCoinsIcon className="w-14 h-12 sm:w-16 sm:h-14" />
+                </button>
+              ) : (
+                <div className="w-16" aria-hidden="true" />
+              )}
+            </nav>
+
+            {activeTab && (
+              <LedgerDetailCard
+                activeTab={activeTab}
+                cardKey={cardKey}
+                isAnimating={isAnimating}
+                currentMonthLabel={currentMonthLabel}
+                totalJama={totalJama}
+                totalKharcha={totalKharcha}
+                totalBaqi={totalBaqi}
+                allEntries={entries}
+                filteredEntries={filteredEntries}
+                memberBreakdown={memberBreakdown}
+                memberOptions={memberOptionsList}
+                searchQuery={searchQuery}
+                memberFilter={memberFilter}
+                monthlyBudget={monthlyBudget}
+                isAdminMode={isAdminMode}
+                permissions={activePermissions}
+                archivedMonths={archivedMonths}
+                selectedArchiveId={selectedArchiveId}
+                onSearchChange={setSearchQuery}
+                onMemberFilterChange={setMemberFilter}
+                onSaveMonthlyBudget={handleSaveMonthlyBudget}
+                onSelectArchiveId={setSelectedArchiveId}
+                onDownloadReport={handleDownloadReport}
+                onStartVoice={startVoiceRecording}
+                onClose={handleCloseCard}
+                onEditEntry={handleOpenEditEntry}
+                onDeleteEntry={handleDeleteEntry}
+                onStartNewMonth={handleStartNewMonthCarryForward}
+                onDownloadArchive={handleDownloadArchivedMonth}
+                onOpenManualAdd={(defaultType) => {
+                  setEditingEntryId(null);
+                  setNewType(defaultType);
+                  setNewTitle("");
+                  setNewAmount("");
+                  setNewNote("");
+                  if (activeMemberSession) {
+                    setNewMember(activeMemberSession.memberName);
+                  }
+                  setIsAddModalOpen(true);
+                }}
+              />
+            )}
+          </main>
+
+          {/* سب سے نیچے خوبصورت اور نمایاں مائیک بٹن */}
+          <footer
+            onClick={(e) => e.stopPropagation()}
+            className="relative z-10 pb-6 pt-2 flex flex-col items-center justify-center min-h-[104px]"
+          >
+            {activePermissions.canUseVoice ? (
+              <>
+                <button
+                  type="button"
+                  onClick={startVoiceRecording}
+                  aria-label="مائیک دبا کر بولیں"
+                  className="group relative h-16 w-16 rounded-full bg-white/95 hover:bg-white text-slate-900 border border-white shadow-[0_16px_38px_rgba(15,23,42,0.18),inset_0_1px_1px_rgba(255,255,255,0.9)] flex items-center justify-center transition-all duration-300 hover:scale-105 active:scale-95 cursor-pointer"
+                >
+                  <span className="absolute inset-0 rounded-full bg-slate-900/5 group-hover:scale-115 transition-transform duration-300" />
+                  <Mic className="w-7 h-7 text-slate-800 transition-transform duration-200 group-hover:scale-105" />
+                </button>
+                <span className="mt-2.5 text-xs font-medium text-slate-600">
+                  مائیک دبائیں اور بول کر جمع یا خرچہ درج کریں
+                </span>
+              </>
+            ) : (
+              <span className="text-[11px] text-slate-500">
+                فعال رکن: {activeMemberSession?.memberName}
+              </span>
+            )}
+          </footer>
+        </>
+      )}
+
+      {/* وائس / مائیک ان پٹ اوورلے کارڈ */}
+      <VoiceInputModal
+        isOpen={isMicOpen}
+        isListening={isListening}
+        voiceFeedback={voiceFeedback}
+        voiceTranscript={voiceTranscript}
+        onTranscriptChange={setVoiceTranscript}
+        onStartListening={startVoiceRecording}
+        onStopListening={stopVoiceRecording}
+        onClose={() => {
+          stopVoiceRecording();
+          setIsMicOpen(false);
+        }}
+        onSaveVoiceText={processAndSaveVoiceText}
+      />
+
+      {/* دستی اندراج / ترمیم پاپ اپ */}
+      <ManualAddModal
+        isOpen={isAddModalOpen}
+        isEditing={Boolean(editingEntryId)}
+        canAddJama={activePermissions.canAddJama}
+        canAddKharcha={activePermissions.canAddKharcha}
+        memberOptions={memberOptionsList}
+        newType={newType}
+        newMember={newMember}
+        newTitle={newTitle}
+        newAmount={newAmount}
+        newNote={newNote}
+        onChangeType={setNewType}
+        onChangeMember={setNewMember}
+        onChangeTitle={setNewTitle}
+        onChangeAmount={setNewAmount}
+        onChangeNote={setNewNote}
+        onClose={() => {
+          setIsAddModalOpen(false);
+          setEditingEntryId(null);
+        }}
+        onSubmit={handleManualAddOrEdit}
+      />
+
+      {/* نوٹیفکیشن ٹوسٹ */}
+      {toastMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-slate-900 text-white text-xs font-medium shadow-xl"
+        >
+          {toastMessage}
+        </div>
+      )}
+
+      {/* Google سائن اِن کے لیے Firebase Authorized domains کی رہنمائی */}
+      {googleDomainHint && (
+        <div
+          role="alert"
+          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] w-[min(92vw,30rem)] rounded-2xl bg-[#faf9f8] border border-amber-300 shadow-[0_18px_45px_-12px_rgba(15,23,42,0.35)] px-4 py-3.5 text-right space-y-2"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <p className="text-xs font-bold text-slate-800 leading-6">
+              Google سائن اِن کے لیے یہ ڈومین Firebase میں شامل کریں
+            </p>
+            <button
+              type="button"
+              aria-label="ہدایت بند کریں"
+              onClick={() => setGoogleDomainHint("")}
+              className="text-slate-500 hover:text-slate-800 text-sm leading-none px-1 cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
+          <p className="text-[11px] text-slate-600 leading-6">
+            Firebase Console → Authentication → Settings → Authorized domains
+            میں نیچے دیا گیا ہوسٹ شامل کریں، پھر «Google سنک» دوبارہ دبائیں:
+          </p>
+          <div className="flex items-center gap-2" dir="ltr">
+            <code
+              dir="ltr"
+              className="flex-1 min-w-0 break-all rounded-xl bg-white border border-slate-200 px-2.5 py-1.5 text-[11px] font-mono leading-5 text-slate-800"
+            >
+              {googleDomainHint}
+            </code>
+            <button
+              type="button"
+              onClick={() =>
+                handleCopyText(googleDomainHint, "ہوسٹ کاپی ہو گیا!")
+              }
+              className="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+            >
+              کاپی کریں
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* فیملی ممبران، اختیارات، QR کوڈ اور رسائی کنٹرول پینل */}
+      <FamilyMembersModal
+        isOpen={isMembersModalOpen}
+        members={members}
+        newMemberName={newMemberName}
+        newMemberPermissions={newMemberPermissions}
+        user={user}
+        activeMemberSession={activeMemberSession}
+        isInstallable={isInstallable}
+        isIOS={isIOS}
+        onChangeNewMemberName={setNewMemberName}
+        onChangeNewMemberPermissions={setNewMemberPermissions}
+        onAddFamilyMember={handleAddFamilyMember}
+        onUpdateMemberPermissions={handleUpdateMemberPermissions}
+        onToggleMemberActive={handleToggleMemberActive}
+        onSelectQrMember={setSelectedQrMember}
+        onDeleteMember={handleDeleteMember}
+        onQrDecoded={handleQrDecoded}
+        onExitMemberSession={handleExitMemberSession}
+        onCopyMemberLink={handleCopyMemberLink}
+        onInstallApp={async () => {
+          const accepted = await promptInstall();
+          if (accepted) showToast("صوتی بقیہ ایپ انسٹال ہو رہی ہے!");
+        }}
+        onGoogleSignIn={handleGoogleSignIn}
+        onGoogleSignOut={handleGoogleSignOut}
+        onClose={() => setIsMembersModalOpen(false)}
+      />
+
+      {/* منتخب ممبر کا بڑا حقیقی QR کوڈ کارڈ */}
+      <QrCodeModal
+        member={selectedQrMember}
+        familyId={user?.uid}
+        onClose={() => setSelectedQrMember(null)}
+        onCopyInviteCode={(code) =>
+          handleCopyText(code, `کوڈ ${code} کاپی ہو گیا`)
+        }
+        onCopyMemberLink={handleCopyMemberLink}
+        onDeleteMember={handleDeleteMember}
+      />
+    </div>
+  );
+}

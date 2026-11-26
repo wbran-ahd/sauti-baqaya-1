@@ -1,0 +1,345 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidInviteCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 32 && code.matches('^[A-Z0-9\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() &&
+        request.auth.token.email == 'audioakram748@gmail.com';
+    }
+
+    function isFamilyOwner(familyId) {
+      return isVerified() && (request.auth.uid == familyId || isAdmin());
+    }
+
+    function isParentFamilyOwner(familyId) {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/families/$(familyId)) &&
+        get(/databases/$(database)/documents/families/$(familyId)).data.ownerUid == request.auth.uid;
+    }
+
+    function hasActiveGrant(familyId) {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/families/$(familyId)/grants/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/families/$(familyId)/grants/$(request.auth.uid)).data.active == true;
+    }
+
+    function grantData(familyId) {
+      return get(/databases/$(database)/documents/families/$(familyId)/grants/$(request.auth.uid)).data;
+    }
+
+    function isValidPermissions(p) {
+      return p is map &&
+        p.keys().hasAll(['canViewJama', 'canViewKharcha', 'canViewBaqi', 'canAddJama', 'canAddKharcha', 'canEditEntries', 'canDeleteEntries', 'canUseVoice', 'canDownloadReport']) &&
+        p.keys().hasOnly(['canViewJama', 'canViewKharcha', 'canViewBaqi', 'canAddJama', 'canAddKharcha', 'canEditEntries', 'canDeleteEntries', 'canUseVoice', 'canDownloadReport']) &&
+        p.canViewJama is bool &&
+        p.canViewKharcha is bool &&
+        p.canViewBaqi is bool &&
+        p.canAddJama is bool &&
+        p.canAddKharcha is bool &&
+        p.canEditEntries is bool &&
+        p.canDeleteEntries is bool &&
+        p.canUseVoice is bool &&
+        p.canDownloadReport is bool;
+    }
+
+    function isValidFamilyAccount(data, familyId) {
+      return data.keys().hasAll(['ownerUid', 'activeMonthKey', 'activeMonthLabel', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerUid', 'activeMonthKey', 'activeMonthLabel', 'monthlyBudget', 'updatedAt']) &&
+        isValidId(data.ownerUid) &&
+        data.ownerUid == familyId &&
+        data.ownerUid == request.auth.uid &&
+        data.activeMonthKey is string &&
+        data.activeMonthKey.size() >= 1 &&
+        data.activeMonthKey.size() <= 32 &&
+        data.activeMonthLabel is string &&
+        data.activeMonthLabel.size() >= 1 &&
+        data.activeMonthLabel.size() <= 64 &&
+        (!('monthlyBudget' in data) || (data.monthlyBudget is number && data.monthlyBudget >= 0 && data.monthlyBudget <= 100000000)) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidFamilyEntry(data, entryId, expectedOwnerUid) {
+      return data.keys().hasAll(['id', 'ownerUid', 'type', 'title', 'amount', 'memberName', 'dateTime', 'createdAtMs', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'ownerUid', 'type', 'title', 'amount', 'memberName', 'dateTime', 'note', 'createdAtMs', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.id == entryId &&
+        isValidId(data.ownerUid) &&
+        data.ownerUid == expectedOwnerUid &&
+        data.type in ['jama', 'kharcha'] &&
+        data.title is string &&
+        data.title.size() >= 1 &&
+        data.title.size() <= 140 &&
+        data.amount is number &&
+        data.amount > 0 &&
+        data.amount <= 100000000 &&
+        data.memberName is string &&
+        data.memberName.size() >= 1 &&
+        data.memberName.size() <= 64 &&
+        data.dateTime is string &&
+        data.dateTime.size() >= 1 &&
+        data.dateTime.size() <= 64 &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 240)) &&
+        data.createdAtMs is number &&
+        data.createdAtMs > 0 &&
+        data.createdAt == request.time;
+    }
+
+    function isValidFamilyMember(data, memberId) {
+      return data.keys().hasAll(['id', 'ownerUid', 'name', 'role', 'joinedAt', 'inviteCode', 'active', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'ownerUid', 'name', 'role', 'joinedAt', 'inviteCode', 'active', 'permissions', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.id == memberId &&
+        isValidId(data.ownerUid) &&
+        data.ownerUid == request.auth.uid &&
+        data.name is string &&
+        data.name.size() >= 1 &&
+        data.name.size() <= 64 &&
+        data.role in ['ایڈمن', 'رکن'] &&
+        data.joinedAt is string &&
+        data.joinedAt.size() >= 1 &&
+        data.joinedAt.size() <= 64 &&
+        isValidInviteCode(data.inviteCode) &&
+        data.active is bool &&
+        (!('permissions' in data) || isValidPermissions(data.permissions)) &&
+        data.createdAt == request.time;
+    }
+
+    function isValidFamilyInvite(data, inviteCode) {
+      return data.keys().hasAll(['inviteCode', 'familyId', 'ownerUid', 'memberId', 'memberName', 'permissions', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['inviteCode', 'familyId', 'ownerUid', 'memberId', 'memberName', 'permissions', 'active', 'createdAt', 'updatedAt']) &&
+        isValidInviteCode(data.inviteCode) &&
+        data.inviteCode == inviteCode &&
+        isValidId(data.familyId) &&
+        isValidId(data.ownerUid) &&
+        isValidId(data.memberId) &&
+        data.memberName is string &&
+        data.memberName.size() >= 1 &&
+        data.memberName.size() <= 64 &&
+        isValidPermissions(data.permissions) &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidFamilyGrant(data, familyId, memberUid) {
+      return data.keys().hasAll(['memberUid', 'familyId', 'ownerUid', 'memberId', 'inviteCode', 'memberName', 'permissions', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['memberUid', 'familyId', 'ownerUid', 'memberId', 'inviteCode', 'memberName', 'permissions', 'active', 'createdAt', 'updatedAt']) &&
+        isValidId(data.memberUid) &&
+        data.memberUid == memberUid &&
+        isValidId(data.familyId) &&
+        data.familyId == familyId &&
+        isValidId(data.ownerUid) &&
+        isValidId(data.memberId) &&
+        isValidInviteCode(data.inviteCode) &&
+        data.memberName is string &&
+        data.memberName.size() >= 1 &&
+        data.memberName.size() <= 64 &&
+        isValidPermissions(data.permissions) &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidFamilyArchive(data, archiveId) {
+      return data.keys().hasAll(['id', 'ownerUid', 'monthKey', 'monthLabel', 'totalJama', 'totalKharcha', 'closingBaqi', 'entriesCount', 'entries', 'archivedAtMs', 'archivedDateText', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'ownerUid', 'monthKey', 'monthLabel', 'totalJama', 'totalKharcha', 'closingBaqi', 'entriesCount', 'entries', 'archivedAtMs', 'archivedDateText', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.id == archiveId &&
+        isValidId(data.ownerUid) &&
+        data.ownerUid == request.auth.uid &&
+        data.monthKey is string &&
+        data.monthKey.size() >= 1 &&
+        data.monthKey.size() <= 32 &&
+        data.monthLabel is string &&
+        data.monthLabel.size() >= 1 &&
+        data.monthLabel.size() <= 64 &&
+        data.totalJama is number &&
+        data.totalKharcha is number &&
+        data.closingBaqi is number &&
+        data.entriesCount is number &&
+        data.entriesCount >= 0 &&
+        data.entriesCount <= 500 &&
+        data.entries is list &&
+        data.entries.size() <= 500 &&
+        data.entriesCount == data.entries.size() &&
+        (data.entries.size() == 0 || data.entries[0] is map) &&
+        data.archivedAtMs is number &&
+        data.archivedAtMs > 0 &&
+        data.archivedDateText is string &&
+        data.archivedDateText.size() <= 64 &&
+        data.createdAt == request.time;
+    }
+
+    // QR Invite lookup (get-only by exact inviteCode; never allow list scraping)
+    match /invites/{inviteCode} {
+      allow get: if isVerified() && isValidInviteCode(inviteCode);
+      allow list: if false;
+      allow create: if isVerified() &&
+        isValidInviteCode(inviteCode) &&
+        isValidFamilyInvite(incoming(), inviteCode) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        (isParentFamilyOwner(incoming().familyId) || isAdmin());
+      allow update: if isVerified() &&
+        isValidInviteCode(inviteCode) &&
+        isValidFamilyInvite(incoming(), inviteCode) &&
+        (existing().ownerUid == request.auth.uid || isAdmin()) &&
+        incoming().inviteCode == existing().inviteCode &&
+        incoming().familyId == existing().familyId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().memberId == existing().memberId &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isVerified() &&
+        isValidInviteCode(inviteCode) &&
+        (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    match /families/{familyId} {
+      allow get: if isValidId(familyId) && (isFamilyOwner(familyId) || hasActiveGrant(familyId));
+      allow list: if isVerified() && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(familyId) && isFamilyOwner(familyId) && isValidFamilyAccount(incoming(), familyId);
+      allow update: if isValidId(familyId) &&
+        isFamilyOwner(familyId) &&
+        isValidFamilyAccount(incoming(), familyId) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['activeMonthKey', 'activeMonthLabel', 'monthlyBudget', 'updatedAt']);
+      allow delete: if isValidId(familyId) && ((isFamilyOwner(familyId) && existing().ownerUid == request.auth.uid) || isAdmin());
+
+      match /entries/{entryId} {
+        allow get: if isValidId(familyId) && isValidId(entryId) && (isParentFamilyOwner(familyId) || isAdmin() || hasActiveGrant(familyId));
+        allow list: if isValidId(familyId) && isVerified() && (existing().ownerUid == request.auth.uid || isAdmin() || (hasActiveGrant(familyId) && existing().ownerUid == grantData(familyId).ownerUid));
+        allow create: if isValidId(familyId) &&
+          isValidId(entryId) &&
+          isVerified() &&
+          (
+            ((isParentFamilyOwner(familyId) || isAdmin()) && isValidFamilyEntry(incoming(), entryId, familyId)) ||
+            (
+              hasActiveGrant(familyId) &&
+              isValidFamilyEntry(incoming(), entryId, grantData(familyId).ownerUid) &&
+              ((incoming().type == 'jama' && grantData(familyId).permissions.canAddJama == true) ||
+               (incoming().type == 'kharcha' && grantData(familyId).permissions.canAddKharcha == true))
+            )
+          );
+        allow update: if isValidId(familyId) &&
+          isValidId(entryId) &&
+          isVerified() &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            (isAdmin() && isValidFamilyEntry(incoming(), entryId, existing().ownerUid)) ||
+            (isParentFamilyOwner(familyId) &&
+              isValidFamilyEntry(incoming(), entryId, familyId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['type', 'title', 'amount', 'memberName', 'note'])) ||
+            (hasActiveGrant(familyId) &&
+              grantData(familyId).permissions.canEditEntries == true &&
+              isValidFamilyEntry(incoming(), entryId, grantData(familyId).ownerUid) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['type', 'title', 'amount', 'memberName', 'note']))
+          );
+        allow delete: if isValidId(familyId) &&
+          isValidId(entryId) &&
+          (
+            isParentFamilyOwner(familyId) ||
+            isAdmin() ||
+            (hasActiveGrant(familyId) && grantData(familyId).permissions.canDeleteEntries == true)
+          );
+      }
+
+      match /members/{memberId} {
+        allow get: if isValidId(familyId) && isValidId(memberId) && (isParentFamilyOwner(familyId) || isAdmin() || hasActiveGrant(familyId));
+        allow list: if isValidId(familyId) && isVerified() && (existing().ownerUid == request.auth.uid || isAdmin());
+        allow create: if isValidId(familyId) &&
+          isValidId(memberId) &&
+          isVerified() &&
+          isValidFamilyMember(incoming(), memberId) &&
+          (isParentFamilyOwner(familyId) || isAdmin());
+        allow update: if isValidId(familyId) &&
+          isValidId(memberId) &&
+          isVerified() &&
+          isValidFamilyMember(incoming(), memberId) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            isAdmin() ||
+            (isParentFamilyOwner(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'active', 'permissions']))
+          );
+        allow delete: if isValidId(familyId) && isValidId(memberId) && (isParentFamilyOwner(familyId) || isAdmin());
+      }
+
+      match /grants/{memberUid} {
+        allow get: if isValidId(familyId) && isValidId(memberUid) && isVerified() && (request.auth.uid == memberUid || isParentFamilyOwner(familyId) || isAdmin());
+        allow list: if isValidId(familyId) && isVerified() && (existing().ownerUid == request.auth.uid || isAdmin());
+        allow create: if isValidId(familyId) &&
+          isValidId(memberUid) &&
+          isVerified() &&
+          isValidFamilyGrant(incoming(), familyId, memberUid) &&
+          incoming().createdAt == request.time &&
+          (
+            ((isParentFamilyOwner(familyId) || isAdmin()) && incoming().ownerUid == familyId) ||
+            (
+              request.auth.uid == memberUid &&
+              incoming().active == true &&
+              exists(/databases/$(database)/documents/invites/$(incoming().inviteCode)) &&
+              get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.active == true &&
+              get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.familyId == familyId &&
+              get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.memberId == incoming().memberId &&
+              get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.ownerUid == incoming().ownerUid &&
+              get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.permissions == incoming().permissions
+            )
+          );
+        allow update: if isValidId(familyId) &&
+          isValidId(memberUid) &&
+          isVerified() &&
+          (isParentFamilyOwner(familyId) || isAdmin()) &&
+          isValidFamilyGrant(incoming(), familyId, memberUid) &&
+          incoming().memberUid == existing().memberUid &&
+          incoming().familyId == existing().familyId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt;
+        allow delete: if isValidId(familyId) && isValidId(memberUid) && isVerified() && (request.auth.uid == memberUid || isParentFamilyOwner(familyId) || isAdmin());
+      }
+
+      match /archives/{archiveId} {
+        allow get: if isValidId(familyId) && isValidId(archiveId) && (isParentFamilyOwner(familyId) || isAdmin() || hasActiveGrant(familyId));
+        allow list: if isValidId(familyId) && isVerified() && (existing().ownerUid == request.auth.uid || isAdmin() || (hasActiveGrant(familyId) && existing().ownerUid == grantData(familyId).ownerUid));
+        allow create: if isValidId(familyId) &&
+          isValidId(archiveId) &&
+          isVerified() &&
+          isValidFamilyArchive(incoming(), archiveId) &&
+          (isParentFamilyOwner(familyId) || isAdmin());
+        allow update: if false;
+        allow delete: if isValidId(familyId) && isValidId(archiveId) && (isParentFamilyOwner(familyId) || isAdmin());
+      }
+    }
+  }
+}
