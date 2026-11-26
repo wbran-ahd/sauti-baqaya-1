@@ -11,7 +11,8 @@
     "lint": "tsc --noEmit",
     "test": "npm run test:unit && npm run test:rules",
     "test:unit": "tsx --test src/utils/ledger.test.ts",
-    "test:rules": "firebase emulators:exec --only firestore --project demo-sauti-baqaya \"tsx --test test/rules/firestore.rules.test.ts\""
+    "test:rules": "firebase emulators:exec --only firestore --project demo-sauti-baqaya \"tsx --test test/rules/firestore.rules.test.ts\"",
+    "deploy:rules": "firebase deploy --only firestore:rules"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

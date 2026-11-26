@@ -392,6 +392,55 @@ describe("positive controls (so the denials below are meaningful)", () => {
       )
     );
   });
+
+  test("a leaked invite that could only be deactivated is already unusable", async () => {
+    // Rotation deactivates before deleting, so a failed delete must not leave a
+    // redeemable code behind.
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), "invites", LEAKED_INVITE_CODE), {
+        active: false,
+      });
+    });
+
+    await assertFails(
+      setDoc(
+        doc(strangerDb(), "families", OWNER_UID, "grants", STRANGER_UID),
+        claimPayload(STRANGER_UID, {
+          memberUid: STRANGER_UID,
+          memberId: "mem-walid",
+          inviteCode: LEAKED_INVITE_CODE,
+        })
+      )
+    );
+  });
+
+  test("a rotated invite keeps the member's QR usable", async () => {
+    const owner = ownerDb();
+    const rotated = "SB-FAM-NEWCODE1";
+    await assertSucceeds(
+      setDoc(doc(owner, "invites", rotated), {
+        ...inviteDoc({ inviteCode: rotated }),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertSucceeds(
+      updateDoc(doc(owner, "families", OWNER_UID, "members", "mem-walid"), {
+        inviteCode: rotated,
+      })
+    );
+
+    await assertSucceeds(
+      setDoc(
+        doc(strangerDb(), "families", OWNER_UID, "grants", STRANGER_UID),
+        claimPayload(STRANGER_UID, {
+          memberUid: STRANGER_UID,
+          memberId: "mem-walid",
+          inviteCode: rotated,
+        })
+      )
+    );
+  });
 });
 
 describe("security_spec.md — Dirty Dozen payloads must be denied", () => {

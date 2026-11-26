@@ -126,6 +126,64 @@ const LEGACY_DEMO_INVITE_CODES = new Set(
   INITIAL_MEMBERS.map((m) => m.inviteCode.toUpperCase())
 );
 
+/**
+ * Deactivates and then deletes a leaked demo invite.
+ *
+ * Deleting alone is not enough: Firestore can reject the delete, and swallowing
+ * that error would leave a working invite behind. Claiming a grant requires
+ * `active == true`, so deactivating first closes the hole even if the delete
+ * fails. Returns true only once the code is verified to be unusable.
+ */
+async function retireLeakedInviteCode(
+  code: string,
+  notify: (message: string) => void
+): Promise<boolean> {
+  const inviteRef = doc(db, "invites", code);
+
+  const isRetired = async (): Promise<boolean> => {
+    const snap = await getDoc(inviteRef);
+    return !snap.exists() || snap.data()?.active !== true;
+  };
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await updateDoc(inviteRef, {
+        active: false,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (deactivateError) {
+      console.warn(`Could not deactivate leaked invite ${code}:`, deactivateError);
+      try {
+        await deleteDoc(inviteRef);
+      } catch (deleteError) {
+        console.error(`Could not delete leaked invite ${code}:`, deleteError);
+      }
+    }
+
+    try {
+      if (await isRetired()) {
+        // Deactivated already blocks joins; deleting just keeps the data tidy.
+        try {
+          await deleteDoc(inviteRef);
+        } catch (deleteError) {
+          console.warn(
+            `Leaked invite ${code} was deactivated but not deleted:`,
+            deleteError
+          );
+        }
+        return true;
+      }
+    } catch (verifyError) {
+      console.warn(`Could not verify leaked invite ${code}:`, verifyError);
+    }
+  }
+
+  notify(
+    "پرانا لیک شدہ انوائٹ کوڈ بند نہیں ہو سکا — اگلی بار لوڈ پر دوبارہ کوشش ہوگی۔"
+  );
+  return false;
+}
+
 function readLocalArray<T>(key: string, fallback: T[]): T[] {
   try {
     if (typeof window === "undefined") return fallback;
@@ -649,6 +707,19 @@ export default function App() {
               ).toUpperCase();
               if (!LEGACY_DEMO_INVITE_CODES.has(legacyCode)) continue;
 
+              // پہلے پرانا کوڈ قابلِ استعمال نہ ہونے کی تصدیق کریں؛ ناکامی پر
+              // ممبر کا کوڈ نہیں بدلتے تاکہ لیک شدہ کوڈ زندہ نہ رہ جائے۔
+              const retired = await retireLeakedInviteCode(
+                legacyCode,
+                showToast
+              );
+              if (!retired) {
+                console.error(
+                  `Leaked invite code ${legacyCode} is still redeemable; rotation retried on next load.`
+                );
+                continue;
+              }
+
               const rotatedCode = createInviteCode();
               try {
                 await setDoc(doc(db, "invites", rotatedCode), {
@@ -665,11 +736,11 @@ export default function App() {
                 await updateDoc(doc(membersCol, memberSnap.id), {
                   inviteCode: rotatedCode,
                 });
-                await deleteDoc(doc(db, "invites", legacyCode)).catch(
-                  () => {}
-                );
               } catch (error) {
-                console.warn("Invite code rotation skipped:", error);
+                console.error("Invite code rotation failed:", error);
+                showToast(
+                  "نیا انوائٹ کوڈ بنانے میں مسئلہ آیا — اگلی بار لوڈ پر دوبارہ کوشش ہوگی۔"
+                );
               }
             }
           }
@@ -849,7 +920,7 @@ export default function App() {
       cancelled = true;
       unsubscribers.forEach((unsub) => unsub());
     };
-  }, [user, activeMemberSession?.familyId, reportFirestoreError]);
+  }, [user, activeMemberSession?.familyId, reportFirestoreError, showToast]);
 
   const { totalJama, totalKharcha, totalBaqi } = computeTotals(entries);
   const memberBreakdown = useMemo(
