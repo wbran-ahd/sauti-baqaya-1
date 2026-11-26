@@ -10,6 +10,7 @@ import {
   buildWhatsAppShareUrl,
   computeMemberBreakdown,
   computeTotals,
+  createInviteCode,
   decodeQrPayload,
   encodeQrPayload,
   extractSafeAmount,
@@ -151,4 +152,22 @@ test("buildReportText and buildWhatsAppShareUrl generate valid output", () => {
 
   const url = buildWhatsAppShareUrl(report);
   assert.ok(url.startsWith("https://wa.me/?text="));
+});
+
+test("createInviteCode issues unguessable, well-formed codes that are not demo codes", () => {
+  const shipped = new Set(INITIAL_MEMBERS.map((m) => m.inviteCode));
+  const seen = new Set<string>();
+
+  for (let i = 0; i < 200; i++) {
+    const code = createInviteCode();
+    assert.match(code, /^SB-FAM-[A-Z0-9]{8}$/);
+    assert.equal(code, code.toUpperCase());
+    assert.ok(!shipped.has(code), `generated a shipped demo code: ${code}`);
+    // The code must survive the QR round-trip the app relies on.
+    assert.deepEqual(decodeQrPayload(code), { code });
+    seen.add(code);
+  }
+
+  // 200 draws should be unique; collisions here would mean weak randomness.
+  assert.equal(seen.size, 200);
 });

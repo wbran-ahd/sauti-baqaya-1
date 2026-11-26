@@ -39,6 +39,7 @@ import {
   computeMemberBreakdown,
   computeTotals,
   createEntryId,
+  createInviteCode,
   decodeQrPayload,
   filterEntries,
   formatEntryTimestamp,
@@ -117,6 +118,13 @@ const STORAGE_KEYS = {
   memberSession: "sb_active_member_session_v1",
   revoked: "sb_member_revoked_v1",
 };
+
+// The demo codes that ship in src/utils/ledger.ts. They are never provisioned
+// as real /invites documents, and a family that already has one gets it
+// rotated on load so that reading the source no longer grants access.
+const LEGACY_DEMO_INVITE_CODES = new Set(
+  INITIAL_MEMBERS.map((m) => m.inviteCode.toUpperCase())
+);
 
 function readLocalArray<T>(key: string, fallback: T[]): T[] {
   try {
@@ -607,14 +615,18 @@ export default function App() {
           if (cancelled) return;
           if (existingMembersSnap.empty) {
             for (const mem of INITIAL_MEMBERS) {
+              // ہر خاندان کو اپنا بےترتیب کوڈ ملتا ہے؛ سورس میں موجود ڈیمو کوڈ استعمال نہیں ہوتا۔
+              const inviteCode =
+                mem.role === "ایڈمن" ? mem.inviteCode : createInviteCode();
               await setDoc(doc(membersCol, mem.id), {
                 ...mem,
+                inviteCode,
                 ownerUid: familyId,
                 createdAt: serverTimestamp(),
               });
               if (mem.role !== "ایڈمن") {
-                await setDoc(doc(db, "invites", mem.inviteCode), {
-                  inviteCode: mem.inviteCode,
+                await setDoc(doc(db, "invites", inviteCode), {
+                  inviteCode,
                   familyId,
                   ownerUid: familyId,
                   memberId: mem.id,
@@ -624,6 +636,40 @@ export default function App() {
                   createdAt: serverTimestamp(),
                   updatedAt: serverTimestamp(),
                 });
+              }
+            }
+          } else {
+            // پرانے خاندانوں کے لیے: سورس میں پائے جانے والے ڈیمو کوڈز کو نیا
+            // بےترتیب کوڈ دے کر ہٹا دیا جاتا ہے تاکہ ریپو دیکھ کر کوئی شامل نہ ہو سکے۔
+            for (const memberSnap of existingMembersSnap.docs) {
+              const memberData = memberSnap.data() as Partial<FamilyMember>;
+              if (memberData.role === "ایڈمن") continue;
+              const legacyCode = String(
+                memberData.inviteCode || ""
+              ).toUpperCase();
+              if (!LEGACY_DEMO_INVITE_CODES.has(legacyCode)) continue;
+
+              const rotatedCode = createInviteCode();
+              try {
+                await setDoc(doc(db, "invites", rotatedCode), {
+                  inviteCode: rotatedCode,
+                  familyId,
+                  ownerUid: familyId,
+                  memberId: memberSnap.id,
+                  memberName: sanitizeText(memberData.name, 64) || "رکن",
+                  permissions: normalizePermissions(memberData.permissions),
+                  active: memberData.active !== false,
+                  createdAt: serverTimestamp(),
+                  updatedAt: serverTimestamp(),
+                });
+                await updateDoc(doc(membersCol, memberSnap.id), {
+                  inviteCode: rotatedCode,
+                });
+                await deleteDoc(doc(db, "invites", legacyCode)).catch(
+                  () => {}
+                );
+              } catch (error) {
+                console.warn("Invite code rotation skipped:", error);
               }
             }
           }
@@ -1421,13 +1467,12 @@ export default function App() {
       showToast("براہِ کرم ممبر کا نام لکھیں۔");
       return;
     }
-    const randomNum = Math.floor(1000 + Math.random() * 9000);
     const created: FamilyMember = {
       id: createEntryId(),
       name: cleanName,
       role: "رکن",
       joinedAt: formatEntryTimestamp(new Date()),
-      inviteCode: `SB-FAM-${randomNum}`,
+      inviteCode: createInviteCode(),
       active: true,
       permissions: normalizePermissions(newMemberPermissions),
     };
@@ -1491,7 +1536,7 @@ export default function App() {
             memberName: member.name,
             permissions: safePerms,
             active: member.active,
-            createdAt: serverTimestamp(),
+            // createdAt کو نہیں چھیڑتے: قواعد پرانی قدر ہی قبول کرتے ہیں۔
             updatedAt: serverTimestamp(),
           },
           { merge: true }

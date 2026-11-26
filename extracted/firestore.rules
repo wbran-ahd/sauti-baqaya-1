@@ -87,7 +87,7 @@ service cloud.firestore {
         data.updatedAt == request.time;
     }
 
-    function isValidFamilyEntry(data, entryId, expectedOwnerUid) {
+    function isValidFamilyEntryFields(data, entryId, expectedOwnerUid) {
       return data.keys().hasAll(['id', 'ownerUid', 'type', 'title', 'amount', 'memberName', 'dateTime', 'createdAtMs', 'createdAt']) &&
         data.keys().hasOnly(['id', 'ownerUid', 'type', 'title', 'amount', 'memberName', 'dateTime', 'note', 'createdAtMs', 'createdAt']) &&
         isValidId(data.id) &&
@@ -109,11 +109,16 @@ service cloud.firestore {
         data.dateTime.size() <= 64 &&
         (!('note' in data) || (data.note is string && data.note.size() <= 240)) &&
         data.createdAtMs is number &&
-        data.createdAtMs > 0 &&
+        data.createdAtMs > 0;
+    }
+
+    // Create-only wrapper: createdAt must be the server's request time.
+    function isValidFamilyEntry(data, entryId, expectedOwnerUid) {
+      return isValidFamilyEntryFields(data, entryId, expectedOwnerUid) &&
         data.createdAt == request.time;
     }
 
-    function isValidFamilyMember(data, memberId) {
+    function isValidFamilyMemberFields(data, memberId) {
       return data.keys().hasAll(['id', 'ownerUid', 'name', 'role', 'joinedAt', 'inviteCode', 'active', 'createdAt']) &&
         data.keys().hasOnly(['id', 'ownerUid', 'name', 'role', 'joinedAt', 'inviteCode', 'active', 'permissions', 'createdAt']) &&
         isValidId(data.id) &&
@@ -129,7 +134,12 @@ service cloud.firestore {
         data.joinedAt.size() <= 64 &&
         isValidInviteCode(data.inviteCode) &&
         data.active is bool &&
-        (!('permissions' in data) || isValidPermissions(data.permissions)) &&
+        (!('permissions' in data) || isValidPermissions(data.permissions));
+    }
+
+    // Create-only wrapper: createdAt must be the server's request time.
+    function isValidFamilyMember(data, memberId) {
+      return isValidFamilyMemberFields(data, memberId) &&
         data.createdAt == request.time;
     }
 
@@ -256,13 +266,13 @@ service cloud.firestore {
           incoming().ownerUid == existing().ownerUid &&
           incoming().createdAt == existing().createdAt &&
           (
-            (isAdmin() && isValidFamilyEntry(incoming(), entryId, existing().ownerUid)) ||
+            (isAdmin() && isValidFamilyEntryFields(incoming(), entryId, existing().ownerUid)) ||
             (isParentFamilyOwner(familyId) &&
-              isValidFamilyEntry(incoming(), entryId, familyId) &&
+              isValidFamilyEntryFields(incoming(), entryId, familyId) &&
               incoming().diff(existing()).affectedKeys().hasOnly(['type', 'title', 'amount', 'memberName', 'note'])) ||
             (hasActiveGrant(familyId) &&
               grantData(familyId).permissions.canEditEntries == true &&
-              isValidFamilyEntry(incoming(), entryId, grantData(familyId).ownerUid) &&
+              isValidFamilyEntryFields(incoming(), entryId, grantData(familyId).ownerUid) &&
               incoming().diff(existing()).affectedKeys().hasOnly(['type', 'title', 'amount', 'memberName', 'note']))
           );
         allow delete: if isValidId(familyId) &&
@@ -285,13 +295,13 @@ service cloud.firestore {
         allow update: if isValidId(familyId) &&
           isValidId(memberId) &&
           isVerified() &&
-          isValidFamilyMember(incoming(), memberId) &&
+          isValidFamilyMemberFields(incoming(), memberId) &&
           incoming().id == existing().id &&
           incoming().ownerUid == existing().ownerUid &&
           incoming().createdAt == existing().createdAt &&
           (
             isAdmin() ||
-            (isParentFamilyOwner(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'active', 'permissions']))
+            (isParentFamilyOwner(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'active', 'permissions', 'inviteCode']))
           );
         allow delete: if isValidId(familyId) && isValidId(memberId) && (isParentFamilyOwner(familyId) || isAdmin());
       }

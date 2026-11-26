@@ -620,6 +620,46 @@ export function formatEntryTimestamp(dateObj: Date = new Date()): string {
   }
 }
 
+// Invite codes ship in this file for the local demo only; they must never be
+// provisioned as real /invites documents (see App.tsx initAndSubscribe).
+const INVITE_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+/**
+ * Creates an unguessable invite code. The old demo code had ~9,000 possible
+ * values, so anyone reading the source could join a family.
+ */
+export function createInviteCode(): string {
+  const length = 8;
+  const alphabetSize = INVITE_CODE_ALPHABET.length;
+  const limit = Math.floor(256 / alphabetSize) * alphabetSize;
+  let suffix = "";
+
+  try {
+    if (
+      typeof crypto !== "undefined" &&
+      typeof crypto.getRandomValues === "function"
+    ) {
+      const bytes = new Uint8Array(length * 2);
+      while (suffix.length < length) {
+        crypto.getRandomValues(bytes);
+        for (const byte of bytes) {
+          if (byte >= limit) continue;
+          suffix += INVITE_CODE_ALPHABET[byte % alphabetSize];
+          if (suffix.length === length) break;
+        }
+      }
+      return `SB-FAM-${suffix}`;
+    }
+  } catch {
+    // fall through to the non-crypto fallback
+  }
+
+  while (suffix.length < length) {
+    suffix += INVITE_CODE_ALPHABET[Math.floor(Math.random() * alphabetSize)];
+  }
+  return `SB-FAM-${suffix}`;
+}
+
 export function createEntryId(): string {
   try {
     if (
