@@ -1946,6 +1946,22 @@ export default function App() {
     handleCopyText(url, "ممبر جوائن لنک کاپی ہو گیا!");
   };
 
+  // ممبر لنک (?mode=member) پر پھنسے ایڈمن/مالک کے لیے واپسی کا راستہ:
+  // صرف کوئری پیرام ہٹاتا ہے، ڈیزائن یا اسکرین کا ڈھانچہ تبدیل نہیں ہوتا۔
+  const handleOpenAdminMode = () => {
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("mode");
+      window.history.replaceState(
+        {},
+        "",
+        `${url.pathname}${url.search}${url.hash}`
+      );
+    }
+    setIsMemberOnboardingUrl(false);
+    showToast("ایڈمن موڈ کھل گیا۔");
+  };
+
   const handleGoogleSignIn = async () => {
     try {
       await signInWithGoogle();
@@ -2099,6 +2115,17 @@ export default function App() {
                   Google سنک
                 </button>
               </div>
+            )}
+
+            {!isCurrentUserRevoked && (
+              <button
+                type="button"
+                onClick={handleOpenAdminMode}
+                title="مالک/ایڈمن QR کے بغیر اپنا کھاتہ کھول سکتے ہیں"
+                className="w-full text-center text-[11px] text-slate-500 hover:text-slate-800 cursor-pointer"
+              >
+                ایڈمن / مالک ہیں؟ QR کے بغیر اپنا کھاتہ کھولیں
+              </button>
             )}
           </div>
         </main>
