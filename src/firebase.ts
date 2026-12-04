@@ -65,11 +65,27 @@ export interface FirestoreErrorInfo {
   };
 }
 
-export function handleFirestoreError(
+function readErrorCode(error: unknown): string | null {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" ? code : null;
+}
+
+export interface FirestoreErrorClassification {
+  /** مکمل تفصیل (لاگ کے لیے) */
+  info: FirestoreErrorInfo;
+  /** Firebase کا اصل error code، اگر دستیاب ہو */
+  code: string | null;
+  /** کیا دوبارہ کوشش کرنا مفید ہے؟ */
+  retryable: boolean;
+  /** صارف کے لیے مختصر اردو پیغام */
+  message: string;
+}
+
+export function logFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null
-): never {
+): FirestoreErrorInfo {
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
@@ -88,7 +104,95 @@ export function handleFirestoreError(
     path,
   };
   console.error("Firestore Error: ", JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  return errInfo;
+}
+
+/**
+ * Firestore کی ناکامی کو مہلک کریش کے بجائے قابلِ فہم اردو پیغام میں بدلتا ہے۔
+ * نیٹ ورک/آف لائن اور اجازت کی غلطیاں الگ الگ شناخت ہوتی ہیں تاکہ ایپ
+ * بند ہونے کے بجائے صرف ایک نوٹس اور دوبارہ کوشش کا راستہ ملے۔
+ */
+export function classifyFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): FirestoreErrorClassification {
+  const info = logFirestoreError(error, operationType, path);
+  const code = readErrorCode(error);
+  const text = info.error.toLowerCase();
+
+  if (
+    code === "unavailable" ||
+    code === "deadline-exceeded" ||
+    code === "network-request-failed" ||
+    text.includes("offline") ||
+    text.includes("network")
+  ) {
+    return {
+      info,
+      code,
+      retryable: true,
+      message:
+        "انٹرنیٹ کنکشن نہیں — تبدیلی ابھی محفوظ نہیں ہو سکی۔ کنکشن بحال ہونے پر دوبارہ کوشش کریں۔",
+    };
+  }
+
+  if (code === "permission-denied") {
+    return {
+      info,
+      code,
+      retryable: false,
+      message: "آپ کو یہ تبدیلی کرنے کی اجازت نہیں ہے — ایڈمن سے رابطہ کریں۔",
+    };
+  }
+
+  if (code === "unauthenticated") {
+    return {
+      info,
+      code,
+      retryable: true,
+      message: "سائن اِن کی مدت ختم ہو گئی — دوبارہ سائن اِن کر کے کوشش کریں۔",
+    };
+  }
+
+  if (code === "not-found") {
+    return {
+      info,
+      code,
+      retryable: true,
+      message: "مطلوبہ ریکارڈ نہیں ملا — صفحہ ریفریش کر کے دوبارہ کوشش کریں۔",
+    };
+  }
+
+  if (code === "resource-exhausted" || code === "quota-exceeded") {
+    return {
+      info,
+      code,
+      retryable: true,
+      message: "سرور پر عارضی حد پوری ہو گئی — تھوڑی دیر بعد دوبارہ کوشش کریں۔",
+    };
+  }
+
+  if (
+    code === "aborted" ||
+    code === "failed-precondition" ||
+    code === "already-exists" ||
+    code === "cancelled"
+  ) {
+    return {
+      info,
+      code,
+      retryable: true,
+      message: "ریکارڈ میں تبدیلی کا تنازعہ پیدا ہوا — دوبارہ کوشش کریں۔",
+    };
+  }
+
+  return {
+    info,
+    code,
+    retryable: true,
+    message: "ڈیٹا محفوظ کرنے میں مسئلہ پیش آیا — دوبارہ کوشش کریں۔",
+  };
 }
 
 export async function testConnection(): Promise<void> {

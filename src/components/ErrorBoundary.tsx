@@ -37,11 +37,26 @@ export class ErrorBoundary extends React.Component<
               ایپلیکیشن میں غیر متوقع خرابی پیش آئی
             </h2>
             <p className="text-xs text-slate-500 break-words">
-              براہِ کرم صفحہ ریفریش کریں یا دوبارہ لاگ ان کریں۔
+              براہِ کرم صفحہ ریفریش کریں یا دوبارہ لاگ ان کریں۔ آپ کا آف لائن کھاتہ
+              محفوظ رہے گا۔
             </p>
             <button
               type="button"
               onClick={() => {
+                // صرف صفحہ دوبارہ لوڈ ہوتا ہے؛ مقامی کھاتہ (localStorage) نہیں مٹایا جاتا۔
+                window.location.reload();
+              }}
+              className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold cursor-pointer"
+            >
+              دوبارہ لوڈ کریں
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const confirmed = window.confirm(
+                  "مقامی (آف لائن) کھاتہ واقعی ری سیٹ کرنا ہے؟ اندراجات، ممبران اور محفوظ مہینے مٹ جائیں گے۔"
+                );
+                if (!confirmed) return;
                 try {
                   window.localStorage.removeItem("sb_local_entries_v1");
                   window.localStorage.removeItem("sb_local_members_v1");
@@ -52,9 +67,9 @@ export class ErrorBoundary extends React.Component<
                 }
                 window.location.reload();
               }}
-              className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold cursor-pointer"
+              className="block mx-auto text-[11px] text-slate-500 underline cursor-pointer"
             >
-              دوبارہ لوڈ کریں
+              مقامی ڈیٹا ری سیٹ کریں (ڈیٹا مٹ جائے گا)
             </button>
           </div>
         </div>

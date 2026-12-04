@@ -21,7 +21,7 @@ import {
   signInWithGoogle,
   signOutUser,
   OperationType,
-  handleFirestoreError,
+  classifyFirestoreError,
 } from "./firebase";
 import {
   ADMIN_PERMISSIONS,
@@ -339,13 +339,8 @@ export default function App() {
   const [isAuthReady, setIsAuthReady] = useState(false);
   const [isCloudFamilyReady, setIsCloudFamilyReady] = useState(false);
   const [isCloudEntriesReady, setIsCloudEntriesReady] = useState(false);
-  const [fatalError, setFatalError] = useState<Error | null>(null);
   const seededUidRef = useRef<string | null>(null);
   const autoRolloverCheckedRef = useRef(false);
-
-  if (fatalError) {
-    throw fatalError;
-  }
 
   const initialMonth = getSystemCurrentMonthInfo();
   const savedMonthMeta = readLocalMonthMeta(
@@ -388,6 +383,13 @@ export default function App() {
 
   // ٹوسٹ پیغام اور وقت
   const [toastMessage, setToastMessage] = useState("");
+  // کلاؤڈ کی ناکامی مہلک نہیں: چھوٹا اردو نوٹس + دوبارہ کوشش کا راستہ
+  const [cloudErrorNotice, setCloudErrorNotice] = useState<{
+    message: string;
+    retryable: boolean;
+  } | null>(null);
+  // سنیپ شاٹ سبسکرپشن دوبارہ جوڑنے کے لیے کاؤنٹر (retry path)
+  const [cloudSyncNonce, setCloudSyncNonce] = useState(0);
   // Google سائن اِن کے لیے Firebase میں شامل کرنے والا ہوسٹ (خرابی کی صورت میں)
   const [googleDomainHint, setGoogleDomainHint] = useState("");
   const [currentDateText, setCurrentDateText] = useState("");
@@ -425,16 +427,27 @@ export default function App() {
     }, 3200);
   }, []);
 
+  // Firestore کی ناکامی اب پوری ایپ کو کریش نہیں کرتی: غلطی کی قسم معلوم کر کے
+  // صرف ایک غیر مہلک اردو نوٹس دکھایا جاتا ہے (اور ممکن ہو تو دوبارہ کوشش کا بٹن)۔
   const reportFirestoreError = useCallback(
     (error: unknown, operationType: OperationType, path: string | null) => {
-      try {
-        handleFirestoreError(error, operationType, path);
-      } catch (err) {
-        setFatalError(err instanceof Error ? err : new Error(String(err)));
-      }
+      const { message, retryable } = classifyFirestoreError(
+        error,
+        operationType,
+        path
+      );
+      setCloudErrorNotice((prev) =>
+        prev && prev.message === message ? prev : { message, retryable }
+      );
     },
     []
   );
+
+  // دوبارہ کوشش: نوٹس ہٹا کر کلاؤڈ سنیپ شاٹس/سبسکرپشنز نئے سرے سے جوڑ دیتا ہے۔
+  const retryCloudSync = useCallback(() => {
+    setCloudErrorNotice(null);
+    setCloudSyncNonce((nonce) => nonce + 1);
+  }, []);
 
   // لوکل اسٹیٹ محفوظ رکھیں
   useEffect(() => {
@@ -932,7 +945,13 @@ export default function App() {
       cancelled = true;
       unsubscribers.forEach((unsub) => unsub());
     };
-  }, [user, activeMemberSession?.familyId, reportFirestoreError, showToast]);
+  }, [
+    user,
+    activeMemberSession?.familyId,
+    reportFirestoreError,
+    showToast,
+    cloudSyncNonce,
+  ]);
 
   const { totalJama, totalKharcha, totalBaqi } = computeTotals(entries);
   const memberBreakdown = useMemo(
@@ -2329,6 +2348,37 @@ export default function App() {
           className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-slate-900 text-white text-xs font-medium shadow-xl"
         >
           {toastMessage}
+        </div>
+      )}
+
+      {/* کلاؤڈ کا غیر مہلک نقص: ایپ چلتی رہتی ہے، ڈیٹا ضائع نہیں ہوتا، دوبارہ کوشش ممکن */}
+      {cloudErrorNotice && (
+        <div
+          role="alert"
+          className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[55] w-[min(92vw,26rem)] rounded-2xl bg-[#faf9f8] border border-amber-300 shadow-[0_18px_45px_-12px_rgba(15,23,42,0.35)] px-4 py-3 text-right space-y-2"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <p className="text-xs text-slate-800 leading-6">
+              {cloudErrorNotice.message}
+            </p>
+            <button
+              type="button"
+              aria-label="نوٹس بند کریں"
+              onClick={() => setCloudErrorNotice(null)}
+              className="text-slate-500 hover:text-slate-800 text-sm leading-none px-1 cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
+          {cloudErrorNotice.retryable && (
+            <button
+              type="button"
+              onClick={retryCloudSync}
+              className="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-[11px] font-semibold cursor-pointer"
+            >
+              دوبارہ کوشش کریں
+            </button>
+          )}
         </div>
       )}
 

@@ -35,11 +35,17 @@ jobs:
       - name: Unit tests
         run: npm run test:unit
 
-      - name: Firestore rules tests (if Java available)
+      # firebase-tools 15.x کے Firestore emulator کے لیے JDK 21+ لازمی ہے۔
+      - name: Set up Java 21 (Firestore emulator runtime)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Firestore rules tests (blocking)
         run: npm run test:rules
         env:
-          FIRESTORE_EMULATOR_HOST: '127.0.0.1:8080'
-        continue-on-error: true
+          CI: 'true'
 
   build:
     needs: lint-and-test
