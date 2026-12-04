@@ -1,0 +1,14 @@
+node_modules/
+dist/
+dev-dist/
+*.zip
+artifacts/*.png
+artifacts/*.jpg
+.DS_Store
+bun.lock
+.env
+.env.local
+*.log
+firestore-debug.log
+ui-debug.log
+/freebuff-sites-build/

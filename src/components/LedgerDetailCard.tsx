@@ -21,6 +21,7 @@ import {
   MemberPermissions,
   buildReportText,
   buildWhatsAppShareUrl,
+  buildLedgerBackupJson,
   formatPKR,
   parseArchiveEntries,
 } from "../utils/ledger";
@@ -55,6 +56,7 @@ interface LedgerDetailCardProps {
   onDeleteEntry: (id: string) => void;
   onStartNewMonth: () => void;
   onDownloadArchive: (archive: ArchivedMonth) => void;
+  onExportJson: () => void;
   onOpenManualAdd: (defaultType: EntryType) => void;
 }
 
@@ -100,6 +102,7 @@ export function LedgerDetailCard({
   onDeleteEntry,
   onStartNewMonth,
   onDownloadArchive,
+  onExportJson,
   onOpenManualAdd,
 }: LedgerDetailCardProps) {
   const currentMeta = TAB_META[activeTab];
@@ -488,6 +491,16 @@ export function LedgerDetailCard({
                       {archivedMonths.length})
                     </span>
                     <span className="text-slate-400">6+ ماہ محفوظ</span>
+                    {onExportJson && isAdminMode && (
+                      <button
+                        type="button"
+                        onClick={onExportJson}
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                        title="مکمل ڈیٹا JSON بیک اپ"
+                      >
+                        JSON بیک اپ
+                      </button>
+                    )}
                   </div>
                   <div className="space-y-1.5 max-h-40 overflow-y-auto">
                     {archivedMonths.map((arc) => {

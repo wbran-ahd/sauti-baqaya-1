@@ -389,6 +389,7 @@ interface FamilyMembersModalProps {
     memberName: string;
     inviteCode: string;
     permissions: MemberPermissions;
+    familyId?: string;
   } | null;
   isInstallable: boolean;
   isIOS: boolean;
@@ -404,6 +405,7 @@ interface FamilyMembersModalProps {
   onDeleteMember: (member: FamilyMember) => void;
   onQrDecoded: (rawText: string) => void;
   onExitMemberSession: () => void;
+  onLeaveFamily: () => void;
   onCopyMemberLink: () => void;
   onInstallApp: () => void;
   onGoogleSignIn: () => void;
@@ -429,6 +431,7 @@ export function FamilyMembersModal({
   onDeleteMember,
   onQrDecoded,
   onExitMemberSession,
+  onLeaveFamily,
   onCopyMemberLink,
   onInstallApp,
   onGoogleSignIn,
@@ -578,6 +581,16 @@ export function FamilyMembersModal({
             >
               ایڈمن موڈ
             </button>
+            {onLeaveFamily && (
+              <button
+                type="button"
+                onClick={onLeaveFamily}
+                className="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-semibold cursor-pointer"
+                title="فیملی چھوڑیں"
+              >
+                فیملی چھوڑیں
+              </button>
+            )}
           </div>
         )}
 

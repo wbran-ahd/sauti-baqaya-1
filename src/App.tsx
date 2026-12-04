@@ -35,6 +35,7 @@ import {
   LedgerEntry,
   MemberPermissions,
   buildArchivedMonthReportText,
+  buildLedgerBackupJson,
   buildReportText,
   computeMemberBreakdown,
   computeTotals,
@@ -332,6 +333,12 @@ export default function App() {
 
   // Firebase Auth اسٹیٹ اور محفوظ ErrorBoundary برج
   const [user, setUser] = useState<FirebaseUser | null>(null);
+  // خودکار ماہانہ رول اوور صرف اُس وقت چلے جب Firebase سیشن بحال ہو چکا ہو اور
+  // کلاؤڈ مہینہ/اندراجات آ چکے ہوں؛ ورنہ صرف پرانا لوکل مہینہ آرکائیو ہو کر
+  // کلاؤڈ کا مہینہ کبھی آگے نہیں بڑھتا۔
+  const [isAuthReady, setIsAuthReady] = useState(false);
+  const [isCloudFamilyReady, setIsCloudFamilyReady] = useState(false);
+  const [isCloudEntriesReady, setIsCloudEntriesReady] = useState(false);
   const [fatalError, setFatalError] = useState<Error | null>(null);
   const seededUidRef = useRef<string | null>(null);
   const autoRolloverCheckedRef = useRef(false);
@@ -611,6 +618,7 @@ export default function App() {
       auth,
       (currentUser) => {
         setUser(currentUser);
+        setIsAuthReady(true);
       },
       (error) => {
         console.warn("Firebase Auth state listener warning:", error);
@@ -636,6 +644,8 @@ export default function App() {
     const entriesCol = collection(db, "families", familyId, "entries");
     const membersCol = collection(db, "families", familyId, "members");
     const archivesCol = collection(db, "families", familyId, "archives");
+    setIsCloudFamilyReady(false);
+    setIsCloudEntriesReady(false);
 
     const initAndSubscribe = async () => {
       if (!isCrossFamilyMember && seededUidRef.current !== familyId) {
@@ -806,6 +816,7 @@ export default function App() {
         onSnapshot(
           familyDocRef,
           (docSnap) => {
+            setIsCloudFamilyReady(true);
             if (docSnap.exists()) {
               const data = docSnap.data();
               if (data?.activeMonthKey) setActiveMonthKey(data.activeMonthKey);
@@ -834,6 +845,7 @@ export default function App() {
         onSnapshot(
           query(entriesCol, where("ownerUid", "==", familyId)),
           (snapshot) => {
+            setIsCloudEntriesReady(true);
             const liveList = snapshot.docs.map(
               (d) => ({ id: d.id, ...d.data() }) as LedgerEntry
             );
@@ -1060,6 +1072,10 @@ export default function App() {
   // خودکار ماہانہ تبدیلی
   useEffect(() => {
     if (!isAdminMode) return;
+    // Firebase سیشن بحال ہونے اور کلاؤڈ مہینہ/اندراجات آنے سے پہلے رول اوور
+    // نہ چلائیں، ورنہ صرف پرانا لوکل مہینہ آرکائیو ہو کر کلاؤڈ اپڈیٹ نہیں ہوگا۔
+    if (!isAuthReady) return;
+    if (user && (!isCloudFamilyReady || !isCloudEntriesReady)) return;
     const sysMonth = getSystemCurrentMonthInfo();
     if (autoRolloverCheckedRef.current) return;
     if (!/^\d{4}-\d{2}$/.test(activeMonthKey)) return;
@@ -1075,6 +1091,10 @@ export default function App() {
     });
   }, [
     isAdminMode,
+    isAuthReady,
+    user,
+    isCloudFamilyReady,
+    isCloudEntriesReady,
     activeMonthKey,
     currentMonthLabel,
     performMonthlyArchiveAndRollover,
@@ -1830,6 +1850,75 @@ export default function App() {
     showToast("ایڈمن موڈ بحال ہو گیا۔");
   };
 
+  const handleLeaveFamily = async () => {
+    // Leave the family by clearing the active member session
+    if (activeMemberSession?.familyId && user && user.emailVerified) {
+      // Delete the grant document to immediately cut off access
+      try {
+        await deleteDoc(doc(db, "families", activeMemberSession.familyId, "grants", user.uid));
+      } catch {
+        // ignore - session will be cleared anyway
+      }
+    }
+    setActiveMemberSession(null);
+    setIsCurrentUserRevoked(false);
+    setActiveTab(null);
+    showToast("آپ نے فیملی چھوڑ لی — اب آپ ایپ استعمال نہیں کر سکتے۔");
+  };
+
+  const handleExportJson = () => {
+    if (!activePermissions.canDownloadReport) {
+      showToast("آپ کو ڈیٹا Export کرنے کی اجازت نہیں ہے۔");
+      return;
+    }
+    try {
+      const jsonData = buildLedgerBackupJson(
+        activeMonthKey,
+        currentMonthLabel,
+        monthlyBudget,
+        entries,
+        members,
+        archivedMonths
+      );
+      const blob = new Blob([jsonData], {
+        type: "application/json;charset=utf-8",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      const timestamp = new Date().toISOString().slice(0, 10);
+      link.download = `Sauti-Baqaya-Backup-${timestamp}.json`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast("مکمل ڈیٹا کا JSON بیک اپ ڈاؤن لوڈ ہو گیا!");
+    } catch {
+      showToast("JSON Export کرنے میں مسئلہ آیا۔");
+    }
+  };
+
+  const handleDeleteArchive = async (archiveId: string) => {
+    if (!isAdminMode) {
+      showToast("آپ کو محفوظ ریکارڈ حذف کرنے کی اجازت نہیں ہے۔");
+      return;
+    }
+    if (user && user.emailVerified) {
+      try {
+        await deleteDoc(doc(db, "families", user.uid, "archives", archiveId));
+        setArchivedMonths((prev) => prev.filter((a) => a.id !== archiveId));
+        showToast("محفوظ ریکارڈ ختم کر دیا گیا۔");
+      } catch (error) {
+        reportFirestoreError(
+          error,
+          OperationType.DELETE,
+          `families/${user.uid}/archives/${archiveId}`
+        );
+        return;
+      }
+    }
+  };
+
   const handleCopyText = (text: string, toastMsg: string) => {
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -1852,7 +1941,8 @@ export default function App() {
 
   const handleCopyMemberLink = () => {
     if (typeof window === "undefined") return;
-    const url = `${window.location.origin}/?mode=member`;
+    // GitHub Pages project sites live under /<repo>/; BASE_URL keeps the link valid there.
+    const url = `${window.location.origin}${import.meta.env.BASE_URL}?mode=member`;
     handleCopyText(url, "ممبر جوائن لنک کاپی ہو گیا!");
   };
 
@@ -2107,6 +2197,7 @@ export default function App() {
                 onDeleteEntry={handleDeleteEntry}
                 onStartNewMonth={handleStartNewMonthCarryForward}
                 onDownloadArchive={handleDownloadArchivedMonth}
+                onExportJson={handleExportJson}
                 onOpenManualAdd={(defaultType) => {
                   setEditingEntryId(null);
                   setNewType(defaultType);
@@ -2264,6 +2355,7 @@ export default function App() {
         onDeleteMember={handleDeleteMember}
         onQrDecoded={handleQrDecoded}
         onExitMemberSession={handleExitMemberSession}
+        onLeaveFamily={handleLeaveFamily}
         onCopyMemberLink={handleCopyMemberLink}
         onInstallApp={async () => {
           const accepted = await promptInstall();

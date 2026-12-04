@@ -972,3 +972,45 @@ export function buildArchivedMonthReportText(archive: ArchivedMonth): string {
 
   return lines.join("\n");
 }
+
+/**
+ * Export complete ledger data as JSON for backup purposes.
+ */
+export interface LedgerBackupData {
+  version: string;
+  exportedAt: string;
+  monthKey: string;
+  monthLabel: string;
+  monthlyBudget: number;
+  entries: LedgerEntry[];
+  members: FamilyMember[];
+  archivedMonths: ArchivedMonth[];
+  totals: {
+    totalJama: number;
+    totalKharcha: number;
+    totalBaqi: number;
+  };
+}
+
+export function buildLedgerBackupJson(
+  monthKey: string,
+  monthLabel: string,
+  monthlyBudget: number,
+  entries: LedgerEntry[],
+  members: FamilyMember[],
+  archivedMonths: ArchivedMonth[]
+): string {
+  const totals = computeTotals(entries);
+  const backup: LedgerBackupData = {
+    version: "1.0.0",
+    exportedAt: new Date().toISOString(),
+    monthKey,
+    monthLabel,
+    monthlyBudget,
+    entries,
+    members,
+    archivedMonths,
+    totals,
+  };
+  return JSON.stringify(backup, null, 2);
+}

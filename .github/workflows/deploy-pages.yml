@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  lint-and-test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,14 +24,39 @@ jobs:
         with:
           node-version: 20
           cache: npm
-          cache-dependency-path: extracted/package-lock.json
+          cache-dependency-path: package-lock.json
 
       - name: Install dependencies
-        working-directory: extracted
+        run: npm ci
+
+      - name: TypeScript check (lint)
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: Firestore rules tests (if Java available)
+        run: npm run test:rules
+        env:
+          FIRESTORE_EMULATOR_HOST: '127.0.0.1:8080'
+        continue-on-error: true
+
+  build:
+    needs: lint-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
         run: npm ci
 
       - name: Build with the GitHub Pages base path
-        working-directory: extracted
         env:
           GITHUB_PAGES: 'true'
         run: npm run build
@@ -40,7 +65,7 @@ jobs:
 
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: extracted/dist
+          path: dist
 
   deploy:
     needs: build

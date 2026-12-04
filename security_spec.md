@@ -7,6 +7,8 @@
 4. Instant revocation: Deleting or deactivating a member's grant/member/invite immediately cuts off all Firestore reads and writes via `hasActiveGrant(familyId)`.
 5. All document IDs (`familyId`, `entryId`, `memberId`, `archiveId`, `memberUid`) must match `^[a-zA-Z0-9_\-]+$` and be `<= 128` chars; `inviteCode` must match `^[A-Z0-9\-]{4,32}$`.
 6. All writes require verified Google authentication (`request.auth != null && request.auth.token.email_verified == true`), strict field allowlists (`hasAll` + `hasOnly`), and server timestamps (`request.time`).
+7. No global admin exists: `isAdmin()` always returns `false`. The family owner (`ownerUid == familyId`) is the only administrator.
+8. Archive entries validation applies to ALL entries in the list, not just the first one.
 
 ## 2. Dirty Dozen Payloads (Must Return PERMISSION_DENIED)
 1. Unauthenticated write to `/families/{uid}/entries/{id}`
@@ -21,3 +23,4 @@
 10. Oversized `title` (> 140 chars) or negative/zero `amount` on `FamilyEntry`
 11. Client-forged `createdAt` timestamp (not `request.time`)
 12. Path ID poisoning (> 128 chars or special characters) on any document ID
+13. Archive with non-map entries (validation applies to all entries)

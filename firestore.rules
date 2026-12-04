@@ -32,8 +32,7 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerified() &&
-        request.auth.token.email == 'audioakram748@gmail.com';
+      return false;  // No global admin: owner is the admin of their own family
     }
 
     function isFamilyOwner(familyId) {
@@ -201,7 +200,8 @@ service cloud.firestore {
         data.entries is list &&
         data.entries.size() <= 500 &&
         data.entriesCount == data.entries.size() &&
-        (data.entries.size() == 0 || data.entries[0] is map) &&
+        // Validate every entry in the archive, not just the first one
+        (data.entries.size() == 0 || data.entries.all(entry is map && entry.keys().hasAll(['id', 'type', 'title', 'amount', 'memberName', 'dateTime', 'createdAtMs']))) &&
         data.archivedAtMs is number &&
         data.archivedAtMs > 0 &&
         data.archivedDateText is string &&
