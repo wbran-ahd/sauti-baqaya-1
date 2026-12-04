@@ -1753,6 +1753,20 @@ export default function App() {
     showToast(`${member.name} کو ختم کر دیا گیا — اب وہ ایپ استعمال نہیں کر سکتا۔`);
   };
 
+  // ممبر لنک کا ?mode=member پیرام ایڈریس بار سے ہٹا دیتا ہے (بغیر ری لوڈ، ڈیزائن میں کوئی تبدیلی نہیں)۔
+  // ورنہ جائن یا ایڈمن موڈ میں جانے کے بعد ریفریش پر دوبارہ QR ویلکم اسکرین آ جاتی ہے۔
+  const clearMemberModeQueryParam = () => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("mode")) return;
+    url.searchParams.delete("mode");
+    window.history.replaceState(
+      {},
+      "",
+      `${url.pathname}${url.search}${url.hash}`
+    );
+  };
+
   const handleQrDecoded = async (rawText: string) => {
     const decoded = decodeQrPayload(rawText);
     if (!decoded) {
@@ -1797,6 +1811,7 @@ export default function App() {
           });
           setIsCurrentUserRevoked(false);
           setIsMemberOnboardingUrl(false);
+          clearMemberModeQueryParam();
           setIsMembersModalOpen(false);
           showToast(`${inv.memberName} کے QR سے ایپ کامیابی سے فعال ہو گئی!`);
           return;
@@ -1838,6 +1853,7 @@ export default function App() {
     });
     setIsCurrentUserRevoked(false);
     setIsMemberOnboardingUrl(false);
+    clearMemberModeQueryParam();
     setIsMembersModalOpen(false);
     setActiveTab(null);
     showToast(`${found.name} کے QR کوڈ سے ایپ شروع ہو گئی!`);
@@ -1846,6 +1862,8 @@ export default function App() {
   const handleExitMemberSession = () => {
     setActiveMemberSession(null);
     setIsCurrentUserRevoked(false);
+    setIsMemberOnboardingUrl(false);
+    clearMemberModeQueryParam();
     setActiveTab(null);
     showToast("ایڈمن موڈ بحال ہو گیا۔");
   };
@@ -1862,6 +1880,8 @@ export default function App() {
     }
     setActiveMemberSession(null);
     setIsCurrentUserRevoked(false);
+    setIsMemberOnboardingUrl(false);
+    clearMemberModeQueryParam();
     setActiveTab(null);
     showToast("آپ نے فیملی چھوڑ لی — اب آپ ایپ استعمال نہیں کر سکتے۔");
   };
@@ -1949,15 +1969,7 @@ export default function App() {
   // ممبر لنک (?mode=member) پر پھنسے ایڈمن/مالک کے لیے واپسی کا راستہ:
   // صرف کوئری پیرام ہٹاتا ہے، ڈیزائن یا اسکرین کا ڈھانچہ تبدیل نہیں ہوتا۔
   const handleOpenAdminMode = () => {
-    if (typeof window !== "undefined") {
-      const url = new URL(window.location.href);
-      url.searchParams.delete("mode");
-      window.history.replaceState(
-        {},
-        "",
-        `${url.pathname}${url.search}${url.hash}`
-      );
-    }
+    clearMemberModeQueryParam();
     setIsMemberOnboardingUrl(false);
     showToast("ایڈمن موڈ کھل گیا۔");
   };
