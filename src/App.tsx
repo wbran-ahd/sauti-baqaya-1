@@ -58,12 +58,13 @@ import {
   KharchaTransferHandsIcon,
 } from "./components/SketchIcons";
 import { LedgerDetailCard } from "./components/LedgerDetailCard";
-import {
-  FamilyMembersModal,
+import { FamilyMembersModal,
   ManualAddModal,
   QrCodeModal,
   VoiceInputModal,
 } from "./components/Modals";
+import { BackupPreviewModal } from "./components/BackupPreviewModal";
+import { AuditLogModal } from "./components/AuditLogModal";
 import { QrScannerPanel } from "./components/QrScannerPanel";
 import { useOnlineStatus, usePWAInstall } from "./hooks/usePWA";
 import { useFamilyCloudSync } from "./hooks/useFamilyCloudSync";
@@ -72,7 +73,27 @@ import { useLedgerPanelState } from "./hooks/useLedgerPanelState";
 import {
   performMonthlyArchiveAndRollover as runMonthlyArchiveRollover,
 } from "./utils/rollover";
-import { MAX_BACKUP_FILE_BYTES, parseLedgerBackup } from "./utils/backup";
+import { MAX_BACKUP_FILE_BYTES, parseLedgerBackup, previewLedgerBackup } from "./utils/backup";
+import { isFeatureEnabled } from "./utils/featureFlags";
+import { initObservability } from "./utils/observability";
+import {
+  AuditLogEntry,
+  appendAuditLog,
+  createAuditEntry,
+  readAuditLogFromStorage,
+  writeAuditLogToStorage,
+} from "./utils/auditLog";
+import {
+  SyncQueueItem,
+  createSyncQueueItem,
+  enqueueSyncMutation,
+  getNextPendingItem,
+  hasPendingWork,
+  markSyncItemStatus,
+  pruneCompleted,
+  readSyncQueueFromStorage,
+  writeSyncQueueToStorage,
+} from "./utils/syncQueue";
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -338,7 +359,58 @@ export default function App() {
   // JSON بیک اپ بحال کرنے کے لیے چھپا ہوا فائل ان پٹ
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
 
+  // آڈٹ لاگ + آف لائن سنک قطار (wired state)
+  const [auditLogEntries, setAuditLogEntries] = useState<AuditLogEntry[]>(() =>
+    readAuditLogFromStorage("sb_audit_log_v1")
+  );
+  const [syncQueue, setSyncQueue] = useState<SyncQueueItem[]>(() =>
+    readSyncQueueFromStorage("sb_sync_queue_v1")
+  );
+  const [backupPreview, setBackupPreview] = useState<ReturnType<
+    typeof previewLedgerBackup
+  > | null>(null);
+  const [isBackupPreviewOpen, setIsBackupPreviewOpen] = useState(false);
+  const [backupPreviewRawText, setBackupPreviewRawText] = useState("");
+  const [isAuditLogOpen, setIsAuditLogOpen] = useState(false);
+  const syncProcessingRef = useRef(false);
+
   const isAdminMode = !activeMemberSession;
+
+  const actorName = useMemo(() => {
+    if (user?.email) return user.email;
+    if (activeMemberSession?.memberName) return activeMemberSession.memberName;
+    return "admin";
+  }, [user, activeMemberSession]);
+
+  const logAudit = useCallback(
+    (action: Parameters<typeof createAuditEntry>[0], target?: string, details?: string) => {
+      if (!isFeatureEnabled("auditLog")) return;
+      const entry = createAuditEntry(action, actorName, target, details);
+      setAuditLogEntries((prev) => appendAuditLog(prev, entry));
+    },
+    [actorName]
+  );
+
+  const enqueueSync = useCallback(
+    (
+      operation: "create" | "update" | "delete",
+      collection: string,
+      documentId: string,
+      payload: unknown
+    ) => {
+      if (!isFeatureEnabled("offlineSyncQueue")) return;
+      const item = createSyncQueueItem({
+        id: createEntryId(),
+        idempotencyKey: `${collection}:${documentId}:${operation}`,
+        operation,
+        collection,
+        documentId,
+        payload,
+      });
+      setSyncQueue((prev) => enqueueSyncMutation(prev, item));
+    },
+    []
+  );
   const activePermissions: MemberPermissions = useMemo(() => {
     if (!activeMemberSession) return ADMIN_PERMISSIONS;
     return normalizePermissions(activeMemberSession.permissions);
@@ -411,15 +483,26 @@ export default function App() {
     }
   }, [activeMonthKey, currentMonthLabel, user]);
 
-  useEffect(() => {
+    useEffect(() => {
     try {
       if (typeof window !== "undefined") {
-        window.localStorage.setItem(STORAGE_KEYS.budget, String(monthlyBudget));
+        window.localStorage.setItem(
+          STORAGE_KEYS.budget,
+          String(monthlyBudget)
+        );
       }
     } catch {
       // ignore
     }
   }, [monthlyBudget]);
+
+  useEffect(() => {
+    writeAuditLogToStorage("sb_audit_log_v1", auditLogEntries);
+  }, [auditLogEntries]);
+
+  useEffect(() => {
+    writeSyncQueueToStorage(syncQueue, "sb_sync_queue_v1");
+  }, [syncQueue]);
 
   useEffect(() => {
     try {
@@ -478,6 +561,14 @@ export default function App() {
       );
     }
   }, [members, activeMemberSession]);
+
+  useEffect(() => {
+    try {
+      initObservability();
+    } catch {
+      // ignore
+    }
+  }, []);
 
   useEffect(() => {
     testConnection();
@@ -688,6 +779,7 @@ export default function App() {
         setEntries(plan.openingEntry ? [plan.openingEntry] : []);
       }
 
+      logAudit("archive.rollover", plan.nextMonthKey, plan.archiveRecord.monthLabel);
       setActiveMonthKey(plan.nextMonthKey);
       setCurrentMonthLabel(plan.nextMonthLabel);
       setCardKey((prev) => prev + 1);
@@ -703,6 +795,7 @@ export default function App() {
       user,
       showToast,
       reportFirestoreError,
+      logAudit,
     ]
   );
 
@@ -809,6 +902,7 @@ export default function App() {
   const handleSaveMonthlyBudget = async (budget: number) => {
     if (!isAdminMode) return;
     setMonthlyBudget(budget);
+    logAudit("budget.update", "monthlyBudget", String(budget));
     if (user && user.emailVerified) {
       try {
         await updateDoc(doc(db, "families", user.uid), {
@@ -823,6 +917,8 @@ export default function App() {
         );
         return;
       }
+    } else {
+      enqueueSync("update", "budget", "monthlyBudget", { monthlyBudget: budget });
     }
     showToast(
       budget > 0
@@ -969,6 +1065,7 @@ export default function App() {
             createdAt: serverTimestamp(),
           }
         );
+        logAudit("entry.create", newItem.id, "voice");
       } catch (error) {
         reportFirestoreError(
           error,
@@ -979,6 +1076,8 @@ export default function App() {
       }
     } else {
       setEntries((prev) => [newItem, ...prev]);
+      enqueueSync("create", "entries", newItem.id, newItem);
+      logAudit("entry.create", newItem.id, "voice-offline");
     }
 
     if (
@@ -1046,6 +1145,7 @@ export default function App() {
               note: safeNote,
             }
           );
+          logAudit("entry.update", editingEntryId, safeTitle);
         } catch (error) {
           reportFirestoreError(
             error,
@@ -1069,6 +1169,14 @@ export default function App() {
               : item
           )
         );
+        enqueueSync("update", "entries", editingEntryId, {
+          type: entryType,
+          title: safeTitle,
+          amount: Math.round(parsedAmount),
+          memberName: safeMember,
+          note: safeNote,
+        });
+        logAudit("entry.update", editingEntryId, safeTitle);
       }
 
       setEditingEntryId(null);
@@ -1106,6 +1214,7 @@ export default function App() {
           ownerUid: targetFamilyId,
           createdAt: serverTimestamp(),
         });
+        logAudit("entry.create", entry.id, entry.title);
       } catch (error) {
         reportFirestoreError(
           error,
@@ -1116,6 +1225,8 @@ export default function App() {
       }
     } else {
       setEntries((prev) => [entry, ...prev]);
+      enqueueSync("create", "entries", entry.id, entry);
+      logAudit("entry.create", entry.id, entry.title);
     }
 
     if (
@@ -1140,6 +1251,7 @@ export default function App() {
     if (user && user.emailVerified && targetFamilyId) {
       try {
         await deleteDoc(doc(db, "families", targetFamilyId, "entries", id));
+        logAudit("entry.delete", id);
       } catch (error) {
         reportFirestoreError(
           error,
@@ -1150,6 +1262,8 @@ export default function App() {
       }
     } else {
       setEntries((prev) => prev.filter((item) => item.id !== id));
+      enqueueSync("delete", "entries", id, { id });
+      logAudit("entry.delete", id);
     }
     showToast("اندراج کھاتے سے ہٹا دیا گیا۔");
   };
@@ -1224,6 +1338,7 @@ export default function App() {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        logAudit("member.add", created.id, created.name);
       } catch (error) {
         reportFirestoreError(
           error,
@@ -1234,6 +1349,8 @@ export default function App() {
       }
     } else {
       setMembers((prev) => [...prev, created]);
+      enqueueSync("create", "members", created.id, created);
+      logAudit("member.add", created.id, created.name);
     }
 
     setNewMemberName("");
@@ -1297,8 +1414,10 @@ export default function App() {
           m.id === member.id ? { ...m, permissions: safePerms } : m
         )
       );
+      enqueueSync("update", "members", member.id, { permissions: safePerms });
     }
 
+    logAudit("member.update-permissions", member.id, member.name);
     showToast(`${member.name} کے اختیارات اپڈیٹ ہو گئے!`);
   };
 
@@ -1344,8 +1463,10 @@ export default function App() {
           m.id === member.id ? { ...m, active: nextActive } : m
         )
       );
+      enqueueSync("update", "members", member.id, { active: nextActive });
     }
 
+    logAudit("member.toggle-active", member.id, `${member.name}:${nextActive}`);
     showToast(
       nextActive
         ? `${member.name} کی رسائی دوبارہ بحال کر دی گئی۔`
@@ -1382,11 +1503,13 @@ export default function App() {
       }
     } else {
       setMembers((prev) => prev.filter((m) => m.id !== member.id));
+      enqueueSync("delete", "members", member.id, { id: member.id });
     }
 
     if (selectedQrMember && selectedQrMember.id === member.id) {
       setSelectedQrMember(null);
     }
+    logAudit("member.delete", member.id, member.name);
     showToast(`${member.name} کو ختم کر دیا گیا — اب وہ ایپ استعمال نہیں کر سکتا۔`);
   };
 
@@ -1569,8 +1692,6 @@ export default function App() {
     }
   };
 
-  // JSON بیک اپ بحال کریں: پہلے فائل کی مکمل جانچ/صفائی، پھر لوکل state
-  // اور (سائن اِن ہوں تو) کلاؤڈ میں setDoc۔ موجودہ UI/ڈیزائن نہیں بدلتا۔
   const handleImportJsonFile = async (file: File) => {
     if (!activePermissions.canDownloadReport || !isAdminMode) {
       showToast("آپ کو بیک اپ بحال کرنے کی اجازت نہیں ہے۔");
@@ -1589,6 +1710,28 @@ export default function App() {
       return;
     }
 
+    const preview = previewLedgerBackup(
+      rawText,
+      entries.map((e) => e.id),
+      members.map((m) => m.id)
+    );
+    setBackupPreview(preview);
+    setBackupPreviewRawText(rawText);
+    if (!preview.ok) {
+      showToast(preview.error || "بیک اپ پریویو ناکام");
+      return;
+    }
+    setIsBackupPreviewOpen(true);
+  };
+
+  const handleConfirmBackupImport = async () => {
+    setIsBackupPreviewOpen(false);
+    await performBackupImport(backupPreviewRawText);
+  };
+
+  // JSON بیک اپ بحال کریں: پہلے فائل کی مکمل جانچ/صفائی، پھر لوکل state
+  // اور (سائن اِن ہوں تو) کلاؤڈ میں setDoc۔ موجودہ UI/ڈیزائن نہیں بدلتا۔
+  const performBackupImport = async (rawText: string) => {
     const parsed = parseLedgerBackup(rawText);
     if (!parsed.ok) {
       showToast(parsed.error);
@@ -1648,6 +1791,11 @@ export default function App() {
       }
     }
 
+    logAudit(
+      "backup.import",
+      restored.monthKey,
+      `${restored.entries.length} entries, ${restored.members.length} members`
+    );
     showToast(
       `بیک اپ بحال ہو گیا — ${restored.entries.length} اندراجات، ${restored.members.length} ممبران۔`
     );
@@ -1744,6 +1892,80 @@ export default function App() {
     }
   };
 
+  // آف لائن سنک قطار: reconnect پر pending mutations flush کریں
+  useEffect(() => {
+    if (!isOnline || !user?.emailVerified || !targetFamilyId) return;
+    if (!hasPendingWork(syncQueue)) return;
+    if (syncProcessingRef.current) return;
+    const item = getNextPendingItem(syncQueue);
+    if (!item) return;
+
+    let cancelled = false;
+    syncProcessingRef.current = true;
+    (async () => {
+      try {
+        setSyncQueue((prev) =>
+          markSyncItemStatus(prev, item.id, "syncing")
+        );
+        if (item.collection === "entries") {
+          if (item.operation === "delete") {
+            await deleteDoc(
+              doc(db, "families", targetFamilyId, "entries", item.documentId)
+            );
+          } else {
+            await setDoc(
+              doc(db, "families", targetFamilyId, "entries", item.documentId),
+              { ...(item.payload as Record<string, unknown>), ownerUid: targetFamilyId, createdAt: serverTimestamp() },
+              { merge: true }
+            );
+          }
+        } else if (item.collection === "members") {
+          if (item.operation === "delete") {
+            await deleteDoc(
+              doc(db, "families", targetFamilyId, "members", item.documentId)
+            );
+          } else {
+            await setDoc(
+              doc(db, "families", targetFamilyId, "members", item.documentId),
+              { ...(item.payload as Record<string, unknown>), ownerUid: targetFamilyId, createdAt: serverTimestamp() },
+              { merge: true }
+            );
+          }
+        } else if (item.collection === "budget") {
+          const payload = item.payload as Record<string, unknown>;
+          await updateDoc(doc(db, "families", targetFamilyId), {
+            monthlyBudget: payload.monthlyBudget,
+            updatedAt: serverTimestamp(),
+          });
+        } else if (item.collection === "archives") {
+          const payload = item.payload as Record<string, unknown>;
+          await setDoc(
+            doc(db, "families", targetFamilyId, "archives", item.documentId),
+            { ...payload, ownerUid: targetFamilyId, createdAt: serverTimestamp() },
+            { merge: true }
+          );
+        }
+        if (!cancelled) {
+          setSyncQueue((prev) =>
+            markSyncItemStatus(prev, item.id, "done")
+          );
+          setSyncQueue((prev) => pruneCompleted(prev));
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setSyncQueue((prev) =>
+            markSyncItemStatus(prev, item.id, "failed", String(error))
+          );
+        }
+      } finally {
+        syncProcessingRef.current = false;
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOnline, user, targetFamilyId, syncQueue]);
+
   const showMemberLockScreen =
     isCurrentUserRevoked || (isMemberOnboardingUrl && !activeMemberSession);
 
@@ -1751,13 +1973,17 @@ export default function App() {
     <div
       dir="rtl"
       onClick={handleCloseCard}
-      className="min-h-screen w-full relative overflow-hidden flex flex-col justify-between select-none text-slate-800"
+      className="h-screen h-dvh w-full relative overflow-hidden flex flex-col justify-between select-none text-slate-800 overscroll-none"
       style={{
         background:
           "linear-gradient(155deg, #d8d9db 0%, #dcdad9 38%, #dfd8d4 72%, #d4d3d3 100%)",
         fontFamily:
           "'Noto Sans Arabic', 'Noto Naskh Arabic', 'Segoe UI', system-ui, -apple-system, sans-serif",
         lineHeight: 1.55,
+        paddingTop: "env(safe-area-inset-top)",
+        paddingBottom: "env(safe-area-inset-bottom)",
+        paddingLeft: "env(safe-area-inset-left)",
+        paddingRight: "env(safe-area-inset-right)",
       }}
     >
       {/* نرم محیطی روشنی کے شیڈز */}
@@ -1777,7 +2003,7 @@ export default function App() {
       {/* اسٹیٹس بار: کلک کرنے پر فیملی ممبران / QR کوڈ پینل کھلتا ہے */}
       <header
         onClick={(e) => e.stopPropagation()}
-        className="relative z-20 w-full px-6 sm:px-10 pt-4 pb-2 flex items-center justify-between text-xs text-slate-600"
+        className="relative z-20 w-full shrink-0 px-6 sm:px-10 pt-4 pb-2 flex items-center justify-between text-xs text-slate-600"
       >
         <div className="inline-flex flex-col items-start group">
           <button
@@ -1811,6 +2037,35 @@ export default function App() {
               <span>آف لائن</span>
             </span>
           )}
+          {isFeatureEnabled("offlineSyncQueue") && syncQueue.length > 0 && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-100/90 text-sky-900 border border-sky-200 text-[11px] font-semibold">
+              <span>سنک قطار: {syncQueue.length}</span>
+            </span>
+          )}
+          {monthlyBudget > 0 && totalKharcha >= Math.round(monthlyBudget * 0.9) && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-100/90 text-rose-900 border border-rose-200 text-[11px] font-semibold">
+              <span>
+                {totalKharcha >= monthlyBudget
+                  ? "ماہانہ خرچ حد پار"
+                  : "ماہانہ خرچ حد کے قریب"}
+              </span>
+            </span>
+          )}
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/40 backdrop-blur-xs border border-white/50 text-[11px] font-semibold text-slate-600">
+            {user && user.emailVerified ? "کلاؤڈ سنک" : "لوکل محفوظ"}
+          </span>
+          {isFeatureEnabled("auditLog") && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsAuditLogOpen(true);
+              }}
+              className="px-2.5 py-0.5 rounded-full bg-white/40 backdrop-blur-xs border border-white/50 text-[11px] font-semibold text-slate-600 hover:bg-white/60 cursor-pointer"
+            >
+              آڈٹ لاگ
+            </button>
+          )}
           <div
             dir="ltr"
             className="tracking-wide font-semibold text-slate-600 px-2.5 py-0.5 rounded-full bg-white/40 backdrop-blur-xs border border-white/50"
@@ -1824,7 +2079,7 @@ export default function App() {
       {showMemberLockScreen ? (
         <main
           onClick={(e) => e.stopPropagation()}
-          className="relative z-10 flex-1 w-full max-w-md mx-auto px-6 py-8 flex items-center justify-center"
+          className="relative z-10 flex-1 min-h-0 w-full max-w-md mx-auto px-6 py-8 flex items-center justify-center overflow-y-auto overscroll-contain"
         >
           <div
             role="region"
@@ -1879,7 +2134,7 @@ export default function App() {
       ) : (
         <>
           {/* مرکزی ورک اسپیس: اوپر ایک ہی سیدھی قطار میں جمع، خرچ اور بقایا */}
-          <main className="relative z-10 flex-1 w-full max-w-4xl mx-auto px-6 sm:px-10 py-6 flex flex-col items-center justify-start gap-6">
+          <main className="relative z-10 flex-1 min-h-0 w-full max-w-4xl mx-auto px-6 sm:px-10 py-6 flex flex-col items-center justify-start gap-6 overflow-y-auto overscroll-contain">
             <nav
               onClick={(e) => e.stopPropagation()}
               aria-label="کھاتے کے بنیادی حصے"
@@ -1991,7 +2246,7 @@ export default function App() {
           {/* سب سے نیچے خوبصورت اور نمایاں مائیک بٹن */}
           <footer
             onClick={(e) => e.stopPropagation()}
-            className="relative z-10 pb-6 pt-2 flex flex-col items-center justify-center min-h-[104px]"
+            className="relative z-10 shrink-0 pb-6 pt-2 flex flex-col items-center justify-center min-h-[104px]"
           >
             {activePermissions.canUseVoice ? (
               <>
@@ -2182,6 +2437,19 @@ export default function App() {
         }
         onCopyMemberLink={handleCopyMemberLink}
         onDeleteMember={handleDeleteMember}
+      />
+
+      <BackupPreviewModal
+        isOpen={isBackupPreviewOpen}
+        preview={backupPreview}
+        onConfirm={handleConfirmBackupImport}
+        onCancel={() => setIsBackupPreviewOpen(false)}
+      />
+
+      <AuditLogModal
+        isOpen={isAuditLogOpen}
+        entries={auditLogEntries}
+        onClose={() => setIsAuditLogOpen(false)}
       />
       <input
         ref={backupFileInputRef}

@@ -1,4 +1,5 @@
 import React from "react";
+import { captureError } from "../utils/observability";
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -23,6 +24,11 @@ export class ErrorBoundary extends React.Component<
 
   componentDidCatch(error: Error) {
     console.error("Application ErrorBoundary caught:", error);
+    try {
+      captureError(error, "ErrorBoundary");
+    } catch {
+      // ignore
+    }
   }
 
   render() {
@@ -30,7 +36,7 @@ export class ErrorBoundary extends React.Component<
       return (
         <div
           dir="rtl"
-          className="min-h-screen w-full flex items-center justify-center p-6 bg-[#dcdad9] text-slate-800"
+          className="h-screen h-dvh w-full flex items-center justify-center p-6 bg-[#dcdad9] text-slate-800 overflow-hidden overscroll-none"
         >
           <div className="max-w-md w-full rounded-3xl bg-[#faf9f8] border border-white shadow-xl p-6 text-center space-y-3">
             <h2 className="text-base font-bold text-slate-900">
