@@ -30,6 +30,8 @@ import {
   where,
 } from "firebase/firestore";
 
+import { buildGrantClaim } from "../src/utils/ledger";
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const RULES = readFileSync(resolve(HERE, "../../firestore.rules"), "utf8");
 const PROJECT_ID = "demo-sauti-baqaya";
@@ -154,13 +156,25 @@ const seededGrant = (
 });
 
 // What App.tsx handleQrDecoded() writes when a member redeems an invite.
+// یہی shared helper ایپ استعمال کرتی ہے، اس لیے payload کبھی الگ نہیں ہو سکتا۔
 const claimPayload = (
   memberUid: string,
   overrides: Record<string, unknown> = {}
 ) => ({
-  ...seededGrant(memberUid, overrides),
+  ...buildGrantClaim(
+    {
+      familyId: OWNER_UID,
+      ownerUid: OWNER_UID,
+      memberId: "mem-walid",
+      inviteCode: LEAKED_INVITE_CODE,
+      memberName: "والد صاحب",
+      permissions: RESTRICTED_PERMISSIONS,
+    },
+    memberUid
+  )!,
   createdAt: serverTimestamp(),
   updatedAt: serverTimestamp(),
+  ...overrides,
 });
 
 let testEnv: RulesTestEnvironment;

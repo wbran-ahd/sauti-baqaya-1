@@ -27,7 +27,8 @@ Firebase کی کنفیگریشن `firebase-applet-config.json` میں ہے۔ Goo
 | `npm run dev` | ڈیو سرور (port 3000) |
 | `npm run build` | پروڈکشن بلڈ (`GITHUB_PAGES=true` کے ساتھ Pages بیس پاتھ) |
 | `npm run lint` | `tsc --noEmit` (TypeScript چیک) |
-| `npm run test:unit` | `src/utils/ledger.ts` کے یونٹ ٹیسٹ |
+| `npm run test:unit` | `src/utils/*.test.ts` کے یونٹ ٹیسٹ (ledger، rollover، backup) |
+| `npm run test:e2e` | Playwright براؤزر ٹیسٹ (ممبر جوائن / لیو / ایڈمن موڈ) |
 | `npm run test:rules` | Firestore rules ٹیسٹ (Firestore emulator + Java درکار) |
 | `npm run deploy:rules` | `firestore.rules` کو اسی named database پر ڈیپلائے (firebase login درکار) |
 
@@ -47,7 +48,8 @@ Firebase کی کنفیگریشن `firebase-applet-config.json` میں ہے۔ Goo
 GitHub Pages deploy کے لیے workflow میں درج ذیل چیکس شامل ہیں:
 - TypeScript چیک (`tsc --noEmit`)
 - یونٹ ٹیسٹس (`npm run test:unit`)
-- Firestore rules ٹیسٹس (`npm run test:rules`) - جب Java دستیاب ہو
+- Firestore rules ٹیسٹس (`npm run test:rules`) — JDK 21+ کے ساتھ
+- Playwright براؤزر ٹیسٹس (`npm run test:e2e`) — Chromium کے ساتھ
 - پروڈکشن بلڈ (`GITHUB_PAGES=true npm run build`)
 
 ## ڈیٹا ماڈل (خلاصہ)

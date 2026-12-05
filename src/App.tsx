@@ -35,6 +35,7 @@ import {
   LedgerEntry,
   MemberPermissions,
   buildArchivedMonthReportText,
+  buildGrantClaim,
   buildLedgerBackupJson,
   buildReportText,
   computeMemberBreakdown,
@@ -65,6 +66,10 @@ import {
 } from "./components/Modals";
 import { QrScannerPanel } from "./components/QrScannerPanel";
 import { useOnlineStatus, usePWAInstall } from "./hooks/usePWA";
+import {
+  performMonthlyArchiveAndRollover as runMonthlyArchiveRollover,
+} from "./utils/rollover";
+import { MAX_BACKUP_FILE_BYTES, parseLedgerBackup } from "./utils/backup";
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -397,6 +402,8 @@ export default function App() {
   const transitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null
   );
+  // JSON بیک اپ بحال کرنے کے لیے چھپا ہوا فائل ان پٹ
+  const backupFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const isAdminMode = !activeMemberSession;
   const activePermissions: MemberPermissions = useMemo(() => {
@@ -974,114 +981,82 @@ export default function App() {
       isAutomatic?: boolean;
     }) => {
       if (!isAdminMode) return;
-      const carryAmount = totalBaqi;
-      const archiveId = `${sanitizeText(closingMonthKey, 40).replace(/[^a-zA-Z0-9_-]/g, "-") || createEntryId()}-${Date.now()}`;
-      const archiveEntries = entries.slice(0, 500).map((e) => ({
-        id: e.id,
-        type: e.type,
-        title: e.title,
-        amount: Number(e.amount) || 0,
-        memberName: e.memberName,
-        dateTime: e.dateTime,
-        note: e.note || "",
-        createdAtMs: Number(e.createdAtMs) || Date.now(),
-      }));
+      const familyId = user?.uid || "";
+      const canWriteCloud = Boolean(user && user.emailVerified);
 
-      const safeClosingMonthKey = sanitizeText(closingMonthKey, 32) || "month";
-      const safeClosingMonthLabel =
-        sanitizeText(closingMonthLabel, 64) || "ماہانہ ریکارڈ";
-      const safeNextMonthKey = sanitizeText(nextMonthKey, 32) || "next";
-      const safeNextMonthLabel =
-        sanitizeText(nextMonthLabel, 64) || "نیا مہینہ";
-
-      const archiveRecord: ArchivedMonth = {
-        id: archiveId,
-        monthKey: safeClosingMonthKey,
-        monthLabel: safeClosingMonthLabel,
-        totalJama,
-        totalKharcha,
-        closingBaqi: carryAmount,
-        entriesCount: archiveEntries.length,
-        entries: archiveEntries,
-        archivedAtMs: Date.now(),
-        archivedDateText: sanitizeText(formatEntryTimestamp(new Date()), 64),
-      };
-
-      const oldIds = entries.map((item) => item.id);
-      const openingEntry: LedgerEntry | null =
-        carryAmount !== 0
-          ? {
-              id: createEntryId(),
-              type: carryAmount > 0 ? "jama" : "kharcha",
-              title: sanitizeText(
-                `پچھلے مہینے (${safeClosingMonthLabel}) کا بقایا بیلنس`,
-                140
-              ),
-              amount: Math.abs(carryAmount),
-              memberName: "نبیل",
-              dateTime: sanitizeText(formatEntryTimestamp(new Date()), 64),
-              note: sanitizeText(
-                `${safeClosingMonthLabel} کے اختتام پر بچنے والی رقم خودکار طور پر ${safeNextMonthLabel} میں منتقل ہوئی`,
-                240
-              ),
-              createdAtMs: Date.now(),
-            }
-          : null;
-
-      if (user && user.emailVerified) {
-        const familyId = user.uid;
-        try {
-          await setDoc(doc(db, "families", familyId, "archives", archiveId), {
-            ...archiveRecord,
-            ownerUid: familyId,
-            createdAt: serverTimestamp(),
-          });
-          await updateDoc(doc(db, "families", familyId), {
-            activeMonthKey: safeNextMonthKey,
-            activeMonthLabel: safeNextMonthLabel,
-            updatedAt: serverTimestamp(),
-          });
-          for (const oldId of oldIds) {
-            await deleteDoc(doc(db, "families", familyId, "entries", oldId));
-          }
-          if (openingEntry) {
-            await setDoc(
-              doc(db, "families", familyId, "entries", openingEntry.id),
-              {
-                ...openingEntry,
-                ownerUid: familyId,
-                createdAt: serverTimestamp(),
+      let plan: Awaited<ReturnType<typeof runMonthlyArchiveRollover>>;
+      try {
+        plan = await runMonthlyArchiveRollover(
+          {
+            entries,
+            closingMonthKey,
+            closingMonthLabel,
+            nextMonthKey,
+            nextMonthLabel,
+          },
+          canWriteCloud
+            ? {
+                saveArchive: async (record) => {
+                  await setDoc(
+                    doc(db, "families", familyId, "archives", record.id),
+                    {
+                      ...record,
+                      ownerUid: familyId,
+                      createdAt: serverTimestamp(),
+                    }
+                  );
+                },
+                updateFamilyMonth: async (next) => {
+                  await updateDoc(doc(db, "families", familyId), {
+                    activeMonthKey: next.monthKey,
+                    activeMonthLabel: next.label,
+                    updatedAt: serverTimestamp(),
+                  });
+                },
+                deleteEntry: async (entryId) => {
+                  await deleteDoc(
+                    doc(db, "families", familyId, "entries", entryId)
+                  );
+                },
+                saveEntry: async (entry) => {
+                  await setDoc(
+                    doc(db, "families", familyId, "entries", entry.id),
+                    {
+                      ...entry,
+                      ownerUid: familyId,
+                      createdAt: serverTimestamp(),
+                    }
+                  );
+                },
               }
-            );
-          }
-        } catch (error) {
-          reportFirestoreError(
-            error,
-            OperationType.WRITE,
-            `families/${familyId}/archives/${archiveId}`
-          );
-          return;
-        }
-      } else {
-        setArchivedMonths((prev) => [archiveRecord, ...prev].slice(0, 12));
-        setEntries(openingEntry ? [openingEntry] : []);
+            : null
+        );
+      } catch (error) {
+        reportFirestoreError(
+          error,
+          OperationType.WRITE,
+          `families/${familyId}/archives`
+        );
+        return;
       }
 
-      setActiveMonthKey(safeNextMonthKey);
-      setCurrentMonthLabel(safeNextMonthLabel);
+      if (!canWriteCloud) {
+        setArchivedMonths((prev) => [plan.archiveRecord, ...prev].slice(0, 12));
+        setEntries(plan.openingEntry ? [plan.openingEntry] : []);
+      }
+
+      setActiveMonthKey(plan.nextMonthKey);
+      setCurrentMonthLabel(plan.nextMonthLabel);
       setCardKey((prev) => prev + 1);
       showToast(
         isAutomatic
-          ? `نیا مہینہ (${safeNextMonthLabel}) خودکار شروع ہو گیا اور ${safeClosingMonthLabel} کلاؤڈ میں محفوظ ہو گیا!`
-          : `${safeNextMonthLabel} شروع ہو گیا! ${safeClosingMonthLabel} کا پورا ریکارڈ کلاؤڈ میں محفوظ کر دیا گیا ہے۔`
+          ? `نیا مہینہ (${plan.nextMonthLabel}) خودکار شروع ہو گیا اور ${plan.archiveRecord.monthLabel} کلاؤڈ میں محفوظ ہو گیا!`
+          : `${plan.nextMonthLabel} شروع ہو گیا! ${plan.archiveRecord.monthLabel} کا پورا ریکارڈ کلاؤڈ میں محفوظ کر دیا گیا ہے۔`
       );
     },
     [
       isAdminMode,
       entries,
-      totalBaqi,
-      totalJama,
-      totalKharcha,
       user,
       showToast,
       reportFirestoreError,
@@ -1804,18 +1779,32 @@ export default function App() {
             return;
           }
           const perms = normalizePermissions(inv.permissions);
-          if (inv.familyId && inv.familyId !== user.uid) {
+          // ایپ اور Firestore rules ٹیسٹ ایک ہی payload بلڈر استعمال کرتے ہیں۔
+          const grantClaim =
+            inv.familyId && inv.familyId !== user.uid
+              ? buildGrantClaim(
+                  {
+                    familyId: inv.familyId,
+                    ownerUid: inv.ownerUid,
+                    memberId: inv.memberId,
+                    inviteCode: inv.inviteCode,
+                    memberName: inv.memberName,
+                    permissions: perms,
+                  },
+                  user.uid
+                )
+              : null;
+          if (grantClaim) {
             await setDoc(
-              doc(db, "families", inv.familyId, "grants", user.uid),
+              doc(
+                db,
+                "families",
+                grantClaim.familyId,
+                "grants",
+                grantClaim.memberUid
+              ),
               {
-                memberUid: user.uid,
-                familyId: inv.familyId,
-                ownerUid: inv.ownerUid,
-                memberId: inv.memberId,
-                inviteCode: inv.inviteCode,
-                memberName: inv.memberName,
-                permissions: perms,
-                active: true,
+                ...grantClaim,
                 createdAt: serverTimestamp(),
                 updatedAt: serverTimestamp(),
               }
@@ -1935,6 +1924,90 @@ export default function App() {
     } catch {
       showToast("JSON Export کرنے میں مسئلہ آیا۔");
     }
+  };
+
+  // JSON بیک اپ بحال کریں: پہلے فائل کی مکمل جانچ/صفائی، پھر لوکل state
+  // اور (سائن اِن ہوں تو) کلاؤڈ میں setDoc۔ موجودہ UI/ڈیزائن نہیں بدلتا۔
+  const handleImportJsonFile = async (file: File) => {
+    if (!activePermissions.canDownloadReport || !isAdminMode) {
+      showToast("آپ کو بیک اپ بحال کرنے کی اجازت نہیں ہے۔");
+      return;
+    }
+    if (file.size > MAX_BACKUP_FILE_BYTES) {
+      showToast("بیک اپ فائل بہت بڑی ہے (حد 5 MB)۔");
+      return;
+    }
+
+    let rawText = "";
+    try {
+      rawText = await file.text();
+    } catch {
+      showToast("بیک اپ فائل پڑھنے میں مسئلہ آیا۔");
+      return;
+    }
+
+    const parsed = parseLedgerBackup(rawText);
+    if (!parsed.ok) {
+      showToast(parsed.error);
+      return;
+    }
+    const restored = parsed.data;
+
+    setEntries(restored.entries);
+    setMembers(restored.members.length > 0 ? restored.members : members);
+    setArchivedMonths(restored.archivedMonths.slice(0, 12));
+    setActiveMonthKey(restored.monthKey);
+    setCurrentMonthLabel(restored.monthLabel);
+    setMonthlyBudget(restored.monthlyBudget);
+    setSelectedArchiveId(null);
+    setCardKey((prev) => prev + 1);
+
+    if (user && user.emailVerified) {
+      const familyId = user.uid;
+      try {
+        await updateDoc(doc(db, "families", familyId), {
+          activeMonthKey: restored.monthKey,
+          activeMonthLabel: restored.monthLabel,
+          monthlyBudget: restored.monthlyBudget,
+          updatedAt: serverTimestamp(),
+        });
+        for (const item of restored.entries.slice(0, 200)) {
+          await setDoc(doc(db, "families", familyId, "entries", item.id), {
+            ...item,
+            ownerUid: familyId,
+            createdAt: serverTimestamp(),
+          });
+        }
+        for (const member of restored.members.slice(0, 50)) {
+          await setDoc(doc(db, "families", familyId, "members", member.id), {
+            ...member,
+            ownerUid: familyId,
+            createdAt: serverTimestamp(),
+          });
+        }
+        for (const archiveRecord of restored.archivedMonths) {
+          await setDoc(
+            doc(db, "families", familyId, "archives", archiveRecord.id),
+            {
+              ...archiveRecord,
+              ownerUid: familyId,
+              createdAt: serverTimestamp(),
+            }
+          );
+        }
+      } catch (error) {
+        reportFirestoreError(
+          error,
+          OperationType.WRITE,
+          `families/${familyId}`
+        );
+        return;
+      }
+    }
+
+    showToast(
+      `بیک اپ بحال ہو گیا — ${restored.entries.length} اندراجات، ${restored.members.length} ممبران۔`
+    );
   };
 
   const handleDeleteArchive = async (archiveId: string) => {
@@ -2256,6 +2329,7 @@ export default function App() {
                 onStartNewMonth={handleStartNewMonthCarryForward}
                 onDownloadArchive={handleDownloadArchivedMonth}
                 onExportJson={handleExportJson}
+                onImportJson={() => backupFileInputRef.current?.click()}
                 onOpenManualAdd={(defaultType) => {
                   setEditingEntryId(null);
                   setNewType(defaultType);
@@ -2465,6 +2539,18 @@ export default function App() {
         }
         onCopyMemberLink={handleCopyMemberLink}
         onDeleteMember={handleDeleteMember}
+      />
+      <input
+        ref={backupFileInputRef}
+        type="file"
+        accept="application/json,.json"
+        aria-label="JSON بیک اپ فائل منتخب کریں"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) void handleImportJsonFile(file);
+        }}
       />
     </div>
   );

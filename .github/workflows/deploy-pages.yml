@@ -47,6 +47,14 @@ jobs:
         env:
           CI: 'true'
 
+      - name: Install Playwright Chromium (browser tests)
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser tests (Playwright, blocking)
+        run: npm run test:e2e
+        env:
+          CI: 'true'
+
   build:
     needs: lint-and-test
     runs-on: ubuntu-latest

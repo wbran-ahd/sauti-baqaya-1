@@ -12,6 +12,7 @@ import {
   AlertTriangle,
   ChevronDown,
   Download,
+  Upload,
 } from "lucide-react";
 import {
   ArchivedMonth,
@@ -57,6 +58,7 @@ interface LedgerDetailCardProps {
   onStartNewMonth: () => void;
   onDownloadArchive: (archive: ArchivedMonth) => void;
   onExportJson: () => void;
+  onImportJson?: () => void;
   onOpenManualAdd: (defaultType: EntryType) => void;
 }
 
@@ -103,6 +105,7 @@ export function LedgerDetailCard({
   onStartNewMonth,
   onDownloadArchive,
   onExportJson,
+  onImportJson,
   onOpenManualAdd,
 }: LedgerDetailCardProps) {
   const currentMeta = TAB_META[activeTab];
@@ -214,6 +217,20 @@ export function LedgerDetailCard({
                     <Download className="w-3.5 h-3.5" />
                     <span>رپورٹ ڈاؤن لوڈ کریں</span>
                   </button>
+                  {isAdminMode && onImportJson && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onImportJson();
+                        setIsHeaderMenuOpen(false);
+                      }}
+                      title="JSON بیک اپ بحال کریں"
+                      className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold border border-slate-200/80 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>JSON بحال کریں</span>
+                    </button>
+                  )}
                   <a
                     href={whatsappUrl}
                     target="_blank"

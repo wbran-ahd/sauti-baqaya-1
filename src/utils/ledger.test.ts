@@ -5,6 +5,7 @@ import {
   DEFAULT_MEMBER_PERMISSIONS,
   INITIAL_ENTRIES,
   INITIAL_MEMBERS,
+  buildGrantClaim,
   buildQrMatrix,
   buildReportText,
   buildWhatsAppShareUrl,
@@ -170,4 +171,69 @@ test("createInviteCode issues unguessable, well-formed codes that are not demo c
 
   // 200 draws should be unique; collisions here would mean weak randomness.
   assert.equal(seen.size, 200);
+});
+
+test("buildGrantClaim builds the exact Firestore grant payload", () => {
+  const claim = buildGrantClaim(
+    {
+      familyId: "owner-uid-001",
+      ownerUid: "owner-uid-001",
+      memberId: "mem-walid",
+      inviteCode: "sb-fam-4109",
+      memberName: "والد صاحب",
+      permissions: { ...DEFAULT_MEMBER_PERMISSIONS, canEditEntries: true },
+    },
+    "member-uid-002"
+  );
+
+  assert.ok(claim);
+  assert.deepEqual(claim, {
+    memberUid: "member-uid-002",
+    familyId: "owner-uid-001",
+    ownerUid: "owner-uid-001",
+    memberId: "mem-walid",
+    inviteCode: "SB-FAM-4109",
+    memberName: "والد صاحب",
+    permissions: { ...DEFAULT_MEMBER_PERMISSIONS, canEditEntries: true },
+    active: true,
+  });
+});
+
+test("buildGrantClaim normalizes missing permissions and falls back to safe defaults", () => {
+  const claim = buildGrantClaim(
+    {
+      familyId: "owner-uid-001",
+      inviteCode: "sb-fam-9304",
+      memberName: "<b>چھوٹا بھائی</b>",
+      permissions: { canViewJama: false },
+    },
+    "member-uid-003"
+  );
+
+  assert.ok(claim);
+  assert.equal(claim?.ownerUid, "owner-uid-001");
+  assert.equal(claim?.inviteCode, "SB-FAM-9304");
+  assert.equal(claim?.memberName, "bچھوٹا بھائی/b");
+  assert.equal(claim?.permissions.canViewJama, false);
+  assert.equal(claim?.permissions.canAddJama, DEFAULT_MEMBER_PERMISSIONS.canAddJama);
+  assert.equal(claim?.permissions.canDownloadReport, DEFAULT_MEMBER_PERMISSIONS.canDownloadReport);
+});
+
+test("buildGrantClaim rejects payloads without a usable uid or family", () => {
+  const invite = {
+    familyId: "owner-uid-001",
+    inviteCode: "SB-FAM-4109",
+    memberId: "mem-walid",
+    memberName: "والد صاحب",
+  };
+
+  assert.equal(buildGrantClaim(invite, ""), null);
+  assert.equal(buildGrantClaim(invite, "bad uid!"), null);
+  assert.equal(buildGrantClaim({ ...invite, familyId: "" }, "member-uid-002"), null);
+  assert.equal(
+    buildGrantClaim({ ...invite, familyId: "../other/family" }, "member-uid-002"),
+    null
+  );
+  assert.equal(buildGrantClaim(null, "member-uid-002"), null);
+  assert.equal(buildGrantClaim(invite, "member-uid-002")?.memberName, "والد صاحب");
 });

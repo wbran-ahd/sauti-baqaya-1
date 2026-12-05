@@ -12,3 +12,5 @@ bun.lock
 firestore-debug.log
 ui-debug.log
 /freebuff-sites-build/
+test-results/
+playwright-report/

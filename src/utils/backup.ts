@@ -1,0 +1,211 @@
+import {
+  ArchivedMonth,
+  FamilyMember,
+  LedgerEntry,
+  computeTotals,
+  createEntryId,
+  extractSafeAmount,
+  getSystemCurrentMonthInfo,
+  normalizePermissions,
+  sanitizeText,
+} from "./ledger";
+
+export const MAX_BACKUP_FILE_BYTES = 5 * 1024 * 1024;
+export const MAX_BACKUP_ENTRIES = 1000;
+export const MAX_BACKUP_MEMBERS = 100;
+export const MAX_BACKUP_ARCHIVES = 24;
+export const MAX_ARCHIVE_RESTORE_ENTRIES = 500;
+
+const MAX_AMOUNT = 100000000;
+
+export interface RestoredLedgerBackup {
+  monthKey: string;
+  monthLabel: string;
+  monthlyBudget: number;
+  entries: LedgerEntry[];
+  members: FamilyMember[];
+  archivedMonths: ArchivedMonth[];
+  totals: { totalJama: number; totalKharcha: number; totalBaqi: number };
+  skippedEntries: number;
+}
+
+export type BackupParseResult =
+  | { ok: true; data: RestoredLedgerBackup }
+  | { ok: false; error: string };
+
+function toSafeAmount(value: unknown): number | null {
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) return null;
+    const rounded = Math.round(value);
+    if (rounded <= 0 || rounded > MAX_AMOUNT) return null;
+    return rounded;
+  }
+  const parsed = extractSafeAmount(String(value ?? ""), 0);
+  return parsed > 0 && parsed <= MAX_AMOUNT ? Math.round(parsed) : null;
+}
+
+function toSafeSignedAmount(value: unknown): number {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 0;
+  const rounded = Math.round(num);
+  if (Math.abs(rounded) > MAX_AMOUNT) return 0;
+  return rounded;
+}
+
+function toSafeTimestamp(value: unknown): number {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) return Date.now();
+  return Math.round(num);
+}
+
+function restoreEntry(raw: unknown): LedgerEntry | null {
+  if (!raw || typeof raw !== "object") return null;
+  const src = raw as Record<string, unknown>;
+  if (src.type !== "jama" && src.type !== "kharcha") return null;
+  const amount = toSafeAmount(src.amount);
+  if (amount === null) return null;
+  const title = sanitizeText(src.title, 140);
+  if (!title) return null;
+
+  return {
+    id: sanitizeText(src.id, 64) || createEntryId(),
+    type: src.type,
+    title,
+    amount,
+    memberName: sanitizeText(src.memberName, 64) || "دیگر",
+    dateTime: sanitizeText(src.dateTime, 64),
+    note: sanitizeText(src.note, 240),
+    createdAtMs: toSafeTimestamp(src.createdAtMs),
+  };
+}
+
+function restoreMember(raw: unknown): FamilyMember | null {
+  if (!raw || typeof raw !== "object") return null;
+  const src = raw as Record<string, unknown>;
+  const name = sanitizeText(src.name, 40);
+  if (!name) return null;
+  return {
+    id: sanitizeText(src.id, 64) || createEntryId(),
+    name,
+    role: src.role === "ایڈمن" ? "ایڈمن" : "رکن",
+    joinedAt: sanitizeText(src.joinedAt, 64),
+    inviteCode: sanitizeText(src.inviteCode, 32).toUpperCase(),
+    active: src.active !== false,
+    permissions: normalizePermissions(
+      (src.permissions ?? null) as Parameters<typeof normalizePermissions>[0]
+    ),
+  };
+}
+
+function restoreArchive(raw: unknown): ArchivedMonth | null {
+  if (!raw || typeof raw !== "object") return null;
+  const src = raw as Record<string, unknown>;
+  const monthLabel = sanitizeText(src.monthLabel, 64);
+  if (!monthLabel) return null;
+
+  const entries = Array.isArray(src.entries)
+    ? src.entries
+        .map(restoreEntry)
+        .filter((entry): entry is LedgerEntry => entry !== null)
+        .slice(0, MAX_ARCHIVE_RESTORE_ENTRIES)
+    : [];
+
+  return {
+    id: sanitizeText(src.id, 64) || createEntryId(),
+    monthKey: sanitizeText(src.monthKey, 32) || "month",
+    monthLabel,
+    totalJama: toSafeSignedAmount(src.totalJama),
+    totalKharcha: toSafeSignedAmount(src.totalKharcha),
+    closingBaqi: toSafeSignedAmount(src.closingBaqi),
+    entriesCount: entries.length,
+    entries,
+    archivedAtMs: toSafeTimestamp(src.archivedAtMs),
+    archivedDateText: sanitizeText(src.archivedDateText, 64),
+  };
+}
+
+/**
+ * JSON بیک اپ کو محفوظ طریقے سے پڑھتا، جانچتا اور صاف کرتا ہے۔
+ * خراب/غیر متعلقہ فائل مکمل مسترد ہوتی ہے؛ ناقص اندراج الگ رہ جاتے ہیں۔
+ */
+export function parseLedgerBackup(rawText: string): BackupParseResult {
+  const raw = String(rawText ?? "");
+  if (!raw.trim()) {
+    return { ok: false, error: "JSON فائل خالی ہے۔" };
+  }
+  if (raw.length > MAX_BACKUP_FILE_BYTES) {
+    return { ok: false, error: "بیک اپ فائل بہت بڑی ہے (حد 5 MB)۔" };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { ok: false, error: "JSON فائل درست نہیں — بیک اپ پڑھا نہیں جا سکا۔" };
+  }
+
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { ok: false, error: "یہ فائل صوتی بقیہ کے JSON بیک اپ کی طرح نہیں ہے۔" };
+  }
+
+  const root = parsed as Record<string, unknown>;
+  if (!Array.isArray(root.entries)) {
+    return {
+      ok: false,
+      error: "بیک اپ میں اندراجات (entries) کی فہرست نہیں ملی۔",
+    };
+  }
+
+  const restoredEntries = root.entries
+    .slice(0, MAX_BACKUP_ENTRIES)
+    .map(restoreEntry)
+    .filter((entry): entry is LedgerEntry => entry !== null);
+
+  if (restoredEntries.length === 0) {
+    return { ok: false, error: "بیک اپ میں کوئی درست اندراج نہیں ملا۔" };
+  }
+
+  const skippedEntries = Math.min(root.entries.length, MAX_BACKUP_ENTRIES) -
+    restoredEntries.length;
+
+  const restoredMembers = Array.isArray(root.members)
+    ? root.members
+        .slice(0, MAX_BACKUP_MEMBERS)
+        .map(restoreMember)
+        .filter((member): member is FamilyMember => member !== null)
+    : [];
+
+  const restoredArchives = Array.isArray(root.archivedMonths)
+    ? root.archivedMonths
+        .slice(0, MAX_BACKUP_ARCHIVES)
+        .map(restoreArchive)
+        .filter((archive): archive is ArchivedMonth => archive !== null)
+    : [];
+
+  const systemMonth = getSystemCurrentMonthInfo();
+  const monthKey =
+    typeof root.monthKey === "string" && /^\d{4}-\d{2}$/.test(root.monthKey)
+      ? root.monthKey
+      : systemMonth.monthKey;
+  const monthLabel = sanitizeText(root.monthLabel, 64) || systemMonth.label;
+
+  const budgetNum = Number(root.monthlyBudget);
+  const monthlyBudget =
+    Number.isFinite(budgetNum) && budgetNum >= 0 && budgetNum <= MAX_AMOUNT
+      ? Math.round(budgetNum)
+      : 0;
+
+  return {
+    ok: true,
+    data: {
+      monthKey,
+      monthLabel,
+      monthlyBudget,
+      entries: restoredEntries,
+      members: restoredMembers,
+      archivedMonths: restoredArchives,
+      totals: computeTotals(restoredEntries),
+      skippedEntries,
+    },
+  };
+}

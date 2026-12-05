@@ -660,6 +660,57 @@ export function createInviteCode(): string {
   return `SB-FAM-${suffix}`;
 }
 
+/**
+ * ایک ہی جگہ سے بننے والا grant claim: ایپ کے QR join بہاؤ اور
+ * Firestore rules ٹیسٹ دونوں یہی payload استعمال کرتے ہیں تاکہ وہ الگ نہ ہوں۔
+ */
+export interface GrantClaimInput {
+  familyId?: string | null;
+  ownerUid?: string | null;
+  memberId?: string | null;
+  inviteCode?: string | null;
+  memberName?: string | null;
+  permissions?: Partial<MemberPermissions> | null;
+}
+
+export interface GrantClaim {
+  memberUid: string;
+  familyId: string;
+  ownerUid: string;
+  memberId: string;
+  inviteCode: string;
+  memberName: string;
+  permissions: MemberPermissions;
+  active: true;
+}
+
+const SAFE_DOC_ID = /^[a-zA-Z0-9_-]{1,128}$/;
+
+export function buildGrantClaim(
+  invite: GrantClaimInput | null | undefined,
+  memberUid: string
+): GrantClaim | null {
+  const uid = sanitizeText(memberUid, 128);
+  const familyId = sanitizeText(invite?.familyId, 128);
+  if (!uid || !SAFE_DOC_ID.test(uid)) return null;
+  if (!familyId || !SAFE_DOC_ID.test(familyId)) return null;
+
+  const rawOwnerUid = sanitizeText(invite?.ownerUid, 128);
+  const ownerUid =
+    rawOwnerUid && SAFE_DOC_ID.test(rawOwnerUid) ? rawOwnerUid : familyId;
+
+  return {
+    memberUid: uid,
+    familyId,
+    ownerUid,
+    memberId: sanitizeText(invite?.memberId, 64),
+    inviteCode: sanitizeText(invite?.inviteCode, 32).toUpperCase(),
+    memberName: sanitizeText(invite?.memberName, 48) || "رکن",
+    permissions: normalizePermissions(invite?.permissions),
+    active: true,
+  };
+}
+
 export function createEntryId(): string {
   try {
     if (
