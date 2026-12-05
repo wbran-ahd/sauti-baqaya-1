@@ -13,7 +13,8 @@ export type AuditAction =
   | "member.delete"
   | "archive.rollover"
   | "backup.import"
-  | "budget.update";
+  | "budget.update"
+  | "agent.preview";
 
 export interface AuditLogEntry {
   id: string;

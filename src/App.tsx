@@ -94,6 +94,24 @@ import {
   readSyncQueueFromStorage,
   writeSyncQueueToStorage,
 } from "./utils/syncQueue";
+import {
+  getTranscriptionHub,
+  type VoiceTranscriptSegment,
+} from "./utils/transcriptionHub";
+import {
+  parseUtterance,
+} from "./utils/intentRouter";
+import {
+  type AgentPreview,
+  type ParsedUtterance,
+  type AuditAction,
+} from "./utils/intelligence";
+import {
+  assistantAnswer,
+  buildBusinessSummary,
+  agentPreviewFromUtterance,
+} from "./utils/intelligenceRuntime";
+import { resolveTimeframe } from "./utils/intentRouter";
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -373,6 +391,12 @@ export default function App() {
   const [backupPreviewRawText, setBackupPreviewRawText] = useState("");
   const [isAuditLogOpen, setIsAuditLogOpen] = useState(false);
   const syncProcessingRef = useRef(false);
+
+  // صوتی-intelegece wiring (additive، بغیر UI/UX تبدیلی کے)
+  const transcriptionHub = useMemo(() => getTranscriptionHub(), []);
+  const pendingAgentRef = useRef<AgentPreview | null>(null);
+  const pendingAgentRawRef = useRef<string | null>(null);
+  const [voiceIntelligenceReply, setVoiceIntelligenceReply] = useState("");
 
   const isAdminMode = !activeMemberSession;
 
@@ -937,6 +961,10 @@ export default function App() {
     setVoiceFeedback(
       "بولیں... مثلاً: 'چھوٹے بھائی نے تین ہزار دو سو روپے راشن پر خرچ کیے' یا '50000 روپے سعودیہ سے جمع ہوئے'"
     );
+    transcriptionHub.startSession();
+    setVoiceIntelligenceReply("");
+    pendingAgentRef.current = null;
+    pendingAgentRawRef.current = null;
 
     const SpeechRecognition =
       typeof window !== "undefined" &&
@@ -981,7 +1009,11 @@ export default function App() {
               transcriptText += chunk;
             }
           }
-          setVoiceTranscript(sanitizeText(transcriptText, 220));
+          const safe = sanitizeText(transcriptText, 220);
+          setVoiceTranscript(safe);
+          if (safe) {
+            transcriptionHub.append(transcriptText, results?.[0] && (results[0] as any).isFinal !== true);
+          }
         } catch {
           // ignore malformed recognition event
         }
@@ -996,6 +1028,18 @@ export default function App() {
 
       recognition.onend = () => {
         setIsListening(false);
+        const finalized = transcriptionHub.finalize();
+        if (finalized) {
+          const consolidated = finalized.segments
+            .filter((s) => !s.interim)
+            .map((s) => s.transcriptUrdu)
+            .filter(Boolean)
+            .join(" ")
+            .trim();
+          if (consolidated) {
+            void handleIntelligenceRouting(consolidated, finalized.startedAtMs);
+          }
+        }
       };
 
       recognitionRef.current = recognition;
@@ -1015,6 +1059,161 @@ export default function App() {
       }
     }
     setIsListening(false);
+  };
+
+  const handleIntelligenceRouting = async (consolidated: string, startedAtMs: number) => {
+    if (!activePermissions.canUseVoice) return;
+
+    const parsed = parseUtterance(consolidated);
+    const snap: Parameters<typeof buildBusinessSummary>[0] = {
+      entries: entries.map((e) => ({
+        id: e.id,
+        type: e.type,
+        title: e.title,
+        amount: e.amount,
+        memberName: e.memberName,
+        dateTime: e.dateTime,
+        createdAtMs: e.createdAtMs,
+      })),
+      members: members.map((m) => ({ id: m.id, name: m.name, role: m.role, active: m.active })),
+      currentMonthLabel,
+      currentMonthKey: activeMonthKey,
+      activeMonthKey,
+      monthlyBudget,
+      archivedMonths: archivedMonths.map((a) => ({
+        id: a.id,
+        monthKey: a.monthKey,
+        monthLabel: a.monthLabel,
+        totalJama: a.totalJama,
+        totalKharcha: a.totalKharcha,
+        closingBaqi: a.closingBaqi,
+        entriesCount: a.entriesCount,
+      })),
+    };
+
+    if (parsed.action === "query_answer") {
+      const timeframe = resolveTimeframe(consolidated);
+      const reply = assistantAnswer(parsed, snap, timeframe ?? undefined);
+      setVoiceIntelligenceReply(reply);
+      setVoiceFeedback(reply);
+      return;
+    }
+
+    if (parsed.action === "filter_or_report") {
+      const summary = buildBusinessSummary(snap);
+      const reply = summary.titleUrdu + "\n" + summary.bodyUrdu;
+      setVoiceIntelligenceReply(reply);
+      setVoiceFeedback(reply);
+      return;
+    }
+
+    if (parsed.action === "agent_action") {
+      const preview = agentPreviewFromUtterance(parsed, snap, activePermissions);
+      pendingAgentRef.current = preview;
+      pendingAgentRawRef.current = consolidated;
+      setVoiceFeedback(preview.confirmUrdu);
+      setVoiceIntelligenceReply(preview.detailUrdu);
+      if (preview.willMutate) {
+        logAudit("agent.preview", parsed.traceId, preview.confirmUrdu.slice(0, 120));
+      }
+      return;
+    }
+
+    if (parsed.action === "entry_draft") {
+      setVoiceFeedback(parsed.replyUrdu);
+      setVoiceIntelligenceReply("");
+      return;
+    }
+
+    setVoiceFeedback(parsed.replyUrdu);
+    setVoiceIntelligenceReply("");
+  };
+
+  const applyAgentPreview = async () => {
+    const preview = pendingAgentRef.current;
+    const raw = pendingAgentRawRef.current;
+    if (!preview || !raw) return;
+
+    setVoiceFeedback("");
+    setVoiceIntelligenceReply("");
+    pendingAgentRef.current = null;
+    pendingAgentRawRef.current = null;
+
+    if (!preview.willMutate) {
+      showToast("یہ کام کسی تبدیلی نہیں کرے گا۔");
+      return;
+    }
+
+    const mutation = preview.requestedMutation;
+    if (!mutation) {
+      showToast("کام کی تفصیل نہیں ملا، دوبارہ کوشش کریں۔");
+      return;
+    }
+
+    if (mutation.mutationType === "entry.create") {
+      setEditingEntryId(null);
+      setNewType("kharcha");
+      setNewTitle("");
+      setNewAmount("");
+      setNewNote("");
+      if (activeMemberSession) {
+        setNewMember(activeMemberSession.memberName);
+      }
+      setIsAddModalOpen(true);
+      return;
+    }
+
+    if (mutation.mutationType === "entry.delete") {
+      showToast("حذف کے لیے سب سے پہلے اندراج منتخب کریں۔");
+      return;
+    }
+
+    if (mutation.mutationType === "entry.update") {
+      showToast("تد سے پہلے اندراج منتخب کریں۔");
+      return;
+    }
+
+    if (mutation.mutationType === "member.add") {
+      showToast("ممبر شامل کرنے کے لیے آگے بڑھیں۔");
+      setIsMembersModalOpen(true);
+      return;
+    }
+
+    if (mutation.mutationType === "member.update-permissions") {
+      showToast("اختیارات بدلنے کے لیے ممبر منتخب کریں۔");
+      setIsMembersModalOpen(true);
+      return;
+    }
+
+    if (mutation.mutationType === "member.toggle-active") {
+      showToast("رکن کی رسائی بدلنے کے لیے ممبر منتخب کریں۔");
+      setIsMembersModalOpen(true);
+      return;
+    }
+
+    if (mutation.mutationType === "member.delete") {
+      showToast("ممبر حذف کرنے کے لیے مخاطب منتخب کریں۔");
+      setIsMembersModalOpen(true);
+      return;
+    }
+
+    if (mutation.mutationType === "archive.rollover") {
+      await handleStartNewMonthCarryForward();
+      return;
+    }
+
+    if (mutation.mutationType === "backup.import") {
+      if (!backupFileInputRef.current) return;
+      backupFileInputRef.current.click();
+      return;
+    }
+
+    if (mutation.mutationType === "budget.update") {
+      showToast("بجٹ کی تبدیلی کے لیے صفحے پر جائیں۔");
+      return;
+    }
+
+    showToast("یہ اقدام اس صورت میں نہیں کیا جا سکتا۔");
   };
 
   const processAndSaveVoiceText = async (rawText: string) => {

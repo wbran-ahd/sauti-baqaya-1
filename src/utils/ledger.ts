@@ -102,7 +102,7 @@ export interface LedgerEntry {
   amount: number;
   memberName: string;
   dateTime: string;
-  note: string;
+  note?: string;
   createdAtMs?: number;
   ownerUid?: string;
 }
