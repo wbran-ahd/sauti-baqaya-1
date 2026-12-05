@@ -13,7 +13,7 @@
 
 ## سیٹ اپ
 
-1. معاملہ کو کاپی کریں: `cp .env.example .env` (لازمی نہیں - ایپ کو کسی ایکسٹی rinments کی ضرورت نہیں ہے)
+1. معاملہ کو کاپی کریں: `cp .env.example .env` (لازمی نہیں — ایپ کو کسی بیرونی انوائرنمنٹ ویری ایبل کی ضرورت نہیں ہے)
 2. Firebase کنفیگریشن `firebase-applet-config.json` میں ہے (یہ پابند نہیں ہے)
 3. نمائندہ: `npm ci`
 4. دیوار: `npm run dev` (# http://localhost:3000)
@@ -32,7 +32,7 @@ Firebase کی کنفیگریشن `firebase-applet-config.json` میں ہے۔ Goo
 | `npm run test:rules` | Firestore rules ٹیسٹ (Firestore emulator + Java درکار) |
 | `npm run deploy:rules` | `firestore.rules` کو اسی named database پر ڈیپلائے (firebase login درکار) |
 
-`npm run test:rules` کا ایمولیٹر چلانے کے لیے Java (JRE 11+) درکار ہے۔
+`npm run test:rules` کا ایمولیٹر چلانے کے لیے **JDK 21** (یا اس سے اوپر) درکار ہے۔ CI میں Temurin 21 استعمال ہوتا ہے۔
 
 ## Firestore
 
