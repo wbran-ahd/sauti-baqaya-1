@@ -1,0 +1,557 @@
+/* =====================================================================
+   صوتی بقیہ · بیک اپ پریویو (Backup / JSON preview) — مکمل سکرین سطح
+   Full-viewport preview surface that always fits the *visible* screen:
+   zero vertical scroll, zero horizontal scroll, on every device.
+   یہاں خالص CSS ہے — کوئی Tailwind/Bootstrap utility class استعمال نہیں۔
+   ===================================================================== */
+
+/* ---------------------------------------------------------------------
+   ROOT OVERLAY
+   • position:fixed + inset:0  → ہر براؤزر میں پورا viewport (اسی لیے 100vh
+     کی ضرورت نہیں؛ وہ موبائل URL bar کے ساتھ غلط ناپ دیتا ہے)۔
+   • height:100dvh             → *dynamic* viewport height؛ URL/نیوی گیشن بار
+     چھپنے یا ظاہر ہونے پر لے آؤٹ خود کو دوبارہ فٹ کر لیتا ہے۔
+   • overflow:hidden           → یہ سطح خود کبھی scroll container نہیں بنتی۔
+   • env(safe-area-inset-*)    → iPhone notch / rounded corners / home
+     indicator اور Android gesture bar کے نیچے کچھ نہیں چھپتا۔
+   --------------------------------------------------------------------- */
+.sb-preview {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden; /* کوئی outer scroll نہیں */
+  overscroll-behavior: none;
+  background: rgba(15, 23, 42, 0.25);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  padding-top: max(env(safe-area-inset-top), 0.5rem);
+  padding-right: max(env(safe-area-inset-right), 0.75rem);
+  padding-bottom: max(env(safe-area-inset-bottom), 0.5rem);
+  padding-left: max(env(safe-area-inset-left), 0.75rem);
+}
+
+/* ---------------------------------------------------------------------
+   STAGE — ہر چیز جو fit ہونی ہے، اس کے اندر
+   flex:1 + min-height:0  → پہلے سے بچی ہوئی ساری جگہ لے، مگر اپنے مواد سے
+   بڑھ کر باہر نہ نکلے (flex item کا کلاسک "min-height:0" اصول)۔
+   overflow:hidden       → scaled شیٹ کے گرد clipping safety net۔
+   --------------------------------------------------------------------- */
+.sb-preview__stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+/* ---------------------------------------------------------------------
+   SHEET (اصل کارڈ)
+   • width: min(100%, 30rem) → موبائل پر پوری چوڑائی، ڈیسک ٹاپ پر 480px
+     (باقی موڈلز کے ساتھ مطابقت)۔
+   • flex:none               → flex اسے سکیڑے نہیں؛ سکیڑنے کا کام scale کرتا ہے۔
+   • transform-origin:center → scale() کے بعد بھی کارڈ درمیان میں رہے۔
+   --------------------------------------------------------------------- */
+.sb-preview__sheet {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 30rem);
+  max-width: 100%;
+  background: #faf9f8;
+  border: 1px solid #ffffff;
+  border-radius: clamp(1rem, 4vmin, 1.5rem);
+  box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.45);
+  overflow: hidden; /* rounded corners اندرونی مواد کو کاٹیں */
+  transform-origin: center center;
+  will-change: transform;
+  transition: transform 120ms ease-out;
+}
+
+/* ---------------------------------------------------------------------
+   HEADER
+   --------------------------------------------------------------------- */
+.sb-preview__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: clamp(0.75rem, 2.4vmin, 1.25rem) clamp(0.875rem, 3.2vmin, 1.5rem);
+  border-bottom: 1px solid rgba(226, 232, 240, 0.9);
+}
+
+.sb-preview__heading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.sb-preview__heading-text {
+  min-width: 0;
+}
+
+.sb-preview__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.75rem;
+  background: #f1f5f9;
+  color: #334155;
+}
+
+/* responsive type: clamp() ہر سکرین پر پڑھنے کے قابل سائز دیتا ہے */
+.sb-preview__title {
+  margin: 0;
+  font-size: clamp(0.8125rem, 2.4vmin, 0.9375rem);
+  font-weight: 700;
+  line-height: 1.5;
+  color: #1e293b;
+}
+
+.sb-preview__subtitle {
+  margin: 0.15rem 0 0;
+  font-size: clamp(0.625rem, 1.9vmin, 0.6875rem);
+  line-height: 1.6;
+  color: #64748b;
+}
+
+.sb-preview__chip {
+  display: inline-block;
+  margin-inline-start: 0.35rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: #eef2f7;
+  border: 1px solid rgba(203, 213, 225, 0.9);
+  font-size: 0.625rem;
+  font-weight: 600;
+  color: #475569;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.sb-preview__icon-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  transition: color 120ms ease-out, background-color 120ms ease-out;
+}
+
+.sb-preview__icon-btn:hover {
+  color: #334155;
+  background: rgba(226, 232, 240, 0.6);
+}
+
+.sb-preview__icon-btn:focus-visible,
+.sb-preview__btn:focus-visible {
+  outline: 2px solid #0f172a;
+  outline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------------
+   BODY
+   flex:1 + min-height:0 → درمیانی حصہ باقی بچی جگہ لے اور خود کو shrink
+   ہونے دے؛ اندرونی grid ہمیشہ دستیاب جگہ کے اندر رہتا ہے۔
+   --------------------------------------------------------------------- */
+.sb-preview__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.4rem, 1.6vmin, 0.75rem);
+  padding: clamp(0.75rem, 2.6vmin, 1.25rem) clamp(0.875rem, 3.2vmin, 1.5rem);
+}
+
+/* اعداد و شمار: 2 کالم (چھوٹی سکرین) → 4 کالم (768px سے اوپر) */
+.sb-preview__metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(0.35rem, 1.4vmin, 0.6rem);
+}
+
+.sb-preview__metric {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: clamp(0.4rem, 1.5vmin, 0.65rem) clamp(0.5rem, 1.8vmin, 0.75rem);
+  background: #ffffff;
+  border: 1px solid rgba(226, 232, 240, 0.85);
+  border-radius: clamp(0.6rem, 2.2vmin, 0.9rem);
+}
+
+.sb-preview__metric-label {
+  font-size: clamp(0.625rem, 1.8vmin, 0.6875rem);
+  line-height: 1.4;
+  color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-preview__metric-value {
+  font-size: clamp(0.9375rem, 3vmin, 1.125rem);
+  font-weight: 700;
+  line-height: 1.3;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-preview__metric--warn {
+  background: #fffbeb;
+  border-color: rgba(253, 230, 138, 0.95);
+}
+
+.sb-preview__metric--warn .sb-preview__metric-value {
+  color: #92400e;
+}
+
+/* تفصیل کی قطاریں (مہینہ / بجٹ / بقایا) */
+.sb-preview__meta {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.2rem, 0.9vmin, 0.4rem);
+  padding: clamp(0.45rem, 1.7vmin, 0.7rem) clamp(0.6rem, 2vmin, 0.85rem);
+  background: #ffffff;
+  border: 1px solid rgba(226, 232, 240, 0.85);
+  border-radius: clamp(0.6rem, 2.2vmin, 0.9rem);
+  font-size: clamp(0.6875rem, 2vmin, 0.75rem);
+  color: #334155;
+}
+
+.sb-preview__meta > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.sb-preview__meta dt {
+  flex: none;
+  color: #64748b;
+}
+
+.sb-preview__meta dd {
+  margin: 0;
+  min-width: 0;
+  font-weight: 600;
+  color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-preview__mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.92em;
+  direction: ltr;
+  unicode-bidi: isolate;
+  color: #64748b;
+}
+
+/* ٹکراؤ / وارننگ کارڈ — پیغامات مکمل پڑھے جائیں (کوئی clamp/ellipsis نہیں)؛
+   صرف بہت طویل فہرست اس اپنے خانے میں اسکرول کرتی ہے تاکہ کارڈ نہ پھولے۔ */
+.sb-preview__conflicts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: clamp(0.45rem, 1.7vmin, 0.7rem) clamp(0.6rem, 2vmin, 0.85rem);
+  background: #fffbeb;
+  border: 1px solid rgba(253, 230, 138, 0.95);
+  border-radius: clamp(0.6rem, 2.2vmin, 0.9rem);
+  overflow: hidden;
+}
+
+.sb-preview__conflicts-title {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: clamp(0.625rem, 1.8vmin, 0.6875rem);
+  font-weight: 700;
+  color: #92400e;
+}
+
+.sb-preview__conflicts ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  /* محفوظ حد: عام طور پر 2–4 پیغامات یہاں آسانی سے آ جاتے ہیں اور کچھ
+     اسکرول نہیں ہوتا؛ حد صرف اُس صورت میں لگتی ہے جب پیغامات اتنے ہوں
+     کہ کارڈ پوری سکرین نگل جائے (تب متن بے حد چھوٹا ہو جاتا)۔ */
+  max-height: min(40vh, 13rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  padding-inline-end: 0.25rem;
+  /* اردو فونٹ کے نیچے جھکتے حروف (descenders) لائن باکس سے ~2px نیچے
+     نکلتے ہیں؛ یہ 2px padding اُنہیں فہرست کے اپنے خانے میں جگہ دیتا ہے
+     اور -2px margin وہی جگہ واپس لے لیتا ہے — layout بالکل ویسا ہی رہتا ہے
+     مگر 3 مختصر پیغامات پر فہرست مطلق اسکرول نہیں کرتی۔ صرف بہت طویل
+     فہرست max-height سے آگے اسکرول کرتی ہے۔ */
+  padding-block: 2px;
+  margin-block: -2px;
+}
+
+/* ہر پیغام مکمل: کوئی line-clamp یا ellipsis نہیں — لمبی عبارت پوری
+   لپیٹ کر دکھائی جاتی ہے (یہی اس سکرین کا مقصد ہے)۔ */
+.sb-preview__conflicts li {
+  font-size: clamp(0.625rem, 1.85vmin, 0.6875rem);
+  line-height: 1.65;
+  color: #b45309;
+  /* بغیر وقفے والی لمبی strings (IDs وغیرہ) بھی افقی طور پر نہ نکلیں */
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.sb-preview__note {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: clamp(0.625rem, 1.85vmin, 0.6875rem);
+  line-height: 1.6;
+  color: #047857;
+}
+
+/* خرابی کی حالت */
+.sb-preview__error {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: clamp(0.55rem, 2vmin, 0.85rem) clamp(0.7rem, 2.2vmin, 0.9rem);
+  background: #fff1f2;
+  border: 1px solid #fecdd3;
+  border-radius: clamp(0.6rem, 2.2vmin, 0.9rem);
+  font-size: clamp(0.6875rem, 2vmin, 0.75rem);
+  line-height: 1.7;
+  color: #9f1239;
+}
+
+.sb-preview__error-title {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-weight: 700;
+}
+
+/* ---------------------------------------------------------------------
+   FOOTER — ہمیشہ نظر آنے والے actions (کبھی نیچے نہیں کٹتے)
+   --------------------------------------------------------------------- */
+.sb-preview__foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: clamp(0.6rem, 2vmin, 1rem) clamp(0.875rem, 3.2vmin, 1.5rem);
+  border-top: 1px solid rgba(226, 232, 240, 0.9);
+}
+
+.sb-preview__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  /* 44px ≈ iOS کا کم از کم ٹچ ہدف */
+  min-height: 2.5rem;
+  padding: 0 clamp(0.9rem, 3vmin, 1.25rem);
+  border: 0;
+  border-radius: 0.75rem;
+  font-size: clamp(0.6875rem, 2vmin, 0.75rem);
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, opacity 120ms ease-out;
+}
+
+.sb-preview__btn--ghost {
+  background: transparent;
+  color: #475569;
+}
+
+.sb-preview__btn--ghost:hover {
+  background: rgba(226, 232, 240, 0.6);
+}
+
+.sb-preview__btn--primary {
+  background: #0f172a;
+  color: #ffffff;
+}
+
+.sb-preview__btn--primary:hover {
+  background: #1e293b;
+}
+
+.sb-preview__btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ---------------------------------------------------------------------
+   میڈیا کبھی کنٹینر سے باہر نہ نکلیں (یہاں کوئی تصویر/ویڈیو/iframe نہیں،
+   مگر اصول کے طور پر محفوظ رکھا گیا ہے)۔
+   نوٹ: svg جان بوجھ کر اس اصول سے باہر ہے۔ lucide آئیکنز اپنے ساتھ
+   width/height attributes لاتے ہیں؛ `height:auto` انہیں ناقص/بگڑا ہوا
+   بنا دیتا ہے، اسی لیے آئیکنز کو الگ سے صرف "نہ سکڑنے" کا حکم دیا گیا ہے۔
+   --------------------------------------------------------------------- */
+.sb-preview img,
+.sb-preview video,
+.sb-preview iframe,
+.sb-preview canvas {
+  max-width: 100%;
+  height: auto;
+}
+
+/* flex قطاروں میں آئیکن سکڑ کر بگڑیں نہیں */
+.sb-preview svg {
+  flex: none;
+}
+
+/* =====================================================================
+   BREAKPOINTS
+   ہر بریک پوائنٹ صرف *جگہ* اور *ٹائپ سائز* بدلتا ہے — ڈھانچہ وہی رہتا ہے،
+   اسی لیے ہر ڈیوائس پر خودکار fit برقرار رہتا ہے۔
+   ===================================================================== */
+
+/* 480px — بڑے فونز (iPhone Pro Max، Pixel XL، Galaxy S Ultra) */
+@media (min-width: 480px) {
+  .sb-preview__sheet {
+    width: min(100%, 30rem);
+  }
+
+  .sb-preview__head,
+  .sb-preview__body,
+  .sb-preview__foot {
+    padding-inline: clamp(1rem, 3vmin, 1.5rem);
+  }
+}
+
+/* 768px — ٹیبلٹ / iPad، چھوٹے لیپ ٹاپ: اعداد 4 کالموں میں */
+@media (min-width: 768px) {
+  .sb-preview__sheet {
+    width: min(100%, 34rem);
+  }
+
+  .sb-preview__metrics {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .sb-preview__title {
+    font-size: 0.9375rem;
+  }
+}
+
+/* 1024px — لیپ ٹاپ: کارڈ تھوڑا چوڑا، عمودی جگہ زیادہ */
+@media (min-width: 1024px) {
+  .sb-preview__sheet {
+    width: min(100%, 36rem);
+  }
+
+  .sb-preview__body {
+    gap: 0.75rem;
+  }
+}
+
+/* 1280px — بڑی سکرینیں: کارڈ 40rem، بڑی ٹائپ، زیادہ سانس کی جگہ */
+@media (min-width: 1280px) {
+  .sb-preview__sheet {
+    width: min(100%, 40rem);
+  }
+
+  .sb-preview__title {
+    font-size: 1rem;
+  }
+
+  .sb-preview__metric-value {
+    font-size: 1.25rem;
+  }
+
+  .sb-preview__body {
+    padding-block: 1.25rem;
+  }
+}
+
+/* کم اونچائی والی سکرینیں: (landscape فون، 844×390 وغیرہ)
+   عمودی padding کم، ٹائپ سکیڑیں — تاکہ scale ≈ 1 رہے اور متن readable رہے۔ */
+@media (max-height: 560px) {
+  .sb-preview__head,
+  .sb-preview__body,
+  .sb-preview__foot {
+    padding-block: 0.5rem;
+  }
+
+  .sb-preview__body {
+    gap: 0.35rem;
+  }
+
+  .sb-preview__badge {
+    display: none;
+  }
+
+  .sb-preview__subtitle {
+    display: none;
+  }
+
+  .sb-preview__meta,
+  .sb-preview__conflicts {
+    padding-block: 0.4rem;
+  }
+
+  .sb-preview__btn {
+    min-height: 2.25rem;
+  }
+}
+
+/* Landscape موبائل: چوڑائی زیادہ اور اونچائی کم — کارڈ چوڑا کر کے
+   عمودی بوجھ کم کیا جاتا ہے (orientation بدلنے پر فوری فٹ)۔ */
+@media (orientation: landscape) and (max-height: 560px) {
+  .sb-preview__sheet {
+    width: min(100%, 34rem);
+  }
+
+  .sb-preview__metrics {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* صارف کی motion کم کرنے کی ترجیح کا احترام */
+@media (prefers-reduced-motion: reduce) {
+  .sb-preview__sheet {
+    transition: none;
+  }
+
+  .sb-preview__btn,
+  .sb-preview__icon-btn {
+    transition: none;
+  }
+}
