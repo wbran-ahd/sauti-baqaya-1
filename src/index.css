@@ -1,5 +1,26 @@
 @import "tailwindcss";
 
+/* Lock outer document scrolling; the app shell manages its own viewport. */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+}
+
+#root {
+  height: 100vh;
+  height: 100dvh;
+}
+
+/* Safe-area aware base padding is applied per-shell; keep body transparent. */
+body {
+  background: #dcdad9;
+}
+
 @keyframes sbAuraDrift {
   0% {
     background-position: 0% 50%;

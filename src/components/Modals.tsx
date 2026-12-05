@@ -30,8 +30,11 @@ import {
   PERMISSION_KEYS,
   encodeQrPayload,
   normalizePermissions,
+  parseVoiceCommand,
+  formatPKR,
 } from "../utils/ledger";
 import { QrScannerPanel } from "./QrScannerPanel";
+import { isFeatureEnabled } from "../utils/featureFlags";
 
 interface VoiceInputModalProps {
   isOpen: boolean;
@@ -61,7 +64,7 @@ export function VoiceInputModal({
   return (
     <div
       onClick={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-50 bg-slate-900/25 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-900/25 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
     >
       <div
         role="dialog"
@@ -155,6 +158,38 @@ export function VoiceInputModal({
           </div>
         </div>
 
+        {isFeatureEnabled("voiceConfirmationCard") &&
+          voiceTranscript.trim() &&
+          (() => {
+            const parsed = parseVoiceCommand(voiceTranscript);
+            if (!parsed) return null;
+          return (
+            <div className="mt-3 rounded-2xl bg-white border border-slate-200/80 px-3.5 py-3 text-xs text-slate-700 space-y-1">
+              <div className="font-bold text-slate-800 text-[11px] mb-1">
+                تصدیق کارڈ (محفوظ کرنے سے پہلے جانچیں):
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span>قسم:</span>
+                <span className="font-semibold">
+                  {parsed.detectedType === "jama" ? "جمع" : "خرچ"}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span>رقم:</span>
+                <span className="font-semibold">{formatPKR(parsed.extractedAmount)}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span>فرد:</span>
+                <span className="font-semibold">{parsed.detectedMember}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span>کیٹیگری:</span>
+                <span className="font-semibold">{parsed.detectedCategory}</span>
+              </div>
+            </div>
+          );
+        })()}
+
         <div className="mt-5 flex items-center justify-end gap-2">
           <button
             type="button"
@@ -169,7 +204,7 @@ export function VoiceInputModal({
             className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Check className="w-3.5 h-3.5" />
-            <span>کھاتے میں محفوظ کریں</span>
+            <span>تصدیق کر کے محفوظ کریں</span>
           </button>
         </div>
       </div>
@@ -224,7 +259,7 @@ export function ManualAddModal({
   return (
     <div
       onClick={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-50 bg-slate-900/25 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-900/25 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
     >
       <form
         onSubmit={onSubmit}
@@ -280,6 +315,47 @@ export function ManualAddModal({
           >
             خرچہ (پیسے خرچ ہوئے)
           </button>
+        </div>
+
+        <div className="mb-3">
+          <div className="text-[11px] text-slate-400 mb-1.5">
+            فوری شارٹ کٹس (ایک ٹیپ):
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                onChangeType("kharcha");
+                onChangeTitle("ماہانہ راشن");
+                onChangeAmount("5000");
+              }}
+              className="text-[11px] px-2.5 py-1 rounded-lg bg-rose-50 text-rose-800 hover:bg-rose-100 cursor-pointer"
+            >
+              راشن 5,000
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onChangeType("kharcha");
+                onChangeTitle("بجلی و گیس بل");
+                onChangeAmount("3000");
+              }}
+              className="text-[11px] px-2.5 py-1 rounded-lg bg-rose-50 text-rose-800 hover:bg-rose-100 cursor-pointer"
+            >
+              بل 3,000
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onChangeType("jama");
+                onChangeTitle("تنخواہ / جمع");
+                onChangeAmount("50000");
+              }}
+              className="text-[11px] px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+            >
+              تنخواہ 50,000
+            </button>
+          </div>
         </div>
 
         <div className="space-y-3">
@@ -478,7 +554,7 @@ export function FamilyMembersModal({
   return (
     <div
       onClick={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-50 bg-slate-900/30 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-900/30 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
     >
       <div
         role="dialog"
@@ -950,7 +1026,7 @@ export function QrCodeModal({
   return (
     <div
       onClick={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-50 bg-slate-900/35 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-900/35 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
     >
       <div
         role="dialog"

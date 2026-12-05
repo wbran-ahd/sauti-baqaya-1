@@ -10,7 +10,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test": "npm run test:unit && npm run test:rules",
-    "test:unit": "tsx --test src/utils/ledger.test.ts src/utils/rollover.test.ts src/utils/backup.test.ts",
+    "test:unit": "tsx --test src/utils/ledger.test.ts src/utils/rollover.test.ts src/utils/backup.test.ts src/utils/featureFlags.test.ts src/utils/auditLog.test.ts src/utils/syncQueue.test.ts src/utils/wiredBehavior.test.ts",
     "test:e2e": "playwright test",
     "test:rules": "firebase emulators:exec --only firestore --project demo-sauti-baqaya \"tsx --test test/rules/firestore.rules.test.ts\"",
     "deploy:rules": "firebase deploy --only firestore:rules"

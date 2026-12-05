@@ -61,6 +61,8 @@ test("a valid JSON backup is restored into the local ledger", async ({ page }) =
       })
     );
 
+  await page.getByRole("button", { name: /بحال کریں/ }).click();
+
   await expect(page.getByText(/بیک اپ بحال ہو گیا/)).toBeVisible();
 
   const stored = await page.evaluate(() =>
