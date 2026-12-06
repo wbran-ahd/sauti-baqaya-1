@@ -521,6 +521,15 @@ export default function App() {
   }, [archivedMonths, user]);
 
   useEffect(() => {
+    if (!user) {
+      writeLocalJson(STORAGE_KEYS.monthMeta, {
+        monthKey: activeMonthKey,
+        label: currentMonthLabel,
+      });
+    }
+  }, [activeMonthKey, currentMonthLabel, user]);
+
+  useEffect(() => {
     try {
       if (typeof window !== "undefined") {
         window.localStorage.setItem(

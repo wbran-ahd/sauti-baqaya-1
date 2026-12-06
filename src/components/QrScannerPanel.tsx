@@ -211,20 +211,24 @@ export function QrScannerPanel({
 
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-          stopCamera();
-      const val = manualCode.trim();
-      if (!val) return;
-      onDecoded(val);
-      setManualCode("");
-    };
+    const val = manualCode.trim();
+    if (!val) {
+      setGalleryError("براہِ کرم کوڈ درج کریں");
+      return;
+    }
+    stopCamera();
+    onDecoded(val);
+    setShowManualCode(false);
+    setManualCode("");
+  };
 
-    const startGalleryPick = async () => {
-      setGalleryError("");
-      if (isCameraOpen) {
-        stopCamera();
-      }
-      fileInputRef.current?.click();
-    };
+  const startGalleryPick = () => {
+    setGalleryError("");
+    if (isCameraOpen) {
+      stopCamera();
+    }
+    fileInputRef.current?.click();
+  };
 
   return (
     <div
@@ -238,6 +242,15 @@ export function QrScannerPanel({
       }}
       className={compact ? "max-w-[380px] w-full" : "max-w-[520px] w-full"}
     >
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        aria-label="گیلری سے QR تصویر منتخب کریں"
+        onChange={handleGalleryFileChange}
+        className="hidden"
+      />
+
       <div className="text-center space-y-2">
         <h2 className="text-base font-semibold text-slate-900">{title}</h2>
         <p className="text-xs text-slate-600">{subtitle}</p>
@@ -287,38 +300,28 @@ export function QrScannerPanel({
           className="group flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-900 hover:bg-slate-50 transition-colors"
         >
           <KeyRound className="w-4 h-4 text-slate-500" />
-          <span>ہاتھ سے کوڈ لکھیں</span>
+          <span>یا QR کوڈ / انوائٹ کوڈ لکھ کر درج کریں</span>
         </button>
 
         {showManualCode && (
-          <div className="space-y-2">
+          <form onSubmit={handleManualSubmit} className="space-y-2">
             <input
-              ref={fileInputRef}
               type="text"
+              aria-label="QR انوائٹ کوڈ درج کریں"
               value={manualCode}
               onChange={(e) => {
                 setManualCode(e.target.value);
                 setGalleryError("");
               }}
-              placeholder="QR کوڈ کا پیغام درج کریں"
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-900 placeholder-slate-400 bg-white"
+              placeholder="مثلاً SB-FAM-4109"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-900 placeholder-slate-400 bg-white font-mono"
             />
             <div className="flex gap-2">
               <button
-                type="button"
-                onClick={() => {
-                  if (manualCode.trim()) {
-                    stopCamera();
-                    onDecoded(manualCode.trim());
-                    setShowManualCode(false);
-                    setManualCode("");
-                  } else {
-                    setGalleryError("براہِ کرم کوڈ درج کریں");
-                  }
-                }}
+                type="submit"
                 className="flex-1 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
               >
-                بھیجیں
+                فعال کریں
               </button>
               <button
                 type="button"
@@ -332,7 +335,7 @@ export function QrScannerPanel({
                 واپس
               </button>
             </div>
-          </div>
+          </form>
         )}
       </div>
 
