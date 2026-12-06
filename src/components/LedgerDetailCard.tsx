@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useMemo } from "react";
 import {
   Mic,
   Plus,
@@ -119,12 +119,14 @@ export function LedgerDetailCard({
     setIsHeaderMenuOpen(false);
   }, [activeTab]);
 
-  const reportContent = buildReportText(
-    activeTab,
-    currentMonthLabel,
-    allEntries
+  const reportContent = useMemo(
+    () => buildReportText(activeTab, currentMonthLabel, allEntries),
+    [activeTab, currentMonthLabel, allEntries]
   );
-  const whatsappUrl = buildWhatsAppShareUrl(reportContent);
+  const whatsappUrl = useMemo(
+    () => buildWhatsAppShareUrl(reportContent),
+    [reportContent]
+  );
 
   const budgetRatio =
     monthlyBudget > 0 ? Math.round((totalKharcha / monthlyBudget) * 100) : 0;

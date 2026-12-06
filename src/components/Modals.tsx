@@ -1,6 +1,5 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, lazy, Suspense } from "react";
 import type { User as FirebaseUser } from "firebase/auth";
-import QRCode from "qrcode";
 import {
   Mic,
   Check,
@@ -33,7 +32,9 @@ import {
   parseVoiceCommand,
   formatPKR,
 } from "../utils/ledger";
-import { QrScannerPanel } from "./QrScannerPanel";
+const QrScannerPanel = lazy(() =>
+  import("./QrScannerPanel").then((m) => ({ default: m.QrScannerPanel }))
+);
 import { isFeatureEnabled } from "../utils/featureFlags";
 
 interface VoiceInputModalProps {
@@ -700,12 +701,14 @@ export function FamilyMembersModal({
 
         {modalTab === "join" ? (
           <div className="mt-4">
-            <QrScannerPanel
-              onDecoded={onQrDecoded}
-              title="فیملی QR کوڈ اسکین یا اپلوڈ کریں"
-              subtitle="ایڈمن کا بھیجا ہوا QR کوڈ استعمال کرنے کے لیے کیمرہ اسکین یا گیلری منتخب کریں:"
-              compact
-            />
+            <Suspense fallback={null}>
+              <QrScannerPanel
+                onDecoded={onQrDecoded}
+                title="فیملی QR کوڈ اسکین یا اپلوڈ کریں"
+                subtitle="ایڈمن کا بھیجا ہوا QR کوڈ استعمال کرنے کے لیے کیمرہ اسکین یا گیلری منتخب کریں:"
+                compact
+              />
+            </Suspense>
           </div>
         ) : (
           <>
@@ -983,21 +986,23 @@ export function QrCodeModal({
       setQrDataUrl("");
       return;
     }
-    QRCode.toDataURL(payload, {
-      width: 320,
-      margin: 2,
-      errorCorrectionLevel: "M",
-      color: {
-        dark: "#0f172a",
-        light: "#ffffff",
-      },
-    })
-      .then((url) => {
-        if (active) setQrDataUrl(url);
+    import("qrcode").then((QRCode) =>
+      QRCode.toDataURL(payload, {
+        width: 320,
+        margin: 2,
+        errorCorrectionLevel: "M",
+        color: {
+          dark: "#0f172a",
+          light: "#ffffff",
+        },
       })
-      .catch(() => {
-        if (active) setQrDataUrl("");
-      });
+        .then((url) => {
+          if (active) setQrDataUrl(url);
+        })
+        .catch(() => {
+          if (active) setQrDataUrl("");
+        })
+    );
     return () => {
       active = false;
     };

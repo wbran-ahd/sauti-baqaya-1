@@ -1,16 +1,43 @@
-node_modules/
-dist/
-dev-dist/
-*.zip
-artifacts/*.png
-artifacts/*.jpg
-.DS_Store
-bun.lock
+# ---------- Secrets / environment ----------
+# Never commit real credentials. `.env.example` (dummy values only) is tracked.
 .env
 .env.local
-*.log
-firestore-debug.log
-ui-debug.log
+.env.*.local
+*.pem
+*.p12
+serviceAccount*.json
+
+# ---------- Dependencies ----------
+node_modules/
+bun.lock
+
+# ---------- Build output ----------
+dist/
+dev-dist/
 /freebuff-sites-build/
+*.tsbuildinfo
+
+# ---------- Test output / reports ----------
 test-results/
 playwright-report/
+coverage/
+
+# ---------- Logs ----------
+*.log
+firestore-debug.log
+firebase-debug.log
+ui-debug.log
+
+# ---------- Local profiling / temp artifacts ----------
+.perf-logs/
+
+# ---------- Screenshots produced locally ----------
+artifacts/*.png
+artifacts/*.jpg
+
+# ---------- OS / editor ----------
+.DS_Store
+Thumbs.db
+
+# ---------- Archives ----------
+*.zip

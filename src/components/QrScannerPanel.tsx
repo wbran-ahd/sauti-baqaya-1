@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import jsQR from "jsqr";
 import { Camera, Image as ImageIcon, KeyRound, X } from "lucide-react";
+import { logMicFailure, mapMediaStreamError } from "../utils/microphone";
 
 interface QrScannerPanelProps {
   onDecoded: (rawText: string) => void;
@@ -26,6 +27,7 @@ export function QrScannerPanel({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
+  const [surfaceFocused, setSurfaceFocused] = useState(true);
 
   const stopCamera = () => {
     if (rafRef.current !== null) {
@@ -44,6 +46,13 @@ export function QrScannerPanel({
     }
     setIsCameraOpen(false);
   };
+
+  // کیمرہ اپنے آپ ایک بار کھلتے ہی کھوئیں گے — وہ استعمال نہیں ہو رہے ہیں۔
+  useEffect(() => {
+    if (!isCameraOpen || surfaceFocused) return;
+    stopCamera();
+    setCameraError("");
+  }, [isCameraOpen, surfaceFocused]);
 
   useEffect(() => {
     return () => {
@@ -117,10 +126,30 @@ export function QrScannerPanel({
 
         rafRef.current = requestAnimationFrame(scanFrame);
       });
-    } catch {
+    } catch (error) {
       stopCamera();
+      const code = mapMediaStreamError(error);
+      // اصل وجہ (اجازت / کیمرہ نہیں ملا / مصروف / غیر محفوظ کنکشن) الگ الگ بتائیں۔
+      const cameraMessages: Record<string, string> = {
+        "permission-denied":
+          "کیمرہ کی اجازت بند ہے۔ ایڈریس بار کے لاک/آئیکن سے کیمرہ Allow کریں، یا 'گیلری' آپشن سے QR تصویر اپلوڈ کریں۔",
+        "no-device":
+          "اس ڈیوائس پر کوئی کیمرہ نہیں ملا۔ آپ 'گیلری' آپشن سے QR تصویر اپلوڈ کر سکتے ہیں۔",
+        "device-busy":
+          "کیمرہ کسی دوسری ایپ کے استعمال میں ہے۔ وہ بند کر کے دوبارہ کوشش کریں، یا 'گیلری' آپشن استعمال کریں۔",
+        "insecure-context":
+          "کیمرہ صرف محفوظ (HTTPS) کنکشن پر کام کرتا ہے۔ 'گیلری' آپشن سے QR تصویر اپلوڈ کریں۔",
+        unsupported:
+          "اس ڈیوائس یا براؤزر میں کیمرہ دستیاب نہیں۔ براہِ کرم گیلری سے QR تصویر منتخب کریں۔",
+      };
       setCameraError(
-        "کیمرہ کی اجازت نہیں ملی یا کیمرہ مصروف ہے۔ آپ 'گیلری' آپشن سے QR تصویر اپلوڈ کر سکتے ہیں۔"
+        cameraMessages[code] ||
+          "کیمرہ کھولنے میں مسئلہ آیا۔ آپ 'گیلری' آپشن سے QR تصویر اپلوڈ کر سکتے ہیں۔"
+      );
+      logMicFailure(
+        "qr-camera",
+        code,
+        error instanceof Error ? error.message : String(error)
       );
     }
   };
@@ -182,136 +211,156 @@ export function QrScannerPanel({
 
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const val = manualCode.trim();
-    if (!val) return;
-    onDecoded(val);
-    setManualCode("");
-  };
+          stopCamera();
+      const val = manualCode.trim();
+      if (!val) return;
+      onDecoded(val);
+      setManualCode("");
+    };
+
+    const startGalleryPick = async () => {
+      setGalleryError("");
+      if (isCameraOpen) {
+        stopCamera();
+      }
+      fileInputRef.current?.click();
+    };
 
   return (
-    <div className={compact ? "space-y-3" : "space-y-4"}>
-      <div>
-        <h4 className="text-sm font-bold text-slate-900">{title}</h4>
-        <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
-          {subtitle}
-        </p>
+    <div
+      onFocus={() => setSurfaceFocused(true)}
+      onBlur={() => {
+        setSurfaceFocused(false);
+        if (isCameraOpen) {
+          stopCamera();
+          setCameraError("");
+        }
+      }}
+      className={compact ? "max-w-[380px] w-full" : "max-w-[520px] w-full"}
+    >
+      <div className="text-center space-y-2">
+        <h2 className="text-base font-semibold text-slate-900">{title}</h2>
+        <p className="text-xs text-slate-600">{subtitle}</p>
       </div>
-
-      {/* 2 نمایاں آپشنز: 1. QR کوڈ اسکین اور 2. گیلری */}
-      <div className="grid grid-cols-2 gap-2.5">
-        <button
-          type="button"
-          onClick={isCameraOpen ? stopCamera : startCameraScan}
-          className={`rounded-2xl border p-3.5 flex flex-col items-center justify-center gap-2 transition-all cursor-pointer ${
-            isCameraOpen
-              ? "bg-rose-50 border-rose-200 text-rose-800"
-              : "bg-slate-900 hover:bg-slate-800 border-slate-900 text-white shadow-sm"
-          }`}
-        >
-          <Camera className="w-5 h-5" />
-          <span className="text-xs font-semibold">
-            {isCameraOpen ? "کیمرہ بند کریں" : "1. QR کوڈ اسکین"}
-          </span>
-          <span
-            className={`text-[10px] ${
-              isCameraOpen ? "text-rose-600" : "text-slate-300"
-            }`}
-          >
-            کیمرہ سے براہِ راست
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="rounded-2xl bg-white hover:bg-slate-50 border border-slate-200/90 p-3.5 flex flex-col items-center justify-center gap-2 text-slate-800 shadow-sm transition-all cursor-pointer"
-        >
-          <ImageIcon className="w-5 h-5 text-emerald-700" />
-          <span className="text-xs font-semibold">2. گیلری</span>
-          <span className="text-[10px] text-slate-500">
-            گیلری سے QR تصویر
-          </span>
-        </button>
-      </div>
-
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/*"
-        aria-label="گیلری سے QR تصویر منتخب کریں"
-        onChange={handleGalleryFileChange}
-        className="hidden"
-      />
-
-      {isCameraOpen && (
-        <div className="relative rounded-2xl overflow-hidden bg-slate-950 border border-slate-300">
-          <video
-            ref={videoRef}
-            playsInline
-            muted
-            className="w-full h-52 object-cover"
-          />
-          <canvas ref={canvasRef} className="hidden" />
-          <button
-            type="button"
-            onClick={stopCamera}
-            aria-label="کیمرہ بند کریں"
-            className="absolute top-2 left-2 p-1.5 rounded-full bg-slate-900/80 text-white hover:bg-slate-900 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-          <div className="bg-slate-900/85 text-white text-[11px] text-center py-1.5 px-3">
-            QR کوڈ کو کیمرہ کے سامنے رکھیں...
-          </div>
-        </div>
-      )}
 
       {cameraError && (
-        <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-900">
+        <div
+          role="alert"
+          className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-3 text-xs text-rose-800"
+        >
           {cameraError}
         </div>
       )}
 
-      {galleryError && (
-        <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] text-rose-800">
-          {galleryError}
-        </div>
-      )}
-
-      {/* کوڈ دستی درج کرنے کا متبادل آپشن */}
-      <div className="pt-1">
+      <div className="flex flex-col gap-2">
         <button
           type="button"
-          onClick={() => setShowManualCode((prev) => !prev)}
-          className="inline-flex items-center gap-1.5 text-[11px] text-slate-500 hover:text-slate-800 cursor-pointer"
+          onClick={() => {
+            setCameraError("");
+            startCameraScan();
+          }}
+          className="group flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-900 hover:bg-slate-50 transition-colors"
         >
-          <KeyRound className="w-3 h-3" />
-          <span>
-            {showManualCode
-              ? "دستی کوڈ باکس چھپائیں"
-              : "یا QR کوڈ / انوائٹ کوڈ لکھ کر درج کریں"}
-          </span>
+          <Camera className="w-4 h-4 text-slate-500" />
+          <span>کیمرہ اسکین کریں</span>
+        </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setGalleryError("");
+              startGalleryPick();
+            }}
+            className="group flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-900 hover:bg-slate-50 transition-colors"
+          >
+            <ImageIcon className="w-4 h-4 text-slate-500" />
+            <span>گیلری سے QR تصویر منتخب کریں</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowManualCode((v) => !v);
+              setManualCode("");
+            setGalleryError("");
+          }}
+          className="group flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-900 hover:bg-slate-50 transition-colors"
+        >
+          <KeyRound className="w-4 h-4 text-slate-500" />
+          <span>ہاتھ سے کوڈ لکھیں</span>
         </button>
 
         {showManualCode && (
-          <form onSubmit={handleManualSubmit} className="mt-2 flex gap-2">
+          <div className="space-y-2">
             <input
+              ref={fileInputRef}
               type="text"
-              aria-label="QR انوائٹ کوڈ درج کریں"
               value={manualCode}
-              onChange={(e) => setManualCode(e.target.value)}
-              placeholder="مثلاً SB-FAM-4109"
-              className="flex-1 rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs text-slate-800 font-mono focus:outline-none"
+              onChange={(e) => {
+                setManualCode(e.target.value);
+                setGalleryError("");
+              }}
+              placeholder="QR کوڈ کا پیغام درج کریں"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-900 placeholder-slate-400 bg-white"
             />
-            <button
-              type="submit"
-              className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shrink-0 cursor-pointer"
-            >
-              فعال کریں
-            </button>
-          </form>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (manualCode.trim()) {
+                    stopCamera();
+                    onDecoded(manualCode.trim());
+                    setShowManualCode(false);
+                    setManualCode("");
+                  } else {
+                    setGalleryError("براہِ کرم کوڈ درج کریں");
+                  }
+                }}
+                className="flex-1 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+              >
+                بھیجیں
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowManualCode(false);
+                  setManualCode("");
+                  setGalleryError("");
+                }}
+                className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs text-slate-600 hover:bg-slate-50 cursor-pointer"
+              >
+                واپس
+              </button>
+            </div>
+          </div>
         )}
       </div>
+
+      {isCameraOpen && (
+        <div className="fixed inset-0 z-10 flex items-center justify-center">
+          <div className="relative w-full max-w-[380px]">
+            <video
+              ref={videoRef}
+              className="w-full rounded-2xl border-2 border-slate-300 bg-slate-900 shadow-[0_8px_24px_-8px_rgba(15,23,42,0.25)]"
+              autoPlay
+              playsInline
+              muted
+              aria-label="QR کوڈ کیمرہ اسکین"
+            />
+            <canvas ref={canvasRef} className="absolute inset-0 w-full h-full pointer-events-none" />
+            <button
+              type="button"
+              onClick={() => {
+                stopCamera();
+                setCameraError("");
+              }}
+              className="absolute -top-3 -right-3 rounded-full bg-white border border-slate-200 shadow-[0_4px_8px_-4px_rgba(15,23,42,0.2)] p-1.5"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

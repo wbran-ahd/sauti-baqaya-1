@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense, lazy } from "react";
 import { User as FirebaseUser, onAuthStateChanged } from "firebase/auth";
 import {
   collection,
@@ -63,9 +63,15 @@ import { FamilyMembersModal,
   QrCodeModal,
   VoiceInputModal,
 } from "./components/Modals";
-import { BackupPreviewModal } from "./components/BackupPreviewModal";
-import { AuditLogModal } from "./components/AuditLogModal";
-import { QrScannerPanel } from "./components/QrScannerPanel";
+const BackupPreviewModal = lazy(() =>
+  import("./components/BackupPreviewModal").then((m) => ({ default: m.BackupPreviewModal }))
+);
+const AuditLogModal = lazy(() =>
+  import("./components/AuditLogModal").then((m) => ({ default: m.AuditLogModal }))
+);
+const QrScannerPanel = lazy(() =>
+  import("./components/QrScannerPanel").then((m) => ({ default: m.QrScannerPanel }))
+);
 import { useOnlineStatus, usePWAInstall } from "./hooks/usePWA";
 import { useFamilyCloudSync } from "./hooks/useFamilyCloudSync";
 import type { ActiveMemberSession } from "./hooks/useFamilyCloudSync";
@@ -99,6 +105,14 @@ import {
   type VoiceTranscriptSegment,
 } from "./utils/transcriptionHub";
 import {
+  isSecureAudioContext,
+  logMicFailure,
+  mapSpeechRecognitionError,
+  micMessage,
+  probeMicrophoneDevice,
+  readMicrophonePermission,
+} from "./utils/microphone";
+import {
   parseUtterance,
 } from "./utils/intentRouter";
 import {
@@ -118,6 +132,7 @@ interface SpeechRecognitionAlternativeLike {
 }
 
 interface SpeechRecognitionResultLike {
+  isFinal?: boolean;
   [index: number]: SpeechRecognitionAlternativeLike;
 }
 
@@ -126,13 +141,18 @@ interface SpeechRecognitionEventLike {
   results: ArrayLike<SpeechRecognitionResultLike>;
 }
 
+interface SpeechRecognitionErrorEventLike {
+  error?: string;
+  message?: string;
+}
+
 interface SpeechRecognitionInstance {
   lang: string;
   interimResults: boolean;
   maxAlternatives: number;
   onstart: (() => void) | null;
   onresult: ((event: SpeechRecognitionEventLike) => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
@@ -347,6 +367,8 @@ export default function App() {
   const [voiceTranscript, setVoiceTranscript] = useState("");
   const [voiceFeedback, setVoiceFeedback] = useState("");
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  // ہر مائیک سیشن کا نمبر: پرانے async جوابات نئے سیشن کا پیغام نہ بدلیں۔
+  const micSessionRef = useRef(0);
 
   // دستی اندراج اور ترمیم موڈل اسٹیٹ
   const isAddModalOpen = panelState.isAddModalOpen;
@@ -499,15 +521,6 @@ export default function App() {
   }, [archivedMonths, user]);
 
   useEffect(() => {
-    if (!user) {
-      writeLocalJson(STORAGE_KEYS.monthMeta, {
-        monthKey: activeMonthKey,
-        label: currentMonthLabel,
-      });
-    }
-  }, [activeMonthKey, currentMonthLabel, user]);
-
-    useEffect(() => {
     try {
       if (typeof window !== "undefined") {
         window.localStorage.setItem(
@@ -718,7 +731,10 @@ export default function App() {
     setIsAddModalOpen,
   });
 
-  const { totalJama, totalKharcha, totalBaqi } = computeTotals(entries);
+  const { totalJama, totalKharcha, totalBaqi } = useMemo(
+    () => computeTotals(entries),
+    [entries]
+  );
   const memberBreakdown = useMemo(
     () => computeMemberBreakdown(entries),
     [entries]
@@ -894,10 +910,13 @@ export default function App() {
     }, 140);
   };
 
-  const filteredEntries =
-    activeTab && activeTab !== "baqi"
-      ? filterEntries(entries, activeTab, searchQuery, memberFilter)
-      : [];
+  const filteredEntries = useMemo(
+    () =>
+      activeTab && activeTab !== "baqi"
+        ? filterEntries(entries, activeTab, searchQuery, memberFilter)
+        : [],
+    [activeTab, entries, searchQuery, memberFilter]
+  );
 
   const handleDownloadReport = (tabType: "jama" | "kharcha" | "baqi") => {
     if (!activePermissions.canDownloadReport) {
@@ -958,13 +977,25 @@ export default function App() {
     }
     setIsMicOpen(true);
     setVoiceTranscript("");
-    setVoiceFeedback(
-      "بولیں... مثلاً: 'چھوٹے بھائی نے تین ہزار دو سو روپے راشن پر خرچ کیے' یا '50000 روپے سعودیہ سے جمع ہوئے'"
-    );
     transcriptionHub.startSession();
     setVoiceIntelligenceReply("");
     pendingAgentRef.current = null;
     pendingAgentRawRef.current = null;
+
+    const session = micSessionRef.current + 1;
+    micSessionRef.current = session;
+
+    // 1) مائیک صرف secure context (HTTPS/localhost) میں دستیاب ہے۔
+    if (!isSecureAudioContext()) {
+      setIsListening(false);
+      setVoiceFeedback(micMessage("insecure-context"));
+      logMicFailure(
+        "secure-context",
+        "insecure-context",
+        typeof window !== "undefined" ? window.location.protocol : "no-window"
+      );
+      return;
+    }
 
     const SpeechRecognition =
       typeof window !== "undefined" &&
@@ -972,11 +1003,24 @@ export default function App() {
 
     if (!SpeechRecognition) {
       setIsListening(false);
-      setVoiceFeedback(
-        "اس براؤزر میں براہِ راست مائیک سپورٹ دستیاب نہیں — نیچے نمونہ آواز ٹیسٹ کریں یا لکھ کر شامل کریں۔"
-      );
+      setVoiceFeedback(micMessage("unsupported"));
+      logMicFailure("support", "unsupported");
       return;
     }
+
+    setVoiceFeedback(
+      "بولیں... مثلاً: 'چھوٹے بھائی نے تین ہزار دو سو روپے راشن پر خرچ کیے' یا '50000 روپے سعودیہ سے جمع ہوئے'"
+    );
+
+    // 2) اجازت پہلے سے مسترد ہو تو start کر کے بیکار ناکامی نہ دکھائیں۔
+    void readMicrophonePermission().then((state) => {
+      if (micSessionRef.current !== session) return;
+      if (state === "denied") {
+        setIsListening(false);
+        setVoiceFeedback(micMessage("permission-denied"));
+        logMicFailure("permission-query", "denied");
+      }
+    });
 
     if (recognitionRef.current) {
       try {
@@ -986,6 +1030,15 @@ export default function App() {
       }
     }
 
+    let hasStarted = false;
+    let watchdog: ReturnType<typeof setTimeout> | null = null;
+    const clearWatchdog = () => {
+      if (watchdog !== null) {
+        clearTimeout(watchdog);
+        watchdog = null;
+      }
+    };
+
     try {
       const recognition = new SpeechRecognition();
       recognition.lang = "ur-PK";
@@ -993,40 +1046,68 @@ export default function App() {
       recognition.maxAlternatives = 1;
 
       recognition.onstart = () => {
+        hasStarted = true;
+        clearWatchdog();
+        if (micSessionRef.current !== session) return;
         setIsListening(true);
       };
 
       recognition.onresult = (event) => {
         try {
-          let transcriptText = "";
           const results = event?.results;
           if (!results) return;
-          const startIdx =
-            typeof event.resultIndex === "number" ? event.resultIndex : 0;
-          for (let i = startIdx; i < results.length; i++) {
+          hasStarted = true;
+          clearWatchdog();
+          // ہر event میں 0 سے پورے نتائج پڑھیں: resultIndex > 0 آنے پر
+          // پہلے کہے گئے الفاظ گم ہو کر ادھورا جملہ محفوظ ہو جاتا تھا۔
+          let transcriptText = "";
+          let isFinal = false;
+          for (let i = 0; i < results.length; i++) {
             const chunk = results[i]?.[0]?.transcript;
             if (typeof chunk === "string") {
               transcriptText += chunk;
             }
+            isFinal = results[i]?.isFinal === true;
           }
           const safe = sanitizeText(transcriptText, 220);
-          setVoiceTranscript(safe);
+          if (micSessionRef.current === session) setVoiceTranscript(safe);
           if (safe) {
-            transcriptionHub.append(transcriptText, results?.[0] && (results[0] as any).isFinal !== true);
+            transcriptionHub.append(transcriptText, !isFinal);
           }
         } catch {
           // ignore malformed recognition event
         }
       };
 
-      recognition.onerror = () => {
+      recognition.onerror = (event) => {
+        clearWatchdog();
         setIsListening(false);
-        setVoiceFeedback(
-          "آواز واضح سنائی نہیں دی، دوبارہ کوشش کریں یا نمونہ بٹن دبائیں۔"
+        const code = mapSpeechRecognitionError(event?.error);
+        if (micSessionRef.current !== session) return;
+        setVoiceFeedback(micMessage(code));
+        logMicFailure(
+          "recognition",
+          event?.error || "unknown",
+          event?.message
         );
+        // مبہم کوڈ کی جگہ اصل وجہ (اجازت/ڈیوائس/مصروفیت) معلوم کریں۔
+        if (
+          code === "permission-denied" ||
+          code === "no-device" ||
+          code === "device-busy"
+        ) {
+          void probeMicrophoneDevice().then((probe) => {
+            if (micSessionRef.current !== session) return;
+            if (!probe.ok && probe.code) {
+              setVoiceFeedback(micMessage(probe.code));
+              logMicFailure("device-probe", probe.code, probe.detail);
+            }
+          });
+        }
       };
 
       recognition.onend = () => {
+        clearWatchdog();
         setIsListening(false);
         const finalized = transcriptionHub.finalize();
         if (finalized) {
@@ -1044,9 +1125,32 @@ export default function App() {
 
       recognitionRef.current = recognition;
       recognition.start();
-    } catch {
+
+      // 3) سراغ: اگر نہ start ہو اور نہ error آئے تو UI خاموش نہ رہے۔
+      watchdog = setTimeout(() => {
+        if (micSessionRef.current !== session || hasStarted) return;
+        try {
+          recognition.stop();
+        } catch {
+          // ignore
+        }
+        setIsListening(false);
+        setVoiceFeedback(micMessage("unknown"));
+        logMicFailure("watchdog", "no-start");
+      }, 8000);
+    } catch (error) {
+      clearWatchdog();
+      const rawName = error instanceof Error ? error.name : "";
+      const code = mapSpeechRecognitionError(rawName);
       setIsListening(false);
-      setVoiceFeedback("مائیک شروع کرنے میں مسئلہ آیا۔");
+      setVoiceFeedback(
+        micMessage(code === "unknown" ? "service-blocked" : code)
+      );
+      logMicFailure(
+        "start",
+        code,
+        error instanceof Error ? error.message : String(error)
+      );
     }
   };
 
@@ -2295,15 +2399,17 @@ export default function App() {
               </div>
             )}
 
-            <QrScannerPanel
-              onDecoded={handleQrDecoded}
-              title={
-                isCurrentUserRevoked
-                  ? "ایپ دوبارہ چلانے کے لیے نیا QR اسکین کریں"
-                  : "صوتی بقیہ میں خوش آمدید"
-              }
-              subtitle="ایپ شروع کرنے کے لیے نیچے دی گئی 2 آپشنز میں سے کوئی ایک منتخب کریں:"
-            />
+            <Suspense fallback={null}>
+              <QrScannerPanel
+                onDecoded={handleQrDecoded}
+                title={
+                  isCurrentUserRevoked
+                    ? "ایپ دوبارہ چلانے کے لیے نیا QR اسکین کریں"
+                    : "صوتی بقیہ میں خوش آمدید"
+                }
+                subtitle="ایپ شروع کرنے کے لیے نیچے دی گئی 2 آپشنز میں سے کوئی ایک منتخب کریں:"
+              />
+            </Suspense>
 
             {!user && (
               <div className="pt-2 border-t border-slate-200/70 flex items-center justify-between gap-2 text-[11px] text-slate-500">
@@ -2638,18 +2744,26 @@ export default function App() {
         onDeleteMember={handleDeleteMember}
       />
 
-      <BackupPreviewModal
-        isOpen={isBackupPreviewOpen}
-        preview={backupPreview}
-        onConfirm={handleConfirmBackupImport}
-        onCancel={() => setIsBackupPreviewOpen(false)}
-      />
+      {isBackupPreviewOpen && (
+        <Suspense fallback={null}>
+          <BackupPreviewModal
+            isOpen={isBackupPreviewOpen}
+            preview={backupPreview}
+            onConfirm={handleConfirmBackupImport}
+            onCancel={() => setIsBackupPreviewOpen(false)}
+          />
+        </Suspense>
+      )}
 
-      <AuditLogModal
-        isOpen={isAuditLogOpen}
-        entries={auditLogEntries}
-        onClose={() => setIsAuditLogOpen(false)}
-      />
+      {isAuditLogOpen && (
+        <Suspense fallback={null}>
+          <AuditLogModal
+            isOpen={isAuditLogOpen}
+            entries={auditLogEntries}
+            onClose={() => setIsAuditLogOpen(false)}
+          />
+        </Suspense>
+      )}
       <input
         ref={backupFileInputRef}
         type="file"

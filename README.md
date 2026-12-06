@@ -1,58 +1,220 @@
 # صوتی بقیہ — Sauti Baqaya
 
-مشترکہ فیملی کھاتہ (جمع / خرچ / بقایا) — اردو وائس انٹری، دستی اندراج، فیملی ممبران، QR رسائی اور Firebase پر ریئل ٹائم کلاؤڈ سنک کے ساتھ PWA۔
+مشترکہ فیملی کھاتہ (جمع / خرچ / بقایا) کے لیے اردو‑فرسٹ PWA — آواز سے اندراج، دستی اندراج، فیملی ممبران و اختیارات، QR رسائی، ماہانہ آرکائیو اور Firebase پر ریئل ٹائم کلاؤڈ سنک۔
 
-اس ایپ میں کوئی AI سروس استعمال نہیں ہوتی: نہ کوئی Gemini/LLM API کال ہے اور نہ کوئی API key درکار ہے۔ آواز سے اندراج براؤزر کی `SpeechRecognition` اور مقامی اردو نمبر/کیٹیگری پارسر (`src/utils/ledger.ts`) سے ہوتا ہے۔
+> **نوٹ:** ایپ میں کوئی LLM/Gemini API استعمال نہیں ہوتی اور نہ کوئی API key درکار ہے۔ آواز سے اندراج براؤزر کی `SpeechRecognition` اور مقامی اردو نمبر/کیٹیگری پارسر (`src/utils/ledger.ts`) سے ہوتا ہے۔
 
-## Stack
+---
 
-- React 19 + TypeScript + Vite
-- Tailwind CSS v4
-- Firebase Auth (Google) + Cloud Firestore (named database: `ai-studio-d84557f0-f51a-419e-86f9-8a69a68a8cb7`)
-- `vite-plugin-pwa` (آف لائن کیش، انسٹال ایبل)
+## 1. تعارف اور مقصد
 
-## سیٹ اپ
+گھریلو حساب کتاب — خاص طور پر ایسے گھرانوں کے لیے جہاں کمائی اور اخراجات کئی افراد مل کر سنبھالتے ہیں — عام طور پر کاغذ یا واٹس ایپ پیغامات پر ہوتا ہے۔ **صوتی بقیہ** یہی کام ایک سادہ، اردو، موبائل‑فرسٹ ایپ میں لے آتی ہے:
 
-1. معاملہ کو کاپی کریں: `cp .env.example .env` (لازمی نہیں — ایپ کو کسی بیرونی انوائرنمنٹ ویری ایبل کی ضرورت نہیں ہے)
-2. Firebase کنفیگریشن `firebase-applet-config.json` میں ہے (یہ پابند نہیں ہے)
-3. نمائندہ: `npm ci`
-4. دیوار: `npm run dev` (# http://localhost:3000)
+- ایک آواز کی جملے سے اندراج: «چھوٹے بھائی نے تین ہزار دو سو روپے راشن پر خرچ کیے»
+- گھر کا مالک (ایڈمن) فیملی ممبران بنا کر انہیں محدود اجازتیں دے سکتا ہے
+- QR کوڈ سے رکن اپنے فون پر شامل ہوتا ہے — کوئی دستی اکاؤنٹ شیئرنگ نہیں
+- سب کچھ Firestore پر ریئل ٹائم سنک ہوتا ہے، اور آف لائن حالت میں قطار میں رہ کر بعد میں سنک ہوتا ہے
 
-Firebase کی کنفیگریشن `firebase-applet-config.json` میں ہے۔ Google سائن اِن کے لیے اس ہوسٹ کو Firebase Console → Authentication → Settings → Authorized domains میں شامل ہونا چاہیے (مثلاً `localhost` اور GitHub Pages کا `wbran-ahd.github.io`)۔
+---
 
-## سکرپٹس
+## 2. اہم فیچرز
+
+| فیچر | تفصیل |
+| --- | --- |
+| **آواز سے اندراج** | اردو `SpeechRecognition` + مقامی پارسر (نام، رقم، قسم، کیٹیگری، تاریخ)۔ مائیک کی ناکامی پر واضح اردو وجہ (`src/utils/microphone.ts`) |
+| **دستی اندراج** | رقم، قسم (جمع/خرچ)، ممبر، نوٹ اور تاریخ کے ساتھ مکمل فارم |
+| **فیملی ممبران و اجازتیں** | `canAddJama`، `canAddKharcha`، `canEditEntries`، `canDeleteEntries` — ایڈمن فوری طور پر تبدیل/منسوخ کر سکتا ہے |
+| **QR رسائی** | ممبر کے لیے QR کوڈ (`qrcode`) اور اسکین (`jsqr`) — QR منسوخ کرنے پر رسائی فوراً بند |
+| **ریئل ٹائم کلاؤڈ سنک** | Firestore `onSnapshot` — ایڈمن اور ممبر دونوں کے لیے |
+| **آف لائن قطار** | `syncQueue` — کنکشن نہ ہو تو اندراج محفوظ رہتا ہے اور بحالی پر خود سنک ہوتا ہے |
+| **ماہانہ بجٹ** | ماہانہ خرچ کی حد اور اس سے تجاوز کی نشاندہی |
+| **ماہانہ آرکائیو و رول اوور** | مہینہ بدلنے پر پرانا مہینہ محفوظ (`archives`) اور نیا مہینہ شروع |
+| **آڈٹ لاگ** | کس نے کیا تبدیل کیا — مقامی + کلاؤڈ ریکارڈ |
+| **بیک اپ / ریسٹور** | JSON بیک اپ ڈاؤن لوڈ، پریویو کے ساتھ بحالی (5 MB حد) |
+| **رپورٹ و شیئرنگ** | ماہانہ رپورٹ ٹیکسٹ، واٹس ایپ شیئر لنک، ڈاؤن لوڈ |
+| **PWA** | آف لائن کیش، انسٹال ایبل، اردو RTL manifest |
+| **ذہانت کے مددگار** | سمارٹ کیٹیگریز، ڈپلیکیٹ اندراج کی نشاندہی، اخراجات کی تجاویز، نیت/کانٹیکسٹ روٹر |
+
+---
+
+## 3. ٹیکنالوجی اسٹیک
+
+- **React 19** + **TypeScript 7** (`strict`)
+- **Vite 8** + `@vitejs/plugin-react`
+- **Tailwind CSS v4** (`@tailwindcss/vite`)
+- **Firebase 13** — Google Auth + Cloud Firestore (named database، persistent local cache)
+- **vite-plugin-pwa 2** — Workbox، autoUpdate، آف لائن شیلف
+- **qrcode** / **jsqr** — QR بنانا اور اسکین کرنا
+- **lucide-react** — آئیکنز
+- **Playwright** — E2E براؤزر ٹیسٹ
+- **tsx** + Node test runner — یونٹ ٹیسٹ
+- **firebase-tools** — rules emulator و ڈیپلائے
+
+---
+
+## 4. فولڈر اور فائل اسٹرکچر
+
+```
+.
+├─ index.html                     # RTL ڈاکیومنٹ، فونٹس (Noto Naskh/Sans Arabic)، meta
+├─ vite.config.ts                 # base path، PWA manifest، vendor chunking
+├─ tsconfig.json                  # strict TypeScript
+├─ firebase.json                  # Firestore rules + emulator
+├─ .firebaserc                    # ڈیفالٹ Firebase پروجیکٹ
+├─ firebase-applet-config.json    # Firebase web config (عوامی apiKey)
+├─ firebase-blueprint.json        # Firestore schemas
+├─ firestore.rules               # سیکیورٹی رولز
+├─ security_spec.md               # سیکیورٹی spec + "dirty dozen" payloads
+├─ metadata.json                  # ایپ میٹاڈیٹا (mic/camera اجازتیں)
+├─ playwright.config.ts           # E2E کنفیگ (chromium + browserless projects)
+├─ public/                        # PWA آئیکنز، icon.svg
+├─ scripts/with-pwlibs.sh         # Playwright لائبریری wrapper
+├─ src/
+│  ├─ main.tsx                    # entry + ErrorBoundary
+│  ├─ App.tsx                     # مرکزی ایپ: اسٹیٹ، Firestore، وائس، رپورٹ
+│  ├─ index.css                   # Tailwind + RTL لے آؤٹ
+│  ├─ firebase.ts                 # Firebase init، error classification
+│  ├─ components/
+│  │  ├─ Modals.tsx               # وائس/دستی/ممبر/QR موڈلز
+│  │  ├─ QrScannerPanel.tsx       # کیمرہ اسکینر (lazy)
+│  │  ├─ LedgerDetailCard.tsx     # اندراج کارڈ + رپورٹ/شیئر
+│  │  ├─ BackupPreviewModal.tsx   # بیک اپ پریویو (lazy)
+│  │  ├─ AuditLogModal.tsx        # آڈٹ لاگ (lazy)
+│  │  ├─ ErrorBoundary.tsx
+│  │  └─ SketchIcons.tsx
+│  ├─ hooks/
+│  │  ├─ useFamilyCloudSync.ts    # Firestore listeners + ممبر سیشن
+│  │  ├─ useLedgerPanelState.ts   # پینل/موڈل اسٹیٹ
+│  │  ├─ useFitScale.ts
+│  │  └─ usePWA.ts                # install + online status
+│  └─ utils/
+│     ├─ ledger.ts                # بنیادی منطق، پارسر، totals، filtering
+│     ├─ rollover.ts              # ماہانہ آرکائیو و رول اوور
+│     ├─ backup.ts                # بیک اپ بنانا/پڑھنا/پریویو
+│     ├─ auditLog.ts              # آڈٹ اندراج
+│     ├─ syncQueue.ts             # آف لائن قطار
+│     ├─ observability.ts         # error capture
+│     ├─ microphone.ts            # mic ایرر میپنگ + تشخیص
+│     ├─ featureFlags.ts
+│     ├─ intelligence.ts / intelligenceRuntime.ts / intentRouter.ts
+│     ├─ smartCategories.ts / duplicateCheck.ts / spendingSuggestions.ts
+│     └─ transcriptionHub.ts
+├─ test/
+│  ├─ e2e/                        # Playwright specs (member flow، backup، browserless)
+│  └─ rules/                      # Firestore rules tests
+└─ .github/workflows/deploy-pages.yml
+```
+
+---
+
+## 5. انسٹالیشن، سیٹ اپ اور چلانا
+
+```bash
+# 1) ڈیپینڈنسیز
+npm ci
+
+# 2) ڈیو سرور (port 3000)
+npm run dev
+# http://localhost:3000
+
+# 3) پروڈکشن بلڈ + پریویو
+npm run build
+npm run preview
+```
+
+- Node **20+** مطلوب ہے (CI میں Node 20 استعمال ہوتا ہے)۔
+- `npm install` کی بجائے `npm ci` ترجیحی ہے تاکہ `package-lock.json` برقرار رہے۔
+
+### Firebase کنفیگریشن
+
+Firebase کی web config `firebase-applet-config.json` میں ہے (project: `deft-vent-k2gpt`، named database: `ai-studio-d84557f0-f51a-419e-86f9-8a69a68a8cb7`)۔
+
+Google سائن اِن کام کرنے کے لیے ہوسٹ کو Firebase Console → **Authentication → Settings → Authorized domains** میں شامل کریں:
+
+- `localhost` (ڈویلپمنٹ)
+- `wbran-ahd.github.io` (GitHub Pages)
+
+رولز ڈیپلائے کرنے کے لیے:
+
+```bash
+firebase login
+npm run deploy:rules
+```
+
+---
+
+## 6. ماحولیاتی متغیرات (Environment Variables)
+
+ایپ چلانے کے لیے **کوئی لازمی env variable نہیں**۔ `.env.example` صرف دستاویز اور اختیاری ٹوکنز کے لیے ہے۔
+
+```bash
+cp .env.example .env.local   # اختیاری
+```
+
+| متغیر | لازمی؟ | مقصد |
+| --- | --- | --- |
+| `GITHUB_PAGES` | نہیں | `true` کرنے پر base path `/sauti-baqaya-1/` ہو جاتا ہے (Pages بلڈ) |
+| `BROWSERLESS_TOKEN` | نہیں | صرف `test:e2e:browserless` کے لیے (نہ ہو تو spec skip) |
+| `BROWSERLESS_ENDPOINT` | نہیں | Browserless region override |
+| `DISABLE_HMR` | نہیں | `true` پر Vite HMR بند (خاص صورتوں میں) |
+
+> `.env`، `.env.local` اور `*.local` گٹ اگنورڈ ہیں۔ اس فائل میں صرف فرضی ویلیوز رکھی جائیں۔
+
+---
+
+## 7. سکرپٹس
 
 | سکرپٹ | کام |
 | --- | --- |
-| `npm run dev` | ڈیو سرور (port 3000) |
+| `npm run dev` | Vite ڈیو سرور (0.0.0.0:3000) |
 | `npm run build` | پروڈکشن بلڈ (`GITHUB_PAGES=true` کے ساتھ Pages بیس پاتھ) |
-| `npm run lint` | `tsc --noEmit` (TypeScript چیک) |
-| `npm run test:unit` | `src/utils/*.test.ts` کے یونٹ ٹیسٹ (ledger، rollover، backup) |
-| `npm run test:e2e` | Playwright براؤزر ٹیسٹ (ممبر جوائن / لیو / ایڈمن موڈ) |
-| `npm run test:rules` | Firestore rules ٹیسٹ (Firestore emulator + Java درکار) |
-| `npm run deploy:rules` | `firestore.rules` کو اسی named database پر ڈیپلائے (firebase login درکار) |
+| `npm run preview` | بلڈ شدہ ایپ کا مقامی پریویو |
+| `npm run clean` | `dist` اور `server.js` ہٹانا |
+| `npm run lint` | `tsc --noEmit` ٹائپ چیک |
+| `npm run test:unit` | 11 یونٹ ٹیسٹ فائلیں (ledger، rollover، backup، sync، intelligence وغیرہ) |
+| `npm run test:e2e` | Playwright براؤزر ٹیسٹ (ممبر فلو، بیک اپ ریسٹور) |
+| `npm run test:e2e:browserless` | Browserless managed browser پر Playwright (ٹوکن درکار) |
+| `npm run test:rules` | Firestore rules ٹیسٹ (emulator + JDK 21+) |
+| `npm test` | `test:unit` + `test:rules` |
+| `npm run deploy:rules` | `firestore.rules` کو named database پر ڈیپلائے |
 
-`npm run test:rules` کا ایمولیٹر چلانے کے لیے **JDK 21** (یا اس سے اوپر) درکار ہے۔ CI میں Temurin 21 استعمال ہوتا ہے۔
+**نوٹ:** `test:rules` کے لیے **JDK 21+** درکار ہے (Firestore emulator کی شرط)۔ اگر Java نہ ہو تو یہ صرف ماحول کی کمی ہے، ایپ کی خرابی نہیں — CI میں Java 21 سیٹ اپ ہوتا ہے۔
 
-## Firestore
+---
 
-- `firebase.json` میں `firestore` ایک array ہے اور یہ اصل named database کو نشانہ بناتا ہے؛ `(default)` ڈیٹا بیس پر رولز نہیں جاتے۔
-- `firestore.rules` ڈیفالٹ-ڈینی سے شروع ہوتا ہے، ہر تحریر کو validator سے گزارتا ہے، اور ممبر کی ٹائپ تبدیل کرنے پر متعلقہ add اجازت لازم رکھتا ہے۔
+## 8. ٹیسٹنگ
 
-## GitHub Pages preview
+- **یونٹ:** `src/utils/*.test.ts` — منطق، رول اوور، بیک اپ، قطار، کیٹیگریز
+- **E2E:** `test/e2e/*.spec.ts` — Playwright، مقامی `chromium` project (`npm run dev -- --port 4173` خود اٹھتا ہے)
+- **Rules:** `test/rules/firestore.rules.test.ts` — emulator پر "dirty dozen" payloads
+- **Browserless (اختیاری):** `test/e2e/browserless.spec.ts` — `BROWSERLESS_TOKEN` نہ ہو تو خود skip
 
-`.github/workflows/deploy-pages.yml` پر push ہونے پر `GITHUB_PAGES=true npm run build` چل کر `dist` Pages پر شائع ہوتا ہے: `https://wbran-ahd.github.io/sauti-baqaya-1/`
+---
 
-## CI/Workflow
+## 9. GitHub Pages لائیو پریویو
 
-GitHub Pages deploy کے لیے workflow میں درج ذیل چیکس شامل ہیں:
-- TypeScript چیک (`tsc --noEmit`)
-- یونٹ ٹیسٹس (`npm run test:unit`)
-- Firestore rules ٹیسٹس (`npm run test:rules`) — JDK 21+ کے ساتھ
-- Playwright براؤزر ٹیسٹس (`npm run test:e2e`) — Chromium کے ساتھ
-- پروڈکشن بلڈ (`GITHUB_PAGES=true npm run build`)
+`.github/workflows/deploy-pages.yml` ہر `main` push پر چلتا ہے:
 
-## ڈیٹا ماڈل (خلاصہ)
+1. `npm ci`
+2. `npm run lint`
+3. `npm run test:unit`
+4. `npm run test:rules` (Java 21 کے ساتھ)
+5. `npm run test:e2e` (Chromium)
+6. `GITHUB_PAGES=true npm run build`
+7. `dist` کو Pages artifact بنا کر ڈیپلائے
+
+**لائیو لنک:** <https://wbran-ahd.github.io/sauti-baqaya-1/>
+
+لائیو کرنے کے لیے درکار سیٹنگز (اگر ابھی فعال نہ ہوں):
+
+1. GitHub → **Settings → Pages** → Source: **GitHub Actions**
+2. `main` پر push یا Actions سے workflow دستی چلائیں (`workflow_dispatch`)
+3. Firebase Console → Authentication → Authorized domains میں `wbran-ahd.github.io` شامل کریں، ورنہ Google سائن اِن بلاک ہوگا
+4. پروجیکٹ Pages پر subpath (`/sauti-baqaya-1/`) ہونے کی وجہ سے `GITHUB_PAGES=true` لازمی ہے — یہ workflow میں پہلے سے سیٹ ہے
+
+---
+
+## 10. ڈیٹا ماڈل (خلاصہ)
 
 ```
 families/{ownerUid}                      # activeMonthKey/Label, monthlyBudget
@@ -60,5 +222,48 @@ families/{ownerUid}/entries/{entryId}    # جمع/خرچ اندراج
 families/{ownerUid}/members/{memberId}   # فیملی ممبران + اختیارات
 families/{ownerUid}/grants/{memberUid}   # QR سے جڑے رکن کی رسائی (revocable)
 families/{ownerUid}/archives/{id}        # ماہانہ محفوظ ریکارڈ
-invites/{inviteCode}                     # صرف exact-code lookups
+invites/{inviteCode}                     # صرف exact-code get (list نہیں)
 ```
+
+---
+
+## 11. سیکیورٹی
+
+- تمام تحریروں کے لیے تصدیق شدہ Google اکاؤنٹ اور `email_verified == true` لازمی
+- ہر ڈاکیومنٹ پر سخت فیلڈ allowlist (`hasAll` + `hasOnly`) اور `request.time`
+- `invites/{code}` صرف `get` — فہرست (enumeration) ممکن نہیں
+- رکن کی اجازتیں `grants` ڈاکیومنٹ سے سرور پر چیک ہوتی ہیں؛ منسوخی فوری ہے
+- کوئی global admin نہیں — صرف `ownerUid == familyId`
+- تفصیل: [`security_spec.md`](security_spec.md)
+- **Firebase `apiKey`** ایک عوامی web key ہے (browser میں استعمال ہوتی ہے)؛ اسے Firebase Console میں HTTP referrer restrictions کے ساتھ محدود رکھیں۔ کوئی سروس اکاؤنٹ/private key ریپو میں نہیں ہے۔
+
+---
+
+## 12. مستقبل کی رہنمائی (Contributing)
+
+**کہاں کیا تبدیلی کریں:**
+
+| کام | فائل |
+| --- | --- |
+| آواز کی زبان/پارسر | `src/utils/ledger.ts` (`parseVoiceCommand`) + `intentRouter.ts` |
+| مائیک کی نئی ناکامی/پیغام | `src/utils/microphone.ts` (`MIC_MESSAGES`) |
+| نیا موڈل | `src/components/Modals.tsx` (بھاری موڈلز `lazy` رکھیں) |
+| فیملی/ممبر منطق | `src/hooks/useFamilyCloudSync.ts` |
+| نیا ڈیٹا فیلڈ | `firestore.rules` + `firebase-blueprint.json` + validator |
+| ماہانہ رول اوور | `src/utils/rollover.ts` |
+| بیک اپ فارمیٹ | `src/utils/backup.ts` |
+| نئی اسکرپٹ | `package.json` + README ٹیبل |
+
+**اصول:**
+
+1. **UI/UX بغیر ضرورت مت بدلیں** — یہ ایپ جان بوجھ کر سادہ اور اردو‑فرسٹ ہے۔
+2. کوئی بھی نیا Firestore فیلڈ رولز اور blueprint دونوں میں شامل کریں، ورنہ تحریر مسترد ہوگی۔
+3. منطق `src/utils/` میں رکھیں اور `.test.ts` کے ساتھ ٹیسٹ کریں — یہی CI چلاتا ہے۔
+4. بھاری چیزوں (QR، بیک اپ، آڈٹ، اسکینر) کو `lazy()` رکھیں تاکہ ابتدائی لوڈ ہلکا رہے۔
+5. commit سے پہلے: `npm run lint && npm run test:unit && npm run build`۔
+
+---
+
+## 13. لائسنس
+
+MIT — [`LICENSE`](LICENSE) دیکھیں۔

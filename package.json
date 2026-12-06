@@ -12,6 +12,7 @@
     "test": "npm run test:unit && npm run test:rules",
     "test:unit": "tsx --test src/utils/ledger.test.ts src/utils/rollover.test.ts src/utils/backup.test.ts src/utils/featureFlags.test.ts src/utils/auditLog.test.ts src/utils/syncQueue.test.ts src/utils/wiredBehavior.test.ts src/utils/intelligence.test.ts src/utils/smartCategories.test.ts src/utils/duplicateCheck.test.ts src/utils/spendingSuggestions.test.ts",
     "test:e2e": "bash scripts/with-pwlibs.sh playwright test",
+    "test:e2e:browserless": "playwright test --project=browserless",
     "test:rules": "firebase emulators:exec --only firestore --project demo-sauti-baqaya \"tsx --test test/rules/firestore.rules.test.ts\"",
     "deploy:rules": "firebase deploy --only firestore:rules"
   },
