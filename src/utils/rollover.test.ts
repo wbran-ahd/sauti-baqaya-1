@@ -115,7 +115,7 @@ test("the archive keeps at most 500 entries", () => {
   assert.equal(MAX_ARCHIVE_ENTRIES, 500);
   assert.equal(plan.archiveRecord.entriesCount, 500);
   assert.equal(plan.archiveRecord.entries?.length, 500);
-  assert.equal(plan.oldIds.length, 620);
+  assert.equal(plan.oldIds.length, 500);
 });
 
 test("closing labels are sanitized before they reach the archive", () => {
@@ -191,4 +191,95 @@ test("performMonthlyArchiveAndRollover without a store only builds the plan", as
 
   assert.equal(plan.archiveRecord.entriesCount, 2);
   assert.equal(plan.openingEntry?.amount, 3000);
+});
+
+test("rollover: oldIds contains only archived ids, not all ids (data-loss fix)", () => {
+  const many = Array.from({ length: 600 }, (_, i) =>
+    entry({ id: `bulk-${i}`, amount: 10 })
+  );
+  const plan = buildMonthlyRolloverPlan({
+    entries: many,
+    closingMonthKey: "2026-11",
+    closingMonthLabel: "نومبر 2026",
+    nextMonthKey: "2026-12",
+    nextMonthLabel: "دسمبر 2026",
+    now: NOW,
+  });
+
+  // Only the first 500 were archived, so only those 500 ids may be deleted.
+  assert.equal(plan.oldIds.length, 500);
+  assert.equal(plan.oldIds.length, plan.archiveRecord.entriesCount);
+  // Every oldId must be one of the first 500 entries.
+  const archivedIds = new Set(plan.archiveRecord.entries?.map((e) => e.id));
+  for (const id of plan.oldIds) {
+    assert.ok(archivedIds.has(id), `oldId ${id} was not archived`);
+  }
+  // No id from entries 501..599 may appear in oldIds.
+  const overflowIds = new Set(many.slice(500).map((e) => e.id));
+  for (const id of plan.oldIds) {
+    assert.ok(!overflowIds.has(id), `overflow entry ${id} must not be deleted`);
+  }
+});
+
+test("rollover: entriesCount matches the number of archived entries", () => {
+  const many = Array.from({ length: 600 }, (_, i) =>
+    entry({ id: `bulk-${i}`, amount: 10 })
+  );
+  const plan = buildMonthlyRolloverPlan({
+    entries: many,
+    closingMonthKey: "2026-11",
+    closingMonthLabel: "نومبر 2026",
+    nextMonthKey: "2026-12",
+    nextMonthLabel: "دسمبر 2026",
+    now: NOW,
+  });
+
+  assert.equal(plan.archiveRecord.entriesCount, 500);
+  assert.equal(plan.archiveRecord.entries?.length, 500);
+  assert.equal(plan.archiveRecord.entriesCount, plan.archiveRecord.entries?.length);
+  assert.equal(plan.oldIds.length, plan.archiveRecord.entriesCount);
+});
+
+test("rollover: less-than-500 case still archives and deletes all entries (regression)", () => {
+  const few = Array.from({ length: 120 }, (_, i) =>
+    entry({ id: `small-${i}`, amount: 10 })
+  );
+  const plan = buildMonthlyRolloverPlan({
+    entries: few,
+    closingMonthKey: "2026-11",
+    closingMonthLabel: "نومبر 2026",
+    nextMonthKey: "2026-12",
+    nextMonthLabel: "دسمبر 2026",
+    now: NOW,
+  });
+
+  assert.equal(plan.archiveRecord.entriesCount, 120);
+  assert.equal(plan.archiveRecord.entries?.length, 120);
+  assert.equal(plan.oldIds.length, 120);
+  const archivedIds = new Set(plan.archiveRecord.entries?.map((e) => e.id));
+  for (const id of plan.oldIds) {
+    assert.ok(archivedIds.has(id));
+  }
+  // totals still reflect ALL entries, not just archived ones
+  assert.equal(plan.totals.totalJama, 120 * 10);
+});
+
+test("rollover: zero entries produces an empty plan without crashing", () => {
+  const plan = buildMonthlyRolloverPlan({
+    entries: [],
+    closingMonthKey: "2026-11",
+    closingMonthLabel: "نومبر 2026",
+    nextMonthKey: "2026-12",
+    nextMonthLabel: "دسمبر 2026",
+    now: NOW,
+  });
+
+  assert.equal(plan.archiveRecord.entriesCount, 0);
+  assert.equal(plan.archiveRecord.entries?.length, 0);
+  assert.deepEqual(plan.oldIds, []);
+  assert.equal(plan.carryAmount, 0);
+  assert.equal(plan.openingEntry, null);
+  assert.equal(plan.totals.totalJama, 0);
+  assert.equal(plan.totals.totalKharcha, 0);
+  assert.equal(plan.totals.totalBaqi, 0);
 });

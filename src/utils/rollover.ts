@@ -84,7 +84,7 @@ export function buildMonthlyRolloverPlan(
     archivedDateText: sanitizeText(formatEntryTimestamp(new Date(now)), 64),
   };
 
-  const oldIds = input.entries.map((item) => item.id);
+  const oldIds = archiveEntries.map((item) => item.id);
 
   const openingEntry: LedgerEntry | null =
     carryAmount !== 0
