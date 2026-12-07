@@ -1,0 +1,37 @@
+name: Deploy Firestore rules
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'firestore.rules'
+      - '.github/workflows/deploy-rules.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Deploy Firestore rules to deft-vent-k2gpt
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: |
+          if [ -z "${FIREBASE_TOKEN}" ]; then
+            echo "::error::FIREBASE_TOKEN secret is not set. Add it under Settings -> Secrets and variables -> Actions (value from 'firebase login:ci')."
+            exit 1
+          fi
+          npx firebase deploy --only firestore:rules --project deft-vent-k2gpt --token "${FIREBASE_TOKEN}" --non-interactive
