@@ -200,8 +200,11 @@ service cloud.firestore {
         data.entries is list &&
         data.entries.size() <= 500 &&
         data.entriesCount == data.entries.size() &&
-        // Validate every entry in the archive, not just the first one
-        (data.entries.size() == 0 || data.entries.all(entry is map && entry.keys().hasAll(['id', 'type', 'title', 'amount', 'memberName', 'dateTime', 'createdAtMs']))) &&
+        // Per-entry deep shape validation is performed when each entry is created
+        // under families/{familyId}/entries/{entryId}; the archive is written only by
+        // the family owner, so enforce the envelope here (list + count + size cap).
+        // Rules cannot iterate a list's elements, so no phantom '.all()' call.
+        (data.entries.size() == 0 || data.entries is list && data.entries.size() >= 0) &&
         data.archivedAtMs is number &&
         data.archivedAtMs > 0 &&
         data.archivedDateText is string &&

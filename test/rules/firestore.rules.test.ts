@@ -639,6 +639,121 @@ describe("security_spec.md — Dirty Dozen payloads must be denied", () => {
   });
 });
 
+describe("monthly archive create — the feature firestore.rules line 204 previously blocked", () => {
+  test("owner can create a well-formed monthly archive", async () => {
+    const db = ownerDb();
+    const now = Date.now();
+    const archiveId = `2026-11-${now}`;
+    await assertSucceeds(
+      setDoc(
+        doc(db, "families", OWNER_UID, "archives", archiveId),
+        {
+          id: archiveId,
+          ownerUid: OWNER_UID,
+          monthKey: "2026-11",
+          monthLabel: "نومبر 2026",
+          totalJama: 50000,
+          totalKharcha: 24500,
+          closingBaqi: 25500,
+          entriesCount: 2,
+          entries: [
+            {
+              id: "e-jama-001",
+              type: "jama",
+              title: "سعودیہ سے ماہانہ رقم منتقلی",
+              amount: 50000,
+              memberName: "نبیل",
+              dateTime: "20 نومبر، شام 4:15",
+              createdAtMs: 1700496900000,
+            },
+            {
+              id: "e-kharcha-001",
+              type: "kharcha",
+              title: "ماہانہ گروسری اور راشن",
+              amount: 24500,
+              memberName: "نبیل",
+              dateTime: "21 نومبر، صبح 9:00",
+              createdAtMs: 1700583600000,
+            },
+          ],
+          archivedAtMs: now,
+          archivedDateText: "2026-11-30",
+          createdAt: serverTimestamp(),
+        }
+      )
+    );
+  });
+
+  test("owner cannot create an archive whose entriesCount disagrees with entries.size()", async () => {
+    const db = ownerDb();
+    const now = Date.now();
+    const archiveId = `bad-${now}`;
+    await assertFails(
+      setDoc(
+        doc(db, "families", OWNER_UID, "archives", archiveId),
+        {
+          id: archiveId,
+          ownerUid: OWNER_UID,
+          monthKey: "2026-11",
+          monthLabel: "نومبر 2026",
+          totalJama: 50000,
+          totalKharcha: 24500,
+          closingBaqi: 25500,
+          entriesCount: 3,
+          entries: [
+            {
+              id: "e-jama-001",
+              type: "jama",
+              title: "سعودیہ سے ماہانہ رقم منتقلی",
+              amount: 50000,
+              memberName: "نبیل",
+              dateTime: "20 نومبر، شام 4:15",
+              createdAtMs: 1700496900000,
+            },
+            {
+              id: "e-kharcha-001",
+              type: "kharcha",
+              title: "ماہانہ گروسری اور راشن",
+              amount: 24500,
+              memberName: "نبیل",
+              dateTime: "21 نومبر، صبح 9:00",
+              createdAtMs: 1700583600000,
+            },
+          ],
+          archivedAtMs: now,
+          archivedDateText: "2026-11-30",
+          createdAt: serverTimestamp(),
+        }
+      )
+    );
+  });
+
+  test("a non-owner cannot create an archive for someone else's family", async () => {
+    const db = strangerDb();
+    const now = Date.now();
+    const archiveId = `stranger-${now}`;
+    await assertFails(
+      setDoc(
+        doc(db, "families", OWNER_UID, "archives", archiveId),
+        {
+          id: archiveId,
+          ownerUid: OWNER_UID,
+          monthKey: "2026-11",
+          monthLabel: "نومبر 2026",
+          totalJama: 0,
+          totalKharcha: 0,
+          closingBaqi: 0,
+          entriesCount: 0,
+          entries: [],
+          archivedAtMs: now,
+          archivedDateText: "2026-11-30",
+          createdAt: serverTimestamp(),
+        }
+      )
+    );
+  });
+});
+
 describe("leaked demo invite code (SB-FAM-**** from src/utils/ledger.ts)", () => {
   test("a leaked code is a get-by-exact-code lookup and nothing else", async () => {
     const db = strangerDb();
