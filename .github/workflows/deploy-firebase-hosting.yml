@@ -1,0 +1,75 @@
+name: Deploy to Firebase Hosting
+
+# Push to main پر پروڈکشن بلڈ بنا کر Firebase Hosting (family-ai-management)
+# پر ڈپلائے کرتا ہے۔
+#
+# درکار secret (Settings → Secrets and variables → Actions میں سے کوئی ایک):
+#   FIREBASE_SERVICE_ACCOUNT – service account JSON (تجویز کردہ)
+#   FIREBASE_TOKEN           – `firebase login:ci` سے ملا token
+#
+# اہم: یہاں GITHUB_PAGES سیٹ نہیں ہوتا، تاکہ base path `/` رہے (Firebase root)۔
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firebase-hosting
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      FIREBASE_PROJECT_ID: family-ai-management
+      FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build (Firebase base path)
+        run: npm run build
+
+      - name: Check deploy credentials
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ] && [ -z "$FIREBASE_TOKEN" ]; then
+            echo "::error::کوئی credential نہیں ملا۔ FIREBASE_SERVICE_ACCOUNT یا FIREBASE_TOKEN secret شامل کریں۔"
+            exit 1
+          fi
+          if [ ! -f dist/index.html ]; then
+            echo "::error::dist/index.html موجود نہیں — build ناکام ہوا۔"
+            exit 1
+          fi
+
+      - name: Write service account key
+        if: env.FIREBASE_SERVICE_ACCOUNT != ''
+        run: |
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-service-account.json"
+          chmod 600 "$RUNNER_TEMP/firebase-service-account.json"
+
+      - name: Deploy hosting (service account)
+        if: env.FIREBASE_SERVICE_ACCOUNT != ''
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
+        run: npx firebase deploy --only hosting --project "$FIREBASE_PROJECT_ID" --non-interactive
+
+      - name: Deploy hosting (token)
+        if: env.FIREBASE_SERVICE_ACCOUNT == '' && env.FIREBASE_TOKEN != ''
+        run: npx firebase deploy --only hosting --project "$FIREBASE_PROJECT_ID" --non-interactive --token "$FIREBASE_TOKEN"
+
+      - name: Summary
+        run: |
+          echo 'Live URL: https://family-ai-management.web.app' >> "$GITHUB_STEP_SUMMARY"

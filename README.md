@@ -1,6 +1,6 @@
 # صوتی بقیہ — Sauti Baqaya
 
-🔗 **لائیو ایپ (Live app):** <https://wbran-ahd.github.io/sauti-baqaya-1/>
+🔗 **لائیو ایپ (Live app):** <https://family-ai-management.web.app>
 
 مشترکہ فیملی کھاتہ (جمع / خرچ / بقایا) کے لیے اردو‑فرسٹ PWA — آواز سے اندراج، دستی اندراج، فیملی ممبران و اختیارات، QR رسائی، ماہانہ آرکائیو اور Firebase پر ریئل ٹائم کلاؤڈ سنک۔
 

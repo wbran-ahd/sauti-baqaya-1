@@ -31,6 +31,9 @@ ui-debug.log
 # ---------- Local profiling / temp artifacts ----------
 .perf-logs/
 
+# ---------- Firebase CLI cache ----------
+.firebase/
+
 # ---------- Screenshots produced locally ----------
 artifacts/*.png
 artifacts/*.jpg

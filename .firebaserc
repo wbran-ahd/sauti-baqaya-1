@@ -1,5 +1,6 @@
 {
   "projects": {
-    "default": "deft-vent-k2gpt"
+    "default": "family-ai-management",
+    "previous": "deft-vent-k2gpt"
   }
 }
