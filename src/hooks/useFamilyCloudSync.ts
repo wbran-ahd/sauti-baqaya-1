@@ -23,7 +23,6 @@ import {
   LedgerEntry,
   ArchivedMonth,
   MemberPermissions,
-  INITIAL_ENTRIES,
   INITIAL_MEMBERS,
   ADMIN_PERMISSIONS,
   DEFAULT_MEMBER_PERMISSIONS,
@@ -191,16 +190,9 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
             query(entriesCol, where("ownerUid", "==", familyId))
           );
           if (cancelled) return;
-          if (existingEntriesSnap.empty) {
-            for (const item of INITIAL_ENTRIES) {
-              await setDoc(doc(entriesCol, item.id), {
-                ...item,
-                ownerUid: familyId,
-                createdAtMs: Number(item.createdAtMs) || Date.now(),
-                createdAt: serverTimestamp(),
-              });
-            }
-          }
+          // Do not auto-seed the shipped demo ledger (150,000 jama across 5 entries)
+          // into a brand-new cloud family anymore. A new family starts with an empty
+          // ledger that the local/admin user fills manually.
 
           const existingMembersSnap = await getDocs(
             query(membersCol, where("ownerUid", "==", familyId))

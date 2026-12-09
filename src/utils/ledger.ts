@@ -156,58 +156,7 @@ export const URDU_MONTHS = [
   "دسمبر",
 ] as const;
 
-export const INITIAL_ENTRIES: LedgerEntry[] = [
-  {
-    id: "1",
-    type: "jama",
-    title: "سعودیہ سے ماہانہ رقم منتقلی",
-    amount: 85000,
-    memberName: "بڑے بھائی (سعودیہ)",
-    dateTime: "20 نومبر، شام 4:15",
-    note: "گھر کے ماہانہ اخراجات اور راشن کے لیے بھیجے",
-    createdAtMs: 1700496900000,
-  },
-  {
-    id: "2",
-    type: "jama",
-    title: "تنخواہ / ذاتی جمع",
-    amount: 65000,
-    memberName: "نبیل",
-    dateTime: "18 نومبر، دوپہر 1:30",
-    note: "اس مہینے کی تنخواہ میں سے گھر کے کھاتے میں جمع",
-    createdAtMs: 1700314200000,
-  },
-  {
-    id: "3",
-    type: "kharcha",
-    title: "ماہانہ گروسری اور راشن",
-    amount: 24500,
-    memberName: "والد صاحب",
-    dateTime: "20 نومبر، شام 6:05",
-    note: "آٹا، چاول، گھی اور کچن کا سامان خریدا",
-    createdAtMs: 1700503500000,
-  },
-  {
-    id: "4",
-    type: "kharcha",
-    title: "بجلی و گیس کے بل",
-    amount: 14800,
-    memberName: "چھوٹا بھائی",
-    dateTime: "19 نومبر، صبح 11:20",
-    note: "دیے گئے پیسوں میں سے گھر کے بل ادا کیے",
-    createdAtMs: 1700392800000,
-  },
-  {
-    id: "5",
-    type: "kharcha",
-    title: "دوائیاں اور کلینک",
-    amount: 6200,
-    memberName: "وائف",
-    dateTime: "17 نومبر، رات 8:40",
-    note: "امی جان کی ماہانہ دوائیاں منگوائیں",
-    createdAtMs: 1700253600000,
-  },
-];
+export const INITIAL_ENTRIES: LedgerEntry[] = [];
 
 export const FAMILY_MEMBERS: string[] = [
   "نبیل",
