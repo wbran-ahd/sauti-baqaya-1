@@ -24,8 +24,64 @@ import {
   sanitizeText,
 } from "./ledger";
 
+// Local test seed derived from the former shipped demo data. It exists only in
+// tests so the demo-centred assertions stay meaningful while the runtime demo
+// seed stays empty (INITIAL_ENTRIES = []).
+const DEMO_ENTRIES = [
+  {
+    id: "1",
+    type: "jama" as const,
+    title: "سعودیہ سے ماہانہ رقم منتقلی",
+    amount: 85000,
+    memberName: "بڑے بھائی (سعودیہ)",
+    dateTime: "20 نومبر، شام 4:15",
+    note: "گھر کے ماہانہ اخراجات اور راشن کے لیے بھیجے",
+    createdAtMs: 1700496900000,
+  },
+  {
+    id: "2",
+    type: "jama" as const,
+    title: "تنخواہ / ذاتی جمع",
+    amount: 65000,
+    memberName: "نبیل",
+    dateTime: "18 نومبر، دوپہر 1:30",
+    note: "اس مہینے کی تنخواہ میں سے گھر کے کھاتے میں جمع",
+    createdAtMs: 1700314200000,
+  },
+  {
+    id: "3",
+    type: "kharcha" as const,
+    title: "ماہانہ گروسری اور راشن",
+    amount: 24500,
+    memberName: "والد صاحب",
+    dateTime: "20 نومبر، شام 6:05",
+    note: "آٹا، چاول، گھی اور کچن کا سامان خریدا",
+    createdAtMs: 1700503500000,
+  },
+  {
+    id: "4",
+    type: "kharcha" as const,
+    title: "بجلی و گیس کے بل",
+    amount: 14800,
+    memberName: "چھوٹا بھائی",
+    dateTime: "19 نومبر، صبح 11:20",
+    note: "دیے گئے پیسوں میں سے گھر کے بل ادا کیے",
+    createdAtMs: 1700392800000,
+  },
+  {
+    id: "5",
+    type: "kharcha" as const,
+    title: "دوائیاں اور کلینک",
+    amount: 6200,
+    memberName: "وائف",
+    dateTime: "17 نومبر، رات 8:40",
+    note: "امی جان کی ماہانہ دوائیاں منگوائیں",
+    createdAtMs: 1700253600000,
+  },
+];
+
 test("computeTotals calculates jama, kharcha, and baqi accurately", () => {
-  const totals = computeTotals(INITIAL_ENTRIES);
+  const totals = computeTotals(DEMO_ENTRIES);
   assert.equal(totals.totalJama, 150000);
   assert.equal(totals.totalKharcha, 45500);
   assert.equal(totals.totalBaqi, 104500);
@@ -134,19 +190,19 @@ test("encodeQrPayload and decodeQrPayload round-trip member permissions and invi
 });
 
 test("computeMemberBreakdown and filterEntries aggregate and filter accurately", () => {
-  const breakdown = computeMemberBreakdown(INITIAL_ENTRIES);
+  const breakdown = computeMemberBreakdown(DEMO_ENTRIES);
   assert.ok(breakdown.length >= 4);
   const walid = breakdown.find((b) => b.memberName === "والد صاحب");
   assert.ok(walid);
   assert.equal(walid.kharcha, 24500);
 
-  const searchRes = filterEntries(INITIAL_ENTRIES, "kharcha", "گروسری", "والد صاحب");
+  const searchRes = filterEntries(DEMO_ENTRIES, "kharcha", "گروسری", "والد صاحب");
   assert.equal(searchRes.length, 1);
   assert.equal(searchRes[0].id, "3");
 });
 
 test("buildReportText and buildWhatsAppShareUrl generate valid output", () => {
-  const report = buildReportText("baqi", "نومبر 2026", INITIAL_ENTRIES);
+  const report = buildReportText("baqi", "نومبر 2026", DEMO_ENTRIES);
   assert.match(report, /Rs\. 150,000/);
   assert.match(report, /Rs\. 45,500/);
   assert.match(report, /Rs\. 104,500/);

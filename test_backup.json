@@ -1,0 +1,40 @@
+{
+  "version": "1.0.0",
+  "monthKey": "2026-12",
+  "monthLabel": "دسمبر 2026",
+  "monthlyBudget": 42000,
+  "entries": [
+    {
+      "id": "restore-1",
+      "type": "jama",
+      "title": "بحال شدہ تنخواہ",
+      "amount": 70000,
+      "memberName": "نبیل",
+      "dateTime": "1 دسمبر، صبح 9:00",
+      "note": "بیک اپ سے بحال",
+      "createdAtMs": 1764547200000
+    },
+    {
+      "id": "restore-2",
+      "type": "kharcha",
+      "title": "بحال شدہ راشن",
+      "amount": 20000,
+      "memberName": "والد صاحب",
+      "dateTime": "2 دسمبر، شام 6:00",
+      "note": "",
+      "createdAtMs": 1764633600000
+    }
+  ],
+  "members": [
+    {
+      "id": "mem-restored",
+      "name": "امی جان",
+      "role": "رکن",
+      "joinedAt": "1 دسمبر",
+      "inviteCode": "SB-FAM-7777",
+      "active": true,
+      "permissions": { "canViewJama": true, "canEditEntries": false }
+    }
+  ],
+  "archivedMonths": []
+}

@@ -6,6 +6,8 @@ import {
   MonthlyRolloverIO,
   buildMonthlyRolloverPlan,
   performMonthlyArchiveAndRollover,
+  resetAppliedIdempotencyKeys,
+  rolloverIdempotencyKey,
 } from "./rollover";
 
 const entry = (overrides: Partial<LedgerEntry>): LedgerEntry => ({
@@ -99,7 +101,7 @@ test("a zero balance creates no opening entry", () => {
   assert.equal(plan.openingEntry, null);
 });
 
-test("the archive keeps at most 500 entries", () => {
+test("the archive soft-blocks over-cap months without dropping entries", () => {
   const many = Array.from({ length: 620 }, (_, i) =>
     entry({ id: `bulk-${i}`, amount: 10 })
   );
@@ -112,10 +114,39 @@ test("the archive keeps at most 500 entries", () => {
     now: NOW,
   });
 
-  assert.equal(MAX_ARCHIVE_ENTRIES, 500);
+  assert.equal(plan.blocked, true);
+  assert.ok(plan.blockedReason);
+  assert.match(plan.blockedReason, /620.*500/);
+  assert.equal(plan.oldIds.length, 0);
+  assert.equal(plan.openingEntry, null);
+  assert.equal(plan.carryAmount, 0);
+  // Still, totals reflect the month exactly (before any deletion/carry).
+  assert.equal(plan.archiveRecord.entriesCount, 620);
+  assert.equal(plan.archiveRecord.totalJama, 620 * 10);
+  assert.equal(plan.archiveRecord.totalKharcha, 0);
+  assert.equal(plan.archiveRecord.closingBaqi, 620 * 10);
+});
+
+test("the archive keeps exactly 500 entries at the exact limit", () => {
+  const exactly500 = Array.from({ length: MAX_ARCHIVE_ENTRIES }, (_, i) =>
+    entry({ id: `bulk-${i}`, amount: 10 })
+  );
+  const plan = buildMonthlyRolloverPlan({
+    entries: exactly500,
+    closingMonthKey: "2026-11",
+    closingMonthLabel: "نومبر 2026",
+    nextMonthKey: "2026-12",
+    nextMonthLabel: "دسمبر 2026",
+    now: NOW,
+  });
+
+  assert.equal(plan.blocked, false);
   assert.equal(plan.archiveRecord.entriesCount, 500);
   assert.equal(plan.archiveRecord.entries?.length, 500);
   assert.equal(plan.oldIds.length, 500);
+  assert.equal(plan.archiveRecord.totalJama, 500 * 10);
+  assert.equal(plan.archiveRecord.totalKharcha, 0);
+  assert.equal(plan.archiveRecord.closingBaqi, 500 * 10);
 });
 
 test("closing labels are sanitized before they reach the archive", () => {
@@ -194,11 +225,16 @@ test("performMonthlyArchiveAndRollover without a store only builds the plan", as
 });
 
 test("rollover: oldIds contains only archived ids, not all ids (data-loss fix)", () => {
-  const many = Array.from({ length: 600 }, (_, i) =>
-    entry({ id: `bulk-${i}`, amount: 10 })
+  // When the month is within the soft cap, every entry is archived, so oldIds
+  // must exactly match the archived entries. This confirms the totals and
+  // carryAmount stay aligned with the actual archive contents.
+  const closeToLimit = Array.from(
+    { length: MAX_ARCHIVE_ENTRIES - 1 },
+    (_, i) =>
+      entry({ id: `bulk-${i}`, amount: 10 })
   );
   const plan = buildMonthlyRolloverPlan({
-    entries: many,
+    entries: closeToLimit,
     closingMonthKey: "2026-11",
     closingMonthLabel: "نومبر 2026",
     nextMonthKey: "2026-12",
@@ -206,38 +242,15 @@ test("rollover: oldIds contains only archived ids, not all ids (data-loss fix)",
     now: NOW,
   });
 
-  // Only the first 500 were archived, so only those 500 ids may be deleted.
-  assert.equal(plan.oldIds.length, 500);
   assert.equal(plan.oldIds.length, plan.archiveRecord.entriesCount);
-  // Every oldId must be one of the first 500 entries.
   const archivedIds = new Set(plan.archiveRecord.entries?.map((e) => e.id));
   for (const id of plan.oldIds) {
     assert.ok(archivedIds.has(id), `oldId ${id} was not archived`);
   }
-  // No id from entries 501..599 may appear in oldIds.
-  const overflowIds = new Set(many.slice(500).map((e) => e.id));
-  for (const id of plan.oldIds) {
-    assert.ok(!overflowIds.has(id), `overflow entry ${id} must not be deleted`);
+  // Every archived id must be in oldIds too.
+  for (const id of archivedIds) {
+    assert.ok(plan.oldIds.includes(id), `archived id ${id} missing from oldIds`);
   }
-});
-
-test("rollover: entriesCount matches the number of archived entries", () => {
-  const many = Array.from({ length: 600 }, (_, i) =>
-    entry({ id: `bulk-${i}`, amount: 10 })
-  );
-  const plan = buildMonthlyRolloverPlan({
-    entries: many,
-    closingMonthKey: "2026-11",
-    closingMonthLabel: "نومبر 2026",
-    nextMonthKey: "2026-12",
-    nextMonthLabel: "دسمبر 2026",
-    now: NOW,
-  });
-
-  assert.equal(plan.archiveRecord.entriesCount, 500);
-  assert.equal(plan.archiveRecord.entries?.length, 500);
-  assert.equal(plan.archiveRecord.entriesCount, plan.archiveRecord.entries?.length);
-  assert.equal(plan.oldIds.length, plan.archiveRecord.entriesCount);
 });
 
 test("rollover: less-than-500 case still archives and deletes all entries (regression)", () => {
@@ -260,8 +273,12 @@ test("rollover: less-than-500 case still archives and deletes all entries (regre
   for (const id of plan.oldIds) {
     assert.ok(archivedIds.has(id));
   }
-  // totals still reflect ALL entries, not just archived ones
+  // totals must match the archived month exactly.
   assert.equal(plan.totals.totalJama, 120 * 10);
+  assert.equal(plan.archiveRecord.totalJama, 120 * 10);
+  assert.equal(plan.archiveRecord.totalKharcha, 0);
+  assert.equal(plan.archiveRecord.closingBaqi, 120 * 10);
+  assert.deepEqual(plan.oldIds, plan.archiveRecord.entries?.map((e) => e.id));
 });
 
 test("rollover: zero entries produces an empty plan without crashing", () => {
@@ -282,4 +299,215 @@ test("rollover: zero entries produces an empty plan without crashing", () => {
   assert.equal(plan.totals.totalJama, 0);
   assert.equal(plan.totals.totalKharcha, 0);
   assert.equal(plan.totals.totalBaqi, 0);
+  assert.equal(plan.archiveRecord.totalJama, 0);
+  assert.equal(plan.archiveRecord.totalKharcha, 0);
+  assert.equal(plan.archiveRecord.closingBaqi, 0);
+});
+
+test("batch safety: saveArchive failure stops before touching month or entries", async () => {
+  resetAppliedIdempotencyKeys();
+  const calls: string[] = [];
+  let monthUpdate: { monthKey: string; label: string } | null = null;
+  const deleted: string[] = [];
+  const savedEntries: LedgerEntry[] = [];
+
+  const io: MonthlyRolloverIO = {
+    saveArchive: async () => {
+      calls.push("archive");
+      throw new Error("network failure");
+    },
+    updateFamilyMonth: async (next) => {
+      calls.push("month");
+      monthUpdate = next;
+    },
+    deleteEntry: async (id) => {
+      calls.push(`delete:${id}`);
+      deleted.push(id);
+    },
+    saveEntry: async (saved) => {
+      calls.push("entry");
+      savedEntries.push(saved);
+    },
+  };
+
+  const plan = await performMonthlyArchiveAndRollover(
+    {
+      entries: sampleEntries,
+      closingMonthKey: "2026-11",
+      closingMonthLabel: "نومبر 2026",
+      nextMonthKey: "2026-12",
+      nextMonthLabel: "دسمبر 2026",
+      now: NOW,
+    },
+    io
+  );
+
+  assert.deepEqual(calls, ["archive"]);
+  assert.equal(monthUpdate, null);
+  assert.deepEqual(deleted, []);
+  assert.deepEqual(savedEntries, []);
+  assert.equal(plan.alreadyApplied, false);
+  assert.ok(plan.outcomeNote);
+  assert.equal(plan.blocked, false);
+});
+
+test("batch safety: month update failure reverts the old month", async () => {
+  resetAppliedIdempotencyKeys();
+  const calls: string[] = [];
+  const monthUpdates: Array<{ monthKey: string; label: string }> = [];
+  const deleted: string[] = [];
+  const savedEntries: LedgerEntry[] = [];
+
+  const io: MonthlyRolloverIO = {
+    saveArchive: async () => {
+      calls.push("archive");
+    },
+    updateFamilyMonth: async (next) => {
+      calls.push("month");
+      monthUpdates.push(next);
+      if (next.monthKey === "2026-12") {
+        throw new Error("network failure");
+      }
+    },
+    deleteEntry: async (id) => {
+      calls.push(`delete:${id}`);
+      deleted.push(id);
+    },
+    saveEntry: async (saved) => {
+      calls.push("entry");
+      savedEntries.push(saved);
+    },
+  };
+
+  const plan = await performMonthlyArchiveAndRollover(
+    {
+      entries: sampleEntries,
+      closingMonthKey: "2026-11",
+      closingMonthLabel: "نومبر 2026",
+      nextMonthKey: "2026-12",
+      nextMonthLabel: "دسمبر 2026",
+      now: NOW,
+    },
+    io
+  );
+
+  assert.deepEqual(calls, ["archive", "month", "month"]);
+  assert.equal(monthUpdates.length, 2);
+  assert.equal(monthUpdates[0].monthKey, "2026-12");
+  assert.equal(monthUpdates[1].monthKey, "2026-11");
+  assert.deepEqual(deleted, []);
+  assert.deepEqual(savedEntries, []);
+  assert.equal(plan.alreadyApplied, false);
+  assert.ok(plan.outcomeNote);
+  assert.equal(plan.blocked, false);
+});
+
+test("batch safety: deleteEntry failure stops after revert and leaves opening entry unsaved", async () => {
+  resetAppliedIdempotencyKeys();
+  const calls: string[] = [];
+  let monthUpdate: { monthKey: string; label: string } | null = null;
+  const monthUpdates: Array<{ monthKey: string; label: string }> = [];
+  const deleted: string[] = [];
+  const savedEntries: LedgerEntry[] = [];
+
+  const io: MonthlyRolloverIO = {
+    saveArchive: async () => {
+      calls.push("archive");
+    },
+    updateFamilyMonth: async (next) => {
+      calls.push("month");
+      monthUpdates.push(next);
+    },
+    deleteEntry: async (id) => {
+      calls.push(`delete:${id}`);
+      deleted.push(id);
+      if (id === "e2") {
+        throw new Error("delete failed");
+      }
+    },
+    saveEntry: async (saved) => {
+      calls.push("entry");
+      savedEntries.push(saved);
+    },
+  };
+
+  const plan = await performMonthlyArchiveAndRollover(
+    {
+      entries: sampleEntries,
+      closingMonthKey: "2026-11",
+      closingMonthLabel: "نومبر 2026",
+      nextMonthKey: "2026-12",
+      nextMonthLabel: "دسمبر 2026",
+      now: NOW,
+    },
+    io
+  );
+
+  assert.deepEqual(calls, ["archive", "month", "delete:e1", "delete:e2", "month"]);
+  assert.equal(monthUpdates.length, 2);
+  assert.equal(monthUpdates[0].monthKey, "2026-12");
+  assert.equal(monthUpdates[1].monthKey, "2026-11");
+  assert.deepEqual(deleted, ["e1", "e2"]);
+  assert.deepEqual(savedEntries, []);
+  assert.equal(plan.alreadyApplied, false);
+  assert.ok(plan.outcomeNote);
+  assert.equal(plan.blocked, false);
+});
+
+test("batch safety: opening entry failure reports already-applied state", async () => {
+  resetAppliedIdempotencyKeys();
+  const calls: string[] = [];
+  const monthUpdates: Array<{ monthKey: string; label: string }> = [];
+  const deleted: string[] = [];
+  const savedEntries: LedgerEntry[] = [];
+
+  const io: MonthlyRolloverIO = {
+    saveArchive: async () => {
+      calls.push("archive");
+    },
+    updateFamilyMonth: async (next) => {
+      calls.push("month");
+      monthUpdates.push(next);
+    },
+    deleteEntry: async (id) => {
+      calls.push(`delete:${id}`);
+      deleted.push(id);
+    },
+    saveEntry: async () => {
+      calls.push("entry");
+      throw new Error("entry save failed");
+    },
+  };
+
+  const plan = await performMonthlyArchiveAndRollover(
+    {
+      entries: sampleEntries,
+      closingMonthKey: "2026-11",
+      closingMonthLabel: "نومبر 2026",
+      nextMonthKey: "2026-12",
+      nextMonthLabel: "دسمبر 2026",
+      now: NOW,
+    },
+    io
+  );
+
+  assert.deepEqual(calls, ["archive", "month", "delete:e1", "delete:e2", "entry"]);
+  assert.equal(monthUpdates.length, 1);
+  assert.equal(monthUpdates[0].monthKey, "2026-12");
+  assert.deepEqual(deleted, ["e1", "e2"]);
+  assert.deepEqual(savedEntries, []);
+  assert.equal(plan.alreadyApplied, true);
+  assert.ok(plan.outcomeNote);
+  assert.equal(plan.blocked, false);
+});
+
+test("batch safety: idempotency key is stable per closing/next month pair", () => {
+  assert.equal(
+    rolloverIdempotencyKey("2026-11", "2026-12"),
+    rolloverIdempotencyKey("2026-11", "2026-12")
+  );
+  assert.notEqual(
+    rolloverIdempotencyKey("2026-11", "2026-12"),
+    rolloverIdempotencyKey("2026-11", "2027-01")
+  );
 });
