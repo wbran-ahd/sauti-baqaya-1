@@ -207,7 +207,7 @@ cp .env.example .env.local   # اختیاری
 
 Google سائن اِن کے لیے Firebase Console → Authentication → Authorized domains میں `family-ai-management.web.app` شامل ہونا چاہیے۔
 
-> **نوٹ:** پرانا GitHub Pages workflow (`deploy-pages.yml`) ہٹا دیا گیا ہے۔ Pages URL (<https://wbran-ahd.github.io/sauti-baqaya-1/>) اب اپ ڈیٹ نہیں ہوگا۔
+> **نوٹ:** پرانا GitHub Pages workflow (`deploy-pages.yml`) ہٹا دیا گیا ہے۔ اب صرف Firebase Hosting استعمال ہوتا ہے۔
 
 ---
 
