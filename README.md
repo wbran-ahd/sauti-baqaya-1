@@ -104,7 +104,7 @@
 ├─ test/
 │  ├─ e2e/                        # Playwright specs (member flow، backup، browserless)
 │  └─ rules/                      # Firestore rules tests
-└─ .github/workflows/deploy-pages.yml
+└─ .github/workflows/deploy-firebase-hosting.yml
 ```
 
 ---
@@ -134,7 +134,7 @@ Firebase کی web config `firebase-applet-config.json` میں ہے (project: `de
 Google سائن اِن کام کرنے کے لیے ہوسٹ کو Firebase Console → **Authentication → Settings → Authorized domains** میں شامل کریں:
 
 - `localhost` (ڈویلپمنٹ)
-- `wbran-ahd.github.io` (GitHub Pages)
+- `family-ai-management.web.app` (Firebase Hosting)
 
 رولز ڈیپلائے کرنے کے لیے:
 
@@ -155,7 +155,7 @@ cp .env.example .env.local   # اختیاری
 
 | متغیر | لازمی؟ | مقصد |
 | --- | --- | --- |
-| `GITHUB_PAGES` | نہیں | `true` کرنے پر base path `/sauti-baqaya-1/` ہو جاتا ہے (Pages بلڈ) |
+| `GITHUB_PAGES` | نہیں | پرانا Pages base path (`/sauti-baqaya-1/`) — اب استعمال نہیں ہوتا |
 | `BROWSERLESS_TOKEN` | نہیں | صرف `test:e2e:browserless` کے لیے (نہ ہو تو spec skip) |
 | `BROWSERLESS_ENDPOINT` | نہیں | Browserless region override |
 | `DISABLE_HMR` | نہیں | `true` پر Vite HMR بند (خاص صورتوں میں) |
@@ -169,7 +169,7 @@ cp .env.example .env.local   # اختیاری
 | سکرپٹ | کام |
 | --- | --- |
 | `npm run dev` | Vite ڈیو سرور (0.0.0.0:3000) |
-| `npm run build` | پروڈکشن بلڈ (`GITHUB_PAGES=true` کے ساتھ Pages بیس پاتھ) |
+| `npm run build` | پروڈکشن بلڈ (`dist`، base path `/`) |
 | `npm run preview` | بلڈ شدہ ایپ کا مقامی پریویو |
 | `npm run clean` | `dist` اور `server.js` ہٹانا |
 | `npm run lint` | `tsc --noEmit` ٹائپ چیک |
@@ -193,26 +193,21 @@ cp .env.example .env.local   # اختیاری
 
 ---
 
-## 9. GitHub Pages لائیو پریویو
+## 9. Firebase Hosting ڈیپلائے
 
-`.github/workflows/deploy-pages.yml` ہر `main` push پر چلتا ہے:
+`.github/workflows/deploy-firebase-hosting.yml` ہر `main` push پر چلتا ہے (اور Actions سے دستی بھی، `workflow_dispatch`):
 
 1. `npm ci`
-2. `npm run lint`
-3. `npm run test:unit`
-4. `npm run test:rules` (Java 21 کے ساتھ)
-5. `npm run test:e2e` (Chromium)
-6. `GITHUB_PAGES=true npm run build`
-7. `dist` کو Pages artifact بنا کر ڈیپلائے
+2. `npm run build` (base path `/`)
+3. سروس اکاؤنٹ سے `firebase deploy --only hosting` (project: `family-ai-management`)
 
-**لائیو لنک:** <https://wbran-ahd.github.io/sauti-baqaya-1/>
+**لائیو لنک:** <https://family-ai-management.web.app>
 
-لائیو کرنے کے لیے درکار سیٹنگز (اگر ابھی فعال نہ ہوں):
+درکار سیکرٹ: GitHub → **Settings → Secrets and variables → Actions** میں `FIREBASE_SERVICE_ACCOUNT` — Firebase پروجیکٹ کا service account JSON، جس کے پاس **Firebase Hosting Admin** رول ہو۔
 
-1. GitHub → **Settings → Pages** → Source: **GitHub Actions**
-2. `main` پر push یا Actions سے workflow دستی چلائیں (`workflow_dispatch`)
-3. Firebase Console → Authentication → Authorized domains میں `wbran-ahd.github.io` شامل کریں، ورنہ Google سائن اِن بلاک ہوگا
-4. پروجیکٹ Pages پر subpath (`/sauti-baqaya-1/`) ہونے کی وجہ سے `GITHUB_PAGES=true` لازمی ہے — یہ workflow میں پہلے سے سیٹ ہے
+Google سائن اِن کے لیے Firebase Console → Authentication → Authorized domains میں `family-ai-management.web.app` شامل ہونا چاہیے۔
+
+> **نوٹ:** پرانا GitHub Pages workflow (`deploy-pages.yml`) ہٹا دیا گیا ہے۔ Pages URL (<https://wbran-ahd.github.io/sauti-baqaya-1/>) اب اپ ڈیٹ نہیں ہوگا۔
 
 ---
 
