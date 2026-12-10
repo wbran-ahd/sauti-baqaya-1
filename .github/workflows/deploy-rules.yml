@@ -60,6 +60,7 @@ jobs:
         run: |
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-service-account.json"
           chmod 600 "$RUNNER_TEMP/firebase-service-account.json"
+          node -e "const k=require(process.argv[1]); console.log('service account project:', k.project_id); console.log('service account email:', k.client_email)" "$RUNNER_TEMP/firebase-service-account.json"
 
       - name: Deploy Firestore rules (service account)
         if: env.FIREBASE_SERVICE_ACCOUNT != ''
