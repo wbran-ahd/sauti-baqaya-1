@@ -65,11 +65,31 @@ jobs:
         if: env.FIREBASE_SERVICE_ACCOUNT != ''
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
-        run: npx firebase deploy --only firestore:rules --project "$FIREBASE_RULES_PROJECT_ID" --non-interactive
+        run: |
+          set +e
+          npx firebase deploy --only firestore:rules --project "$FIREBASE_RULES_PROJECT_ID" --non-interactive 2>&1 | tee "$RUNNER_TEMP/rules-deploy.log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error::Firestore rules deploy failed (exit ${status})."
+            tail -n 20 "$RUNNER_TEMP/rules-deploy.log" | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            exit "$status"
+          fi
 
       - name: Deploy Firestore rules (token)
         if: env.FIREBASE_SERVICE_ACCOUNT == '' && env.FIREBASE_TOKEN != ''
-        run: npx firebase deploy --only firestore:rules --project "$FIREBASE_RULES_PROJECT_ID" --non-interactive --token "$FIREBASE_TOKEN"
+        run: |
+          set +e
+          npx firebase deploy --only firestore:rules --project "$FIREBASE_RULES_PROJECT_ID" --non-interactive --token "$FIREBASE_TOKEN" 2>&1 | tee "$RUNNER_TEMP/rules-deploy.log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error::Firestore rules deploy failed (exit ${status})."
+            tail -n 20 "$RUNNER_TEMP/rules-deploy.log" | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            exit "$status"
+          fi
 
       - name: Summary
         run: |
