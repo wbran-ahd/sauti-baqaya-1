@@ -42,5 +42,9 @@ artifacts/*.jpg
 .DS_Store
 Thumbs.db
 
+# ---------- Migration backup (local only) ----------
+backup/
+.env.migration
+
 # ---------- Archives ----------
 *.zip

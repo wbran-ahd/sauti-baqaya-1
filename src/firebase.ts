@@ -18,6 +18,11 @@ import firebaseConfig from "../firebase-applet-config.json";
 
 const app = initializeApp(firebaseConfig);
 
+// خالی (یا غیر موجود) ID کا مطلب ہے پروجیکٹ کا ڈیفالٹ ڈیٹا بیس «(default)»۔
+// named database صرف اسی صورت استعمال ہوتا ہے جب config میں ID دیا گیا ہو۔
+const databaseId =
+  (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId || undefined;
+
 function createResilientFirestore(): Firestore {
   try {
     return initializeFirestore(
@@ -27,10 +32,10 @@ function createResilientFirestore(): Firestore {
           tabManager: persistentMultipleTabManager(),
         }),
       },
-      firebaseConfig.firestoreDatabaseId
+      databaseId
     );
   } catch {
-    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    return databaseId ? getFirestore(app, databaseId) : getFirestore(app);
   }
 }
 

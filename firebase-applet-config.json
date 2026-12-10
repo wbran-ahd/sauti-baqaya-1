@@ -1,12 +1,12 @@
 {
-  "projectId": "deft-vent-k2gpt",
-  "appId": "1:621276085559:web:8fcf3a1177cf2eadba2eb2",
-  "apiKey": "AIzaSyCkOFk6fVIGCBVcwSyW7RnfG6mmhq45cR4",
-  "authDomain": "deft-vent-k2gpt.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-d84557f0-f51a-419e-86f9-8a69a68a8cb7",
-  "storageBucket": "deft-vent-k2gpt.firebasestorage.app",
-  "messagingSenderId": "621276085559",
+  "projectId": "family-ai-management",
+  "appId": "",
+  "apiKey": "AIzaSyAu5BNJbLF98E7Rhh0AUsGTeRl7tO1_ir0",
+  "authDomain": "family-ai-management.firebaseapp.com",
+  "firestoreDatabaseId": "",
+  "storageBucket": "family-ai-management.firebasestorage.app",
+  "messagingSenderId": "711240003307",
   "measurementId": "",
-  "oAuthClientId": "621276085559-fbdiiigc0bniuou0a3b9j4h2fpc0n3go.apps.googleusercontent.com",
+  "oAuthClientId": "",
   "recaptchaSiteKey": ""
 }

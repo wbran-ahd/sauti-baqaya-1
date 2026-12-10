@@ -1,13 +1,13 @@
 name: Deploy Firestore rules
 
 # `firestore.rules` میں تبدیلی main پر پش ہونے پر Firestore security rules
-# کو پروجیکٹ `deft-vent-k2gpt` پر ڈپلائے کرتا ہے۔
+# کو پروجیکٹ `family-ai-management` پر ڈپلائے کرتا ہے۔
 #
 # درکار secret (Settings → Secrets and variables → Actions):
 #   FIREBASE_SERVICE_ACCOUNT – service account JSON (تجویز کردہ)
 #   FIREBASE_TOKEN           – `firebase login:ci` سے ملا token (متبادل)
 #
-# نوٹ: service account کا اکاؤنٹ `deft-vent-k2gpt` پروجیکٹ پر
+# نوٹ: service account کا اکاؤنٹ `family-ai-management` پروجیکٹ پر
 # «Firebase Rules Admin» یا اس سے زیادہ اجازت رکھتا ہو۔
 
 on:
@@ -29,7 +29,7 @@ jobs:
   deploy-rules:
     runs-on: ubuntu-latest
     env:
-      FIREBASE_RULES_PROJECT_ID: deft-vent-k2gpt
+      FIREBASE_RULES_PROJECT_ID: family-ai-management
       FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
       FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
     steps:

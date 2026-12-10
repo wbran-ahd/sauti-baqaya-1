@@ -129,7 +129,7 @@ npm run preview
 
 ### Firebase کنفیگریشن
 
-Firebase کی web config `firebase-applet-config.json` میں ہے (project: `deft-vent-k2gpt`، named database: `ai-studio-d84557f0-f51a-419e-86f9-8a69a68a8cb7`)۔
+Firebase کی web config `firebase-applet-config.json` میں ہے (project: `family-ai-management`، ڈیٹا بیس: `(default)`)۔ پوری ایپ، Firestore rules اور Hosting سب اسی ایک پروجیکٹ پر ہیں۔
 
 Google سائن اِن کام کرنے کے لیے ہوسٹ کو Firebase Console → **Authentication → Settings → Authorized domains** میں شامل کریں:
 
@@ -142,6 +142,20 @@ Google سائن اِن کام کرنے کے لیے ہوسٹ کو Firebase Consol
 firebase login
 npm run deploy:rules
 ```
+
+### ایک بار کا ڈیٹا مائیگریشن (پرانے پروجیکٹ سے)
+
+اگر پرانا ڈیٹا کسی دوسرے Firebase پروجیکٹ میں ہے، تو ایک بار یہ چلائیں:
+
+```bash
+npm i -D firebase-admin
+cp .env.migration.example .env.migration    # پرانے اور نئے service account کے راستے بھریں
+set -a; . ./.env.migration; set +a
+DRY_RUN=1 node scripts/migrate-firebase.mjs  # صرف گنتی (کچھ نہیں لکھا جاتا)
+node scripts/migrate-firebase.mjs            # اصل کاپی
+```
+
+یہ Firestore کے تمام collections/subcollections اور Auth یوزرز (انہی uid کے ساتھ) منتقل کرتا ہے۔
 
 ---
 
