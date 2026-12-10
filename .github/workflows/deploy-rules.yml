@@ -1,5 +1,15 @@
 name: Deploy Firestore rules
 
+# `firestore.rules` میں تبدیلی main پر پش ہونے پر Firestore security rules
+# کو پروجیکٹ `deft-vent-k2gpt` پر ڈپلائے کرتا ہے۔
+#
+# درکار secret (Settings → Secrets and variables → Actions):
+#   FIREBASE_SERVICE_ACCOUNT – service account JSON (تجویز کردہ)
+#   FIREBASE_TOKEN           – `firebase login:ci` سے ملا token (متبادل)
+#
+# نوٹ: service account کا اکاؤنٹ `deft-vent-k2gpt` پروجیکٹ پر
+# «Firebase Rules Admin» یا اس سے زیادہ اجازت رکھتا ہو۔
+
 on:
   push:
     branches: [main]
@@ -11,9 +21,17 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: firebase-firestore-rules
+  cancel-in-progress: true
+
 jobs:
   deploy-rules:
     runs-on: ubuntu-latest
+    env:
+      FIREBASE_RULES_PROJECT_ID: deft-vent-k2gpt
+      FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
@@ -26,12 +44,33 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Deploy Firestore rules to deft-vent-k2gpt
-        env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+      - name: Check deploy credentials
         run: |
-          if [ -z "${FIREBASE_TOKEN}" ]; then
-            echo "::error::FIREBASE_TOKEN secret is not set. Add it under Settings -> Secrets and variables -> Actions (value from 'firebase login:ci')."
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ] && [ -z "$FIREBASE_TOKEN" ]; then
+            echo "::error::کوئی credential نہیں ملا۔ FIREBASE_SERVICE_ACCOUNT (تجویز کردہ) یا FIREBASE_TOKEN secret شامل کریں۔"
             exit 1
           fi
-          npx firebase deploy --only firestore:rules --project deft-vent-k2gpt --token "${FIREBASE_TOKEN}" --non-interactive
+          if [ ! -f firestore.rules ]; then
+            echo "::error::firestore.rules موجود نہیں۔"
+            exit 1
+          fi
+
+      - name: Write service account key
+        if: env.FIREBASE_SERVICE_ACCOUNT != ''
+        run: |
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-service-account.json"
+          chmod 600 "$RUNNER_TEMP/firebase-service-account.json"
+
+      - name: Deploy Firestore rules (service account)
+        if: env.FIREBASE_SERVICE_ACCOUNT != ''
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
+        run: npx firebase deploy --only firestore:rules --project "$FIREBASE_RULES_PROJECT_ID" --non-interactive
+
+      - name: Deploy Firestore rules (token)
+        if: env.FIREBASE_SERVICE_ACCOUNT == '' && env.FIREBASE_TOKEN != ''
+        run: npx firebase deploy --only firestore:rules --project "$FIREBASE_RULES_PROJECT_ID" --non-interactive --token "$FIREBASE_TOKEN"
+
+      - name: Summary
+        run: |
+          echo "Firestore rules deployed to \`$FIREBASE_RULES_PROJECT_ID\`." >> "$GITHUB_STEP_SUMMARY"
