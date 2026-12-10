@@ -19,6 +19,8 @@ const ACTION_LABELS: Record<string, string> = {
   "archive.rollover": "ماہانہ رول اوور",
   "backup.import": "بیک اپ بحال کیا",
   "budget.update": "بجٹ اپ ڈیٹ",
+  "agent.preview": "آواز سے تجویز",
+  "agent.confirm": "آواز سے تصدیق",
 };
 
 export function AuditLogModal({ isOpen, entries, onClose }: AuditLogModalProps) {

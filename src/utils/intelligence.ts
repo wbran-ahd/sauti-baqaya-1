@@ -89,4 +89,5 @@ export type AuditAction =
   | "archive.rollover"
   | "backup.import"
   | "budget.update"
-  | "agent.preview";
+  | "agent.preview"
+  | "agent.confirm";

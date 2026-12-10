@@ -16,6 +16,41 @@ export interface SyncQueueItem<TPayload = unknown> {
   attempts: number;
   status: "pending" | "syncing" | "done" | "failed";
   lastError?: string;
+  /** payload کا deterministic ہیش — چھیڑ چھاڑ پکڑنے کے لیے۔ */
+  payloadHash?: string;
+}
+
+/** پرانے آئٹم جو ہیش کے بغیر محفوظ ہوئے تھے۔ */
+export const PAYLOAD_MISMATCH_ERROR = "payload hash mismatch";
+
+/** کلیدوں کی ترتیب سے قطع نظر ایک ہی JSON۔ */
+export function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
+  if (Array.isArray(value)) {
+    return `[${value.map((v) => canonicalJson(v)).join(",")}]`;
+  }
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(obj[k])}`).join(",")}}`;
+}
+
+/** FNV-1a ہیش (hex)۔ deterministic اور بغیر کسی لائبریری کے۔ */
+export function hashPayload(payload: unknown): string {
+  const text = canonicalJson(payload);
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+/** payload بدلا نہیں؟ (پرانا آئٹم بغیر ہیش قابلِ قبول ہے۔) */
+export function isPayloadIntact<TPayload>(
+  item: SyncQueueItem<TPayload>
+): boolean {
+  if (!item.payloadHash) return true;
+  return item.payloadHash === hashPayload(item.payload);
 }
 
 export interface EnqueueOptions {
@@ -31,6 +66,7 @@ export function createSyncQueueItem<TPayload>(
     createdAt: typeof options.now === "number" ? options.now : Date.now(),
     attempts: 0,
     status: "pending",
+    payloadHash: hashPayload(input.payload),
   };
 }
 
@@ -45,9 +81,11 @@ export function enqueueSyncMutation<TPayload>(
   );
   if (existingIndex >= 0) {
     const next = [...queue];
+    // ترمیم ہوئی تو تازہ payload اور تازہ ہیش رکھیں (اصل ترتیب برقرار)۔
     next[existingIndex] = {
       ...next[existingIndex],
       payload: item.payload,
+      payloadHash: hashPayload(item.payload),
       status: "pending",
       lastError: undefined,
     };
@@ -59,9 +97,15 @@ export function enqueueSyncMutation<TPayload>(
 export function getNextPendingItem<TPayload>(
   queue: SyncQueueItem<TPayload>[]
 ): SyncQueueItem<TPayload> | undefined {
+  // ترتیب وقت سے ہے، اس لیے سب سے پرانا آئٹم پہلے جاتا ہے۔
+  // اسی دستاویز کا نیا آئٹم پرانے سے آگے نہیں نکل سکتا۔
   return queue
-    .filter((q) => q.status === "pending" || q.status === "failed")
-    .sort((a, b) => a.createdAt - b.createdAt)[0];
+    .filter(
+      (q) =>
+        (q.status === "pending" || q.status === "failed") &&
+        q.lastError !== PAYLOAD_MISMATCH_ERROR
+    )
+    .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))[0];
 }
 
 export function markSyncItemStatus<TPayload>(
@@ -80,13 +124,6 @@ export function markSyncItemStatus<TPayload>(
         }
       : q
   );
-}
-
-export function removeSyncedItem<TPayload>(
-  queue: SyncQueueItem<TPayload>[],
-  id: string
-): SyncQueueItem<TPayload>[] {
-  return queue.filter((q) => !(q.id === id && q.status === "done"));
 }
 
 export function pruneCompleted<TPayload>(

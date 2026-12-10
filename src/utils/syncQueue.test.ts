@@ -8,6 +8,10 @@ import {
   pruneCompleted,
   reconcileIdempotent,
   hasPendingWork,
+  hashPayload,
+  canonicalJson,
+  isPayloadIntact,
+  PAYLOAD_MISMATCH_ERROR,
 } from "./syncQueue";
 
 test("enqueue is idempotent by key", () => {
@@ -39,6 +43,66 @@ test("mark status and prune completed", () => {
   assert.equal(hasPendingWork(q), false);
   q = pruneCompleted(q);
   assert.equal(q.length, 0);
+});
+
+test("canonical JSON ignores key order", () => {
+  assert.equal(canonicalJson({ b: 1, a: 2 }), canonicalJson({ a: 2, b: 1 }));
+});
+
+test("payload hash is stable and changes when the payload changes", () => {
+  const h1 = hashPayload({ amount: 3200, title: "راشن" });
+  const h2 = hashPayload({ title: "راشن", amount: 3200 });
+  const h3 = hashPayload({ title: "راشن", amount: 3201 });
+  assert.equal(h1, h2);
+  assert.notEqual(h1, h3);
+  assert.match(h1, /^[0-9a-f]{8}$/);
+});
+
+test("createSyncQueueItem stores the payload hash", () => {
+  const item = createSyncQueueItem({ id: "1", idempotencyKey: "k", operation: "create", collection: "entries", documentId: "e1", payload: { amount: 10 } });
+  assert.equal(item.payloadHash, hashPayload({ amount: 10 }));
+  assert.equal(isPayloadIntact(item), true);
+});
+
+test("tampered payload is detected", () => {
+  const item = createSyncQueueItem({ id: "1", idempotencyKey: "k", operation: "create", collection: "entries", documentId: "e1", payload: { amount: 10 } });
+  const tampered = { ...item, payload: { amount: 9999 } };
+  assert.equal(isPayloadIntact(tampered), false);
+});
+
+test("legacy items without a hash are still accepted", () => {
+  const item = createSyncQueueItem({ id: "1", idempotencyKey: "k", operation: "create", collection: "c", documentId: "d", payload: null });
+  const legacy = { ...item, payloadHash: undefined };
+  assert.equal(isPayloadIntact(legacy), true);
+});
+
+test("duplicate key refreshes the hash for the new payload", () => {
+  const first = createSyncQueueItem({ id: "1", idempotencyKey: "k", operation: "update", collection: "entries", documentId: "e1", payload: { amount: 10 } });
+  const second = createSyncQueueItem({ id: "2", idempotencyKey: "k", operation: "update", collection: "entries", documentId: "e1", payload: { amount: 20 } });
+  const q = enqueueSyncMutation(enqueueSyncMutation([], first), second);
+  assert.equal(q.length, 1);
+  assert.equal(q[0].payloadHash, hashPayload({ amount: 20 }));
+  assert.equal(isPayloadIntact(q[0]), true);
+});
+
+test("per-document order is kept across documents", () => {
+  const create = createSyncQueueItem({ id: "a", idempotencyKey: "k1", operation: "create", collection: "entries", documentId: "e1", payload: null }, { now: 10 });
+  const update = createSyncQueueItem({ id: "b", idempotencyKey: "k2", operation: "update", collection: "entries", documentId: "e1", payload: null }, { now: 20 });
+  const otherDoc = createSyncQueueItem({ id: "c", idempotencyKey: "k3", operation: "create", collection: "entries", documentId: "e2", payload: null }, { now: 15 });
+  let q = enqueueSyncMutation(enqueueSyncMutation(enqueueSyncMutation([], update), otherDoc), create);
+  assert.equal(getNextPendingItem(q)?.id, "a");
+  q = markSyncItemStatus(q, "a", "done");
+  // e1 کا اپڈیٹ e2 سے پہلے نہیں آ سکتا
+  assert.equal(getNextPendingItem(q)?.id, "c");
+  q = markSyncItemStatus(q, "c", "done");
+  assert.equal(getNextPendingItem(q)?.id, "b");
+});
+
+test("quarantined payload mismatch is not retried", () => {
+  const item = createSyncQueueItem({ id: "1", idempotencyKey: "k", operation: "create", collection: "entries", documentId: "e1", payload: { amount: 10 } });
+  let q = enqueueSyncMutation([], item);
+  q = markSyncItemStatus(q, "1", "failed", PAYLOAD_MISMATCH_ERROR);
+  assert.equal(getNextPendingItem(q), undefined);
 });
 
 test("reconcile idempotent marks confirmed done", () => {

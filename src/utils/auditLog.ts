@@ -3,6 +3,8 @@
 // اندراجات کی ترمیم/حذف اور ممبر/QR رسائی تبدیلیوں کا ٹائم اسٹیمپ شدہ
 // ریکارڈ تاکہ مشترکہ فیملی/دکان کھاتے شفاف اور قابلِ ٹریس رہیں۔
 
+import { hashPayload } from "./syncQueue";
+
 export type AuditAction =
   | "entry.create"
   | "entry.update"
@@ -14,7 +16,8 @@ export type AuditAction =
   | "archive.rollover"
   | "backup.import"
   | "budget.update"
-  | "agent.preview";
+  | "agent.preview"
+  | "agent.confirm";
 
 export interface AuditLogEntry {
   id: string;
@@ -30,6 +33,57 @@ export interface AuditLogOptions {
 }
 
 const DEFAULT_MAX = 500;
+
+/** Firestore میں آڈٹ کلیکشن کا نام (families/{familyId}/audit)۔ */
+export const AUDIT_COLLECTION = "audit";
+
+/**
+ * Firestore میں لکھا جانے والا آڈٹ ریکارڈ۔
+ * یہ append-only ہے: صرف create ہوتا ہے، update یا delete نہیں۔
+ * `createdAt` سرور ٹائم اسٹیمپ ہوتا ہے (rules میں `request.time` سے جانچا جاتا ہے)۔
+ */
+export interface AuditRemotePayload {
+  action: AuditAction;
+  /** لکھنے والے کی uid (rules میں request.auth.uid سے میچ ہوتی ہے)۔ */
+  actor: string;
+  target?: string;
+  details?: string;
+  /** آلے کا وقت — سرور ٹائم سے الگ، صرف حوالے کے لیے۔ */
+  clientTimestamp: number;
+}
+
+/**
+ * آڈٹ دستاویز کی مقررہ ID۔ ایک ہی payload پر ہمیشہ ایک ہی ID بنتی ہے،
+ * تاکہ آف لائن دوبارہ کوشش ڈپلیکیٹ نہ بنائے۔
+ */
+export function buildAuditDocumentId(payload: AuditRemotePayload): string {
+  return `audit_${hashPayload(payload)}`;
+}
+
+function safeText(raw: string | undefined, max: number): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const clean = raw.replace(/\s+/g, " ").trim().slice(0, max);
+  return clean || undefined;
+}
+
+/** مقامی آڈٹ اینٹری سے Firestore کا محفوظ payload بناتا ہے۔ */
+export function buildAuditRemotePayload(
+  entry: AuditLogEntry,
+  actorUid: string
+): AuditRemotePayload {
+  const actor = safeText(actorUid, 128) || "system";
+  const payload: AuditRemotePayload = {
+    action: entry.action,
+    actor,
+    clientTimestamp: entry.timestamp,
+  };
+  // Firestore خالی (undefined) فیلڈ قبول نہیں کرتا۔
+  const target = safeText(entry.target, 120);
+  const details = safeText(entry.details, 240);
+  if (target) payload.target = target;
+  if (details) payload.details = details;
+  return payload;
+}
 
 export function createAuditEntry(
   action: AuditAction,

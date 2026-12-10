@@ -83,8 +83,11 @@ import { MAX_BACKUP_FILE_BYTES, parseLedgerBackup, previewLedgerBackup } from ".
 import { isFeatureEnabled } from "./utils/featureFlags";
 import { initObservability } from "./utils/observability";
 import {
+  AUDIT_COLLECTION,
   AuditLogEntry,
   appendAuditLog,
+  buildAuditDocumentId,
+  buildAuditRemotePayload,
   createAuditEntry,
   readAuditLogFromStorage,
   writeAuditLogToStorage,
@@ -95,7 +98,9 @@ import {
   enqueueSyncMutation,
   getNextPendingItem,
   hasPendingWork,
+  isPayloadIntact,
   markSyncItemStatus,
+  PAYLOAD_MISMATCH_ERROR,
   pruneCompleted,
   readSyncQueueFromStorage,
   writeSyncQueueToStorage,
@@ -116,7 +121,6 @@ import {
   parseUtterance,
 } from "./utils/intentRouter";
 import {
-  type AgentPreview,
   type ParsedUtterance,
   type AuditAction,
 } from "./utils/intelligence";
@@ -126,6 +130,27 @@ import {
   agentPreviewFromUtterance,
 } from "./utils/intelligenceRuntime";
 import { resolveTimeframe } from "./utils/intentRouter";
+import {
+  chooseBestAlternative,
+  normalizeVoiceText,
+} from "./utils/urduNormalizer";
+import { bestLabelMatch } from "./utils/fuzzyMatch";
+import { SMART_CATEGORIES } from "./utils/smartCategories";
+import {
+  clearSessionContext,
+  recordSessionTurn,
+  rememberSavedEntry,
+  resolveSessionReference,
+} from "./utils/sessionContext";
+import {
+  buildConfirmationPrompt,
+  buildEntryDraft,
+  checkPendingConfirmation,
+  fingerprintLedger,
+  isAffirmativeUtterance,
+  isNegativeUtterance,
+  type PendingConfirmation,
+} from "./utils/confirmationGuard";
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -416,8 +441,7 @@ export default function App() {
 
   // صوتی-intelegece wiring (additive، بغیر UI/UX تبدیلی کے)
   const transcriptionHub = useMemo(() => getTranscriptionHub(), []);
-  const pendingAgentRef = useRef<AgentPreview | null>(null);
-  const pendingAgentRawRef = useRef<string | null>(null);
+  const pendingConfirmationRef = useRef<PendingConfirmation | null>(null);
   const [voiceIntelligenceReply, setVoiceIntelligenceReply] = useState("");
 
   const isAdminMode = !activeMemberSession;
@@ -433,8 +457,28 @@ export default function App() {
       if (!isFeatureEnabled("auditLog")) return;
       const entry = createAuditEntry(action, actorName, target, details);
       setAuditLogEntries((prev) => appendAuditLog(prev, entry));
+
+      // مرحلہ 4: Firestore میں append-only آڈٹ (سرور ٹائم اسٹیمپ)۔
+      // ناکام ہو تو مقامی لاگ رہتا ہے، کوئی رکاوٹ نہیں۔
+      const familyId = activeMemberSession?.familyId || user?.uid || "";
+      if (user?.emailVerified && familyId) {
+        const payload = buildAuditRemotePayload(entry, user.uid);
+        // مقررہ ID: دوبارہ کوشش پر وہی دستاویز بنتی ہے، نئی نہیں۔
+        void setDoc(
+          doc(
+            db,
+            "families",
+            familyId,
+            AUDIT_COLLECTION,
+            buildAuditDocumentId(payload)
+          ),
+          { ...payload, createdAt: serverTimestamp() }
+        ).catch(() => {
+          // آف لائن یا اجازت نہ ہو تو خاموشی سے مقامی ریکارڈ پر اکتفا
+        });
+      }
     },
-    [actorName]
+    [actorName, activeMemberSession, user]
   );
 
   const enqueueSync = useCallback(
@@ -988,8 +1032,7 @@ export default function App() {
     setVoiceTranscript("");
     transcriptionHub.startSession();
     setVoiceIntelligenceReply("");
-    pendingAgentRef.current = null;
-    pendingAgentRawRef.current = null;
+    pendingConfirmationRef.current = null;
 
     const session = micSessionRef.current + 1;
     micSessionRef.current = session;
@@ -1052,7 +1095,7 @@ export default function App() {
       const recognition = new SpeechRecognition();
       recognition.lang = "ur-PK";
       recognition.interimResults = true;
-      recognition.maxAlternatives = 1;
+      recognition.maxAlternatives = 3;
 
       recognition.onstart = () => {
         hasStarted = true;
@@ -1069,15 +1112,20 @@ export default function App() {
           clearWatchdog();
           // ہر event میں 0 سے پورے نتائج پڑھیں: resultIndex > 0 آنے پر
           // پہلے کہے گئے الفاظ گم ہو کر ادھورا جملہ محفوظ ہو جاتا تھا۔
-          let transcriptText = "";
           let isFinal = false;
+          // مرحلہ 2: تین متبادل نتائج جمع کریں، پھر نارملائزر سے بہترین چنیں۔
+          const perAlternative: string[] = ["", "", ""];
           for (let i = 0; i < results.length; i++) {
-            const chunk = results[i]?.[0]?.transcript;
-            if (typeof chunk === "string") {
-              transcriptText += chunk;
-            }
             isFinal = results[i]?.isFinal === true;
+            for (let a = 0; a < perAlternative.length; a++) {
+              const chunk = results[i]?.[a]?.transcript;
+              if (typeof chunk === "string") {
+                perAlternative[a] += chunk;
+              }
+            }
           }
+          const chosen = chooseBestAlternative(perAlternative);
+          const transcriptText = chosen.text || perAlternative[0] || "";
           const safe = sanitizeText(transcriptText, 220);
           if (micSessionRef.current === session) setVoiceTranscript(safe);
           if (safe) {
@@ -1127,7 +1175,7 @@ export default function App() {
             .join(" ")
             .trim();
           if (consolidated) {
-            void handleIntelligenceRouting(consolidated, finalized.startedAtMs);
+            void handleIntelligenceRouting(consolidated);
           }
         }
       };
@@ -1174,10 +1222,48 @@ export default function App() {
     setIsListening(false);
   };
 
-  const handleIntelligenceRouting = async (consolidated: string, startedAtMs: number) => {
+  const handleIntelligenceRouting = async (consolidated: string) => {
     if (!activePermissions.canUseVoice) return;
 
-    const parsed = parseUtterance(consolidated);
+    // مرحلہ 1: پینڈنگ تصدیق — میعاد (60 سیکنڈ) اور ڈیٹا اسنیپ شاٹ پہلے جانچیں۔
+    const fingerprint = fingerprintLedger({
+      entries,
+      members,
+      monthlyBudget,
+      activeMonthKey,
+    });
+    const pending = pendingConfirmationRef.current;
+    if (pending) {
+      const verdict = checkPendingConfirmation(pending, Date.now(), fingerprint);
+      if (verdict.verdict !== "valid") {
+        // پرانی تصدیق خود باطل: کوئی تبدیلی نہیں، اور صاف اردو پیغام۔
+        pendingConfirmationRef.current = null;
+        setVoiceFeedback(verdict.messageUrdu);
+        setVoiceIntelligenceReply("");
+        showToast(verdict.messageUrdu);
+      } else if (isNegativeUtterance(consolidated)) {
+        pendingConfirmationRef.current = null;
+        const cancelled = "تصدیق منسوخ کر دی گئی — کوئی تبدیلی نہیں کی گئی۔";
+        setVoiceFeedback(cancelled);
+        setVoiceIntelligenceReply("");
+        showToast(cancelled);
+        return;
+      } else if (isAffirmativeUtterance(consolidated)) {
+        await applyAgentPreview(pending);
+        return;
+      }
+    }
+
+    // مرحلہ 2: پہلے نارملائزیشن (اردو + رومن اردو + ہندسے)، پھر پارس۔
+    const normalizedText = normalizeVoiceText(consolidated).text || consolidated;
+
+    // مرحلہ 3: «اُس نے» / «پچھلا اندراج» جیسے حوالے سیشن (صرف ریم) سے۔
+    const sessionRef = resolveSessionReference(normalizedText);
+    const contextText = sessionRef.text || normalizedText;
+
+    // صوتی پارس صرف ledger.ts سے — تاکہ رقم اور نام تصدیق شدہ ہوں۔
+    const entryParse = parseVoiceCommand(contextText);
+    const parsed = parseUtterance(contextText, { entryParse });
     const snap: Parameters<typeof buildBusinessSummary>[0] = {
       entries: entries.map((e) => ({
         id: e.id,
@@ -1222,10 +1308,58 @@ export default function App() {
 
     if (parsed.action === "agent_action") {
       const preview = agentPreviewFromUtterance(parsed, snap, activePermissions);
-      pendingAgentRef.current = preview;
-      pendingAgentRawRef.current = consolidated;
-      setVoiceFeedback(preview.confirmUrdu);
-      setVoiceIntelligenceReply(preview.detailUrdu);
+      // فزی میچ صرف نام، عنوان اور کیٹیگری پر — رقم پر کبھی نہیں۔
+      const rawDraft = buildEntryDraft(entryParse);
+      const draft = rawDraft
+        ? {
+            ...rawDraft,
+            memberName:
+              bestLabelMatch(rawDraft.memberName, memberOptionsList)?.value ||
+              rawDraft.memberName,
+            category:
+              bestLabelMatch(rawDraft.category, SMART_CATEGORIES)?.value ||
+              rawDraft.category,
+          }
+        : null;
+      const similarTitle = draft
+        ? bestLabelMatch(
+            draft.title,
+            entries.map((e) => e.title),
+            0.86
+          )
+        : null;
+      const nextPending: PendingConfirmation = {
+        preview,
+        rawUtterance: normalizedText,
+        draft,
+        fingerprint,
+        createdAtMs: Date.now(),
+        traceId: parsed.traceId,
+      };
+      // صرف تبدیل کرنے والے کام تصدیق کے منتظر رہتے ہیں۔
+      pendingConfirmationRef.current = preview.willMutate ? nextPending : null;
+      const promptText = buildConfirmationPrompt(nextPending);
+      const sessionNotes: string[] = [];
+      if (sessionRef.noteUrdu) sessionNotes.push(sessionRef.noteUrdu);
+      if (similarTitle) {
+        sessionNotes.push(
+          `نوٹ: پہلے سے ملتا جلتا اندراج موجود ہے — «${similarTitle.value}»۔`
+        );
+      }
+      setVoiceFeedback(
+        sessionNotes.length
+          ? `${promptText}\n\n${sessionNotes.join("\n")}`
+          : promptText
+      );
+      // سیشن میں صرف نام/عنوان/کیٹیگری — رقم کبھی نہیں۔
+      recordSessionTurn({
+        kind: draft ? "entry" : "other",
+        entryType: draft?.type,
+        memberName: draft?.memberName,
+        category: draft?.category,
+        title: draft?.title,
+      });
+      setVoiceIntelligenceReply(draft ? "" : preview.detailUrdu);
       if (preview.willMutate) {
         logAudit("agent.preview", parsed.traceId, preview.confirmUrdu.slice(0, 120));
       }
@@ -1242,15 +1376,14 @@ export default function App() {
     setVoiceIntelligenceReply("");
   };
 
-  const applyAgentPreview = async () => {
-    const preview = pendingAgentRef.current;
-    const raw = pendingAgentRawRef.current;
-    if (!preview || !raw) return;
+  // صرف اُس جگہ سے بلایا جاتا ہے جہاں میعاد اور fingerprint ابھی جانچے گئے۔
+  const applyAgentPreview = async (pending: PendingConfirmation) => {
+    const preview = pending.preview;
+    const draft = pending.draft;
 
     setVoiceFeedback("");
     setVoiceIntelligenceReply("");
-    pendingAgentRef.current = null;
-    pendingAgentRawRef.current = null;
+    pendingConfirmationRef.current = null;
 
     if (!preview.willMutate) {
       showToast("یہ کام کسی تبدیلی نہیں کرے گا۔");
@@ -1263,16 +1396,40 @@ export default function App() {
       return;
     }
 
+    // تصدیق کے بعد وائس پینل بند کریں تاکہ اگلا فارم صاف نظر آئے۔
+    stopVoiceRecording();
+    setIsMicOpen(false);
+
     if (mutation.mutationType === "entry.create") {
+      logAudit(
+        "agent.confirm",
+        pending.traceId,
+        draft ? `${draft.type}:${draft.amount}` : "no-draft"
+      );
       setEditingEntryId(null);
-      setNewType("kharcha");
-      setNewTitle("");
-      setNewAmount("");
-      setNewNote("");
+      if (draft) {
+        // تصدیق شدہ تفصیلات پہلے سے بھری ہوئی — ہاں کہنے پر خالی فارم نہیں۔
+        setNewType(draft.type);
+        setNewTitle(draft.title);
+        setNewAmount(String(draft.amount));
+        setNewNote(draft.note);
+      } else {
+        setNewType("kharcha");
+        setNewTitle("");
+        setNewAmount("");
+        setNewNote("");
+      }
       if (activeMemberSession) {
         setNewMember(activeMemberSession.memberName);
+      } else if (draft?.memberName && memberOptionsList.includes(draft.memberName)) {
+        setNewMember(draft.memberName);
       }
       setIsAddModalOpen(true);
+      showToast(
+        draft
+          ? "تصدیق ہو گئی — تفصیلات فارم میں بھر دی گئی ہیں۔ جانچ کر محفوظ کریں۔"
+          : "تصدیق ہو گئی — رقم واضح نہیں سنی، تفصیلات خود بھریں۔"
+      );
       return;
     }
 
@@ -1391,6 +1548,14 @@ export default function App() {
       enqueueSync("create", "entries", newItem.id, newItem);
       logAudit("entry.create", newItem.id, "voice-offline");
     }
+
+    rememberSavedEntry({
+      entryId: newItem.id,
+      entryType: parsed.detectedType,
+      memberName: memberDisplay,
+      category: parsed.detectedCategory,
+      title: newItem.title,
+    });
 
     if (
       (parsed.detectedType === "jama" && activePermissions.canViewJama) ||
@@ -1552,6 +1717,12 @@ export default function App() {
     setNewTitle("");
     setNewAmount("");
     setNewNote("");
+    rememberSavedEntry({
+      entryId: entry.id,
+      entryType: entry.type,
+      memberName: entry.memberName,
+      title: entry.title,
+    });
     showToast("نیا اندراج تمام گھر والوں کے لیے اپڈیٹ ہو گیا!");
   };
 
@@ -2052,6 +2223,7 @@ export default function App() {
     const restored = parsed.data;
 
     setEntries(restored.entries);
+    clearSessionContext();
     setMembers(restored.members.length > 0 ? restored.members : members);
     setArchivedMonths(restored.archivedMonths.slice(0, 12));
     setActiveMonthKey(restored.monthKey);
@@ -2211,6 +2383,13 @@ export default function App() {
     if (syncProcessingRef.current) return;
     const item = getNextPendingItem(syncQueue);
     if (!item) return;
+    // payload چھیڑا گیا تو بھیجنے سے پہلے روکیں۔
+    if (!isPayloadIntact(item)) {
+      setSyncQueue((prev) =>
+        markSyncItemStatus(prev, item.id, "failed", PAYLOAD_MISMATCH_ERROR)
+      );
+      return;
+    }
 
     let cancelled = false;
     syncProcessingRef.current = true;

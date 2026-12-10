@@ -212,6 +212,23 @@ service cloud.firestore {
         data.createdAt == request.time;
     }
 
+    // آڈٹ لاگ: append-only۔ صرف create؛ update/delete ہمیشہ بند۔
+    // createdAt لازماً سرور کا وقت ہو تاکہ وقت بدلا نہ جا سکے۔
+    function isValidAudit(data, auditId) {
+      return isValidId(auditId) &&
+        data.keys().hasAll(['action', 'actor', 'clientTimestamp', 'createdAt']) &&
+        data.keys().hasOnly(['action', 'actor', 'target', 'details', 'clientTimestamp', 'createdAt']) &&
+        data.action in ['entry.create', 'entry.update', 'entry.delete', 'member.add', 'member.update-permissions', 'member.toggle-active', 'member.delete', 'archive.rollover', 'backup.import', 'budget.update', 'agent.preview', 'agent.confirm'] &&
+        // actor لازماً اپنا uid ہو: کوئی دوسرے کا نام یا جعلی actor نہیں لکھ سکتا۔
+        data.actor is string &&
+        data.actor == request.auth.uid &&
+        (!('target' in data) || (data.target is string && data.target.size() <= 120)) &&
+        (!('details' in data) || (data.details is string && data.details.size() <= 240)) &&
+        data.clientTimestamp is number &&
+        data.clientTimestamp > 0 &&
+        data.createdAt == request.time;
+    }
+
     // QR Invite lookup (get-only by exact inviteCode; never allow list scraping)
     match /invites/{inviteCode} {
       allow get: if isVerified() && isValidInviteCode(inviteCode);
@@ -352,6 +369,18 @@ service cloud.firestore {
           (isParentFamilyOwner(familyId) || isAdmin());
         allow update: if false;
         allow delete: if isValidId(familyId) && isValidId(archiveId) && (isParentFamilyOwner(familyId) || isAdmin());
+      }
+
+      // Append-only آڈٹ لاگ۔
+      match /audit/{auditId} {
+        allow get: if isValidId(familyId) && isValidId(auditId) && isVerified() && (isParentFamilyOwner(familyId) || hasActiveGrant(familyId));
+        allow list: if isValidId(familyId) && isVerified() && (isParentFamilyOwner(familyId) || hasActiveGrant(familyId));
+        allow create: if isValidId(familyId) &&
+          isVerified() &&
+          (isParentFamilyOwner(familyId) || hasActiveGrant(familyId)) &&
+          isValidAudit(incoming(), auditId);
+        // Append-only: کوئی ترمیم یا حذف نہیں۔
+        allow update, delete: if false;
       }
     }
   }

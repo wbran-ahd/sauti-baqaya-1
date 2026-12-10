@@ -924,3 +924,117 @@ describe("leaked demo invite code (SB-FAM-**** from src/utils/ledger.ts)", () =>
     );
   });
 });
+
+describe("append-only audit log (families/{id}/audit)", () => {
+  const auditPayload = (
+    actor: string,
+    overrides: Record<string, unknown> = {}
+  ) => ({
+    action: "entry.create",
+    actor,
+    target: "e-new-001",
+    details: "راشن",
+    clientTimestamp: 1700000000000,
+    createdAt: serverTimestamp(),
+    ...overrides,
+  });
+
+  test("owner can append and read audit records", async () => {
+    const db = ownerDb();
+    await assertSucceeds(
+      setDoc(
+        doc(db, "families", OWNER_UID, "audit", "a1"),
+        auditPayload(OWNER_UID)
+      )
+    );
+    await assertSucceeds(
+      getDocs(collection(db, "families", OWNER_UID, "audit"))
+    );
+  });
+
+  test("member with an active grant can append an audit record", async () => {
+    await assertSucceeds(
+      setDoc(
+        doc(fullMemberDb(), "families", OWNER_UID, "audit", "a2"),
+        auditPayload(FULL_MEMBER_UID)
+      )
+    );
+  });
+
+  test("audit records cannot be updated or deleted", async () => {
+    const db = ownerDb();
+    await assertSucceeds(
+      setDoc(
+        doc(db, "families", OWNER_UID, "audit", "a3"),
+        auditPayload(OWNER_UID)
+      )
+    );
+    await assertFails(
+      updateDoc(doc(db, "families", OWNER_UID, "audit", "a3"), {
+        details: "بدلا ہوا",
+      })
+    );
+    await assertFails(
+      deleteDoc(doc(db, "families", OWNER_UID, "audit", "a3"))
+    );
+  });
+
+  test("client time instead of server time is rejected", async () => {
+    await assertFails(
+      setDoc(
+        doc(ownerDb(), "families", OWNER_UID, "audit", "a4"),
+        auditPayload(OWNER_UID, {
+          createdAt: Timestamp.fromDate(new Date(1700000000000)),
+        })
+      )
+    );
+  });
+
+  test("unknown action and extra fields are rejected", async () => {
+    const db = ownerDb();
+    await assertFails(
+      setDoc(
+        doc(db, "families", OWNER_UID, "audit", "a5"),
+        auditPayload(OWNER_UID, { action: "entry.hack" })
+      )
+    );
+    await assertFails(
+      setDoc(
+        doc(db, "families", OWNER_UID, "audit", "a6"),
+        auditPayload(OWNER_UID, { extra: true })
+      )
+    );
+  });
+
+  test("actor must be the signed-in uid, not another member's name", async () => {
+    // Owner tries to write an audit record in a member's name.
+    await assertFails(
+      setDoc(
+        doc(ownerDb(), "families", OWNER_UID, "audit", "a9"),
+        auditPayload(FULL_MEMBER_UID)
+      )
+    );
+    // A member tries to write in the owner's name.
+    await assertFails(
+      setDoc(
+        doc(fullMemberDb(), "families", OWNER_UID, "audit", "a10"),
+        auditPayload(OWNER_UID)
+      )
+    );
+  });
+
+  test("stranger and unverified users cannot append", async () => {
+    await assertFails(
+      setDoc(
+        doc(strangerDb(), "families", OWNER_UID, "audit", "a7"),
+        auditPayload(STRANGER_UID)
+      )
+    );
+    await assertFails(
+      setDoc(
+        doc(unverifiedDb(), "families", OWNER_UID, "audit", "a8"),
+        auditPayload(UNVERIFIED_UID)
+      )
+    );
+  });
+});
