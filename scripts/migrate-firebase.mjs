@@ -83,35 +83,19 @@ async function copyAuthUsers() {
         continue;
       }
       try {
-        await newAuth.importUsers(
-          [
-            {
-              uid: user.uid,
-              email: user.email,
-              emailVerified: user.emailVerified,
-              displayName: user.displayName,
-              photoURL: user.photoURL,
-              disabled: user.disabled,
-            },
-          ],
-          { hash: { algorithm: "scrypt" } }
-        );
+        // Google سائن اِن صارفین کے لیے پاس ورڈ منتقل کرنے کی ضرورت نہیں۔
+        await newAuth.importUsers([
+          {
+            uid: user.uid,
+            email: user.email,
+            emailVerified: user.emailVerified,
+            displayName: user.displayName,
+            photoURL: user.photoURL,
+            disabled: user.disabled,
+          },
+        ]);
       } catch (error) {
-        // پاس ورڈ والے صارفین کے لیے hash نہ ہونے پر دوبارہ کوشش (بغیر پاس ورڈ)۔
-        try {
-          await newAuth.importUsers([
-            {
-              uid: user.uid,
-              email: user.email,
-              emailVerified: user.emailVerified,
-              displayName: user.displayName,
-              photoURL: user.photoURL,
-              disabled: user.disabled,
-            },
-          ]);
-        } catch (inner) {
-          stats.failedUsers.push(`${user.uid}: ${inner.message ?? error.message}`);
-        }
+        stats.failedUsers.push(`${user.uid}: ${error.message}`);
       }
     }
     pageToken = page.pageToken;
