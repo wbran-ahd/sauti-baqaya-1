@@ -12,6 +12,7 @@ import {
   where,
   serverTimestamp,
   updateDoc,
+  writeBatch,
 } from "firebase/firestore";
 import { Mic, ShieldAlert, WifiOff } from "lucide-react";
 import {
@@ -30,8 +31,6 @@ import {
   EntryType,
   FAMILY_MEMBERS,
   FamilyMember,
-  INITIAL_ENTRIES,
-  INITIAL_MEMBERS,
   LedgerEntry,
   MemberPermissions,
   buildArchivedMonthReportText,
@@ -58,10 +57,12 @@ import {
   KharchaTransferHandsIcon,
 } from "./components/SketchIcons";
 import { LedgerDetailCard } from "./components/LedgerDetailCard";
-import { FamilyMembersModal,
+import {
+  FamilyMembersModal,
   ManualAddModal,
   QrCodeModal,
   VoiceInputModal,
+  ConfirmRolloverModal,
 } from "./components/Modals";
 const BackupPreviewModal = lazy(() =>
   import("./components/BackupPreviewModal").then((m) => ({ default: m.BackupPreviewModal }))
@@ -77,7 +78,9 @@ import { useFamilyCloudSync } from "./hooks/useFamilyCloudSync";
 import type { ActiveMemberSession } from "./hooks/useFamilyCloudSync";
 import { useLedgerPanelState } from "./hooks/useLedgerPanelState";
 import {
+  MonthlyRolloverIO,
   performMonthlyArchiveAndRollover as runMonthlyArchiveRollover,
+  rolloverIdempotencyKey,
 } from "./utils/rollover";
 import { MAX_BACKUP_FILE_BYTES, parseLedgerBackup, previewLedgerBackup } from "./utils/backup";
 import { isFeatureEnabled } from "./utils/featureFlags";
@@ -315,12 +318,12 @@ export default function App() {
   const activeTab = panelState.activeTab;
   const setActiveTab = panelState.setActiveTab;
   const [entries, setEntries] = useState<LedgerEntry[]>(() =>
-    readLocalArray<LedgerEntry>(STORAGE_KEYS.entries, INITIAL_ENTRIES)
+    readLocalArray<LedgerEntry>(STORAGE_KEYS.entries, [])
   );
 
   // فیملی ممبران، اختیارات اور QR کوڈ رسائی اسٹیٹ
   const [members, setMembers] = useState<FamilyMember[]>(() =>
-    readLocalArray<FamilyMember>(STORAGE_KEYS.members, INITIAL_MEMBERS).map(
+    readLocalArray<FamilyMember>(STORAGE_KEYS.members, []).map(
       (m) => ({
         ...m,
         permissions: normalizePermissions(
@@ -394,6 +397,11 @@ export default function App() {
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   // ہر مائیک سیشن کا نمبر: پرانے async جوابات نئے سیشن کا پیغام نہ بدلیں۔
   const micSessionRef = useRef(0);
+
+  // تصدیق موڈل اسٹیٹ (نیا مہینہ شروع کرنے کی تصدیق)
+  const [isConfirmRolloverModalOpen, setIsConfirmRolloverModalOpen] = useState(false);
+  const [pendingRolloverClosingLabel, setPendingRolloverClosingLabel] = useState("");
+  const [pendingRolloverNextLabel, setPendingRolloverNextLabel] = useState("");
 
   // دستی اندراج اور ترمیم موڈل اسٹیٹ
   const isAddModalOpen = panelState.isAddModalOpen;
@@ -794,19 +802,17 @@ export default function App() {
   );
 
   const performMonthlyArchiveAndRollover = useCallback(
-    async ({
-      closingMonthKey,
-      closingMonthLabel,
-      nextMonthKey,
-      nextMonthLabel,
-      isAutomatic = false,
-    }: {
-      closingMonthKey: string;
-      closingMonthLabel: string;
-      nextMonthKey: string;
-      nextMonthLabel: string;
-      isAutomatic?: boolean;
-    }) => {
+    async (
+      input: {
+        closingMonthKey: string;
+        closingMonthLabel: string;
+        nextMonthKey: string;
+        nextMonthLabel: string;
+        isAutomatic?: boolean;
+      },
+      io?: MonthlyRolloverIO | null,
+      idempotencyKey?: string
+    ) => {
       if (!isAdminMode) return;
       const familyId = user?.uid || "";
       const canWriteCloud = Boolean(user && user.emailVerified);
@@ -816,10 +822,10 @@ export default function App() {
         plan = await runMonthlyArchiveRollover(
           {
             entries,
-            closingMonthKey,
-            closingMonthLabel,
-            nextMonthKey,
-            nextMonthLabel,
+            closingMonthKey: input.closingMonthKey,
+            closingMonthLabel: input.closingMonthLabel,
+            nextMonthKey: input.nextMonthKey,
+            nextMonthLabel: input.nextMonthLabel,
           },
           canWriteCloud
             ? {
@@ -856,13 +862,26 @@ export default function App() {
                   );
                 },
               }
-            : null
+            : null,
+          io ? idempotencyKey : undefined
         );
       } catch (error) {
         reportFirestoreError(
           error,
           OperationType.WRITE,
           `families/${familyId}/archives`
+        );
+        return;
+      }
+
+      if (plan.blocked) {
+        // Over-cap months are blocked, not partially applied. Entries are
+        // preserved so nothing is silently dropped.
+        showToast(plan.blockedReason || "ماہانہ رول اوور روکا گیا۔");
+        logAudit(
+          "archive.rollover.blocked",
+          plan.nextMonthKey,
+          plan.blockedReason || " entries over cap"
         );
         return;
       }
@@ -877,7 +896,7 @@ export default function App() {
       setCurrentMonthLabel(plan.nextMonthLabel);
       setCardKey((prev) => prev + 1);
       showToast(
-        isAutomatic
+        input.isAutomatic
           ? `نیا مہینہ (${plan.nextMonthLabel}) خودکار شروع ہو گیا اور ${plan.archiveRecord.monthLabel} کلاؤڈ میں محفوظ ہو گیا!`
           : `${plan.nextMonthLabel} شروع ہو گیا! ${plan.archiveRecord.monthLabel} کا پورا ریکارڈ کلاؤڈ میں محفوظ کر دیا گیا ہے۔`
       );
@@ -904,6 +923,13 @@ export default function App() {
     if (!/^\d{4}-\d{2}$/.test(activeMonthKey)) return;
     if (activeMonthKey >= sysMonth.monthKey) return;
 
+    // Already-archived check: if this closing month was already archived,
+    // do not run the rollover again.
+    const alreadyArchived = archivedMonths.some(
+      (a) => a.monthKey === activeMonthKey
+    );
+    if (alreadyArchived) return;
+
     autoRolloverCheckedRef.current = true;
     void performMonthlyArchiveAndRollover({
       closingMonthKey: activeMonthKey,
@@ -911,7 +937,7 @@ export default function App() {
       nextMonthKey: sysMonth.monthKey,
       nextMonthLabel: sysMonth.label,
       isAutomatic: true,
-    });
+    }, undefined, rolloverIdempotencyKey(activeMonthKey, sysMonth.monthKey));
   }, [
     isAdminMode,
     isAuthReady,
@@ -920,6 +946,7 @@ export default function App() {
     isCloudEntriesReady,
     activeMonthKey,
     currentMonthLabel,
+    archivedMonths,
     performMonthlyArchiveAndRollover,
   ]);
 
@@ -1751,18 +1778,43 @@ export default function App() {
     showToast("اندراج کھاتے سے ہٹا دیا گیا۔");
   };
 
-  const handleStartNewMonthCarryForward = async () => {
+  const handleStartNewMonthCarryForward = () => {
     autoRolloverCheckedRef.current = true;
     const closingMonth = currentMonthLabel;
     const next = getNextMonthKeyAndLabel(activeMonthKey, closingMonth);
+
+    setPendingRolloverClosingLabel(closingMonth);
+    setPendingRolloverNextLabel(next.label);
+    setIsConfirmRolloverModalOpen(true);
+  };
+
+  const confirmRollover = async () => {
+    setIsConfirmRolloverModalOpen(false);
+    const closingMonth = pendingRolloverClosingLabel;
+    const nextLabel = pendingRolloverNextLabel;
+    const next = getNextMonthKeyAndLabel(activeMonthKey, closingMonth);
+
+    // Already-archived check: if this closing month was already archived,
+    // do not run the rollover again.
+    const alreadyArchived = archivedMonths.some(
+      (a) => a.monthKey === activeMonthKey
+    );
+    if (alreadyArchived) {
+      showToast(
+        `${closingMonth} کا ریکارڈ پہلے سے محفوظ ہے — مہینہ بدلنے کی ضرورت نہیں۔`
+      );
+      return;
+    }
+
     await performMonthlyArchiveAndRollover({
       closingMonthKey: activeMonthKey,
       closingMonthLabel: closingMonth,
       nextMonthKey: next.monthKey,
-      nextMonthLabel: next.label,
+      nextMonthLabel: nextLabel,
       isAutomatic: false,
-    });
+    }, undefined, rolloverIdempotencyKey(activeMonthKey, next.monthKey));
   };
+
 
   const handleDownloadArchivedMonth = (archive: ArchivedMonth) => {
     if (!activePermissions.canDownloadReport) return;
@@ -2241,35 +2293,64 @@ export default function App() {
           monthlyBudget: restored.monthlyBudget,
           updatedAt: serverTimestamp(),
         });
-        for (const item of restored.entries.slice(0, 200)) {
-          await setDoc(doc(db, "families", familyId, "entries", item.id), {
-            ...item,
-            ownerUid: familyId,
-            createdAt: serverTimestamp(),
-          });
+
+        // Entries: split into batches of 500 (Firestore writeBatch limit)
+        const entryBatchSize = 500;
+        for (let start = 0; start < restored.entries.length; start += entryBatchSize) {
+          const batch = writeBatch(db);
+          const chunk = restored.entries.slice(start, start + entryBatchSize);
+          for (const item of chunk) {
+            batch.set(
+              doc(db, "families", familyId, "entries", item.id),
+              {
+                ...item,
+                ownerUid: familyId,
+                createdAt: serverTimestamp(),
+              }
+            );
+          }
+          await batch.commit();
         }
-        for (const member of restored.members.slice(0, 50)) {
-          await setDoc(doc(db, "families", familyId, "members", member.id), {
-            ...member,
-            ownerUid: familyId,
-            createdAt: serverTimestamp(),
-          });
+
+        // Members: single batch (max 100, well under 500 limit)
+        if (restored.members.length > 0) {
+          const memberBatch = writeBatch(db);
+          for (const member of restored.members) {
+            memberBatch.set(
+              doc(db, "families", familyId, "members", member.id),
+              {
+                ...member,
+                ownerUid: familyId,
+                createdAt: serverTimestamp(),
+              }
+            );
+          }
+          await memberBatch.commit();
         }
-        for (const archiveRecord of restored.archivedMonths) {
-          await setDoc(
-            doc(db, "families", familyId, "archives", archiveRecord.id),
-            {
-              ...archiveRecord,
-              ownerUid: familyId,
-              createdAt: serverTimestamp(),
-            }
-          );
+
+        // Archives: single batch (max 24, well under 500 limit)
+        if (restored.archivedMonths.length > 0) {
+          const archiveBatch = writeBatch(db);
+          for (const archiveRecord of restored.archivedMonths) {
+            archiveBatch.set(
+              doc(db, "families", familyId, "archives", archiveRecord.id),
+              {
+                ...archiveRecord,
+                ownerUid: familyId,
+                createdAt: serverTimestamp(),
+              }
+            );
+          }
+          await archiveBatch.commit();
         }
       } catch (error) {
         reportFirestoreError(
           error,
           OperationType.WRITE,
           `families/${familyId}`
+        );
+        showToast(
+          `بیک اپ کا کلاؤڈ سنک مکمل نہیں ہو سکا — تمام معلومات مقامی طور پر موجود ہیں، آپ دوبارہ کوشش کر سکتے ہیں۔`
         );
         return;
       }
@@ -2952,6 +3033,20 @@ export default function App() {
           />
         </Suspense>
       )}
+
+      {/* نیا مہینہ شروع کرنے کی تصدیق موڈل */}
+      <ConfirmRolloverModal
+        isOpen={isConfirmRolloverModalOpen}
+        onClose={() => {
+          setIsConfirmRolloverModalOpen(false);
+          setPendingRolloverClosingLabel("");
+          setPendingRolloverNextLabel("");
+        }}
+        onConfirm={confirmRollover}
+        closingMonthLabel={pendingRolloverClosingLabel}
+        nextMonthLabel={pendingRolloverNextLabel}
+      />
+
       <input
         ref={backupFileInputRef}
         type="file"

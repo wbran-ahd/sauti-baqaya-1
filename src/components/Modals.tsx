@@ -1143,3 +1143,125 @@ export function QrCodeModal({
     </div>
   );
 }
+
+export function ConfirmRolloverModal({
+  isOpen,
+  onClose,
+  onConfirm,
+  closingMonthLabel,
+  nextMonthLabel,
+}: {
+  isOpen: boolean
+  onClose: () => void
+  onConfirm: () => void
+  closingMonthLabel: string
+  nextMonthLabel: string
+}) {
+  if (!isOpen) return null;
+
+  return (
+    <div
+      style={{
+        position: "fixed",
+        inset: 0,
+        background: "rgba(0,0,0,0.5)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        zIndex: 50,
+      }}
+    >
+      <div
+        style={{
+          background: "white",
+          borderRadius: 12,
+          padding: 24,
+          maxWidth: 400,
+          width: "100%",
+          boxShadow: "0 20px 60px rgba(0,0,0,0.3)",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            marginBottom: 16,
+          }}
+        >
+          <h2
+            style={{
+              margin: 0,
+              fontSize: 18,
+              fontWeight: 600,
+            }}
+          >
+            تصدیق
+          </h2>
+          <button
+            onClick={onClose}
+            style={{
+              background: "none",
+              border: "none",
+              fontSize: 24,
+              cursor: "pointer",
+              padding: 0,
+              color: "#64748b",
+            }}
+          >
+            ×
+          </button>
+        </div>
+        <p
+          style={{
+            margin: 0,
+            fontSize: 14,
+            lineHeight: 1.6,
+            color: "#334155",
+          }}
+        >
+          کیا آپ یقینی ہیں کہ اگر آپ یہ تصدیق کر دیں تو موجودہ مہینے "{closingMonthLabel}" کا ریکارڈ بند ہو کر محفوظ ہو جائے گا اور نیا مہینہ "{nextMonthLabel}" شروع ہو جائے گا؟
+        </p >
+        <div
+          style={{
+            marginTop: 20,
+            display: "flex",
+            gap: 12,
+            justifyContent: "flex-end",
+          }}
+        >
+          <button
+            onClick={onClose}
+            style={{
+              padding: "8px 16px",
+              borderRadius: 8,
+              border: "1px solid #e2e8f0",
+              background: "white",
+              color: "#334155",
+              fontSize: 14,
+              fontWeight: 500,
+              cursor: "pointer",
+            }}
+          >
+            cancel
+          </button>
+          <button
+            onClick={onConfirm}
+            style={{
+              padding: "8px 16px",
+              borderRadius: 8,
+              background: "#10b981",
+              color: "white",
+              border: "none",
+              fontSize: 14,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            confirm
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

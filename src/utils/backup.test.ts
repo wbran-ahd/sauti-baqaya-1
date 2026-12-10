@@ -8,6 +8,59 @@ import {
 } from "./ledger";
 import { parseLedgerBackup } from "./backup";
 
+const DEMO_ENTRIES = [
+  {
+    id: "1",
+    type: "jama" as const,
+    title: "سعودیہ سے ماہانہ رقم منتقلی",
+    amount: 85000,
+    memberName: "بڑے بھائی (سعودیہ)",
+    dateTime: "20 نومبر، شام 4:15",
+    note: "گھر کے ماہانہ اخراجات اور راشن کے لیے بھیجے",
+    createdAtMs: 1700496900000,
+  },
+  {
+    id: "2",
+    type: "jama" as const,
+    title: "تنخواہ / ذاتی جمع",
+    amount: 65000,
+    memberName: "نبیل",
+    dateTime: "18 نومبر، دوپہر 1:30",
+    note: "اس مہینے کی تنخواہ میں سے گھر کے کھاتے میں جمع",
+    createdAtMs: 1700314200000,
+  },
+  {
+    id: "3",
+    type: "kharcha" as const,
+    title: "ماہانہ گروسری اور راشن",
+    amount: 24500,
+    memberName: "والد صاحب",
+    dateTime: "20 نومبر، شام 6:05",
+    note: "آٹا، چاول، گھی اور کچن کا سامان خریدا",
+    createdAtMs: 1700503500000,
+  },
+  {
+    id: "4",
+    type: "kharcha" as const,
+    title: "بجلی و گیس کے بل",
+    amount: 14800,
+    memberName: "چھوٹا بھائی",
+    dateTime: "19 نومبر، صبح 11:20",
+    note: "دیے گئے پیسوں میں سے گھر کے بل ادا کیے",
+    createdAtMs: 1700392800000,
+  },
+  {
+    id: "5",
+    type: "kharcha" as const,
+    title: "دوائیاں اور کلینک",
+    amount: 6200,
+    memberName: "وائف",
+    dateTime: "17 نومبر، رات 8:40",
+    note: "امی جان کی ماہانہ دوائیاں منگوائیں",
+    createdAtMs: 1700253600000,
+  },
+];
+
 const archive: ArchivedMonth = {
   id: "2026-10-1",
   monthKey: "2026-10",
@@ -16,7 +69,7 @@ const archive: ArchivedMonth = {
   totalKharcha: 4000,
   closingBaqi: 6000,
   entriesCount: 1,
-  entries: [INITIAL_ENTRIES[0]],
+  entries: [DEMO_ENTRIES[0]],
   archivedAtMs: 1761955200000,
   archivedDateText: "1 نومبر، شام 6:00",
 };
@@ -26,7 +79,7 @@ test("a JSON backup built by buildLedgerBackupJson restores exactly", () => {
     "2026-11",
     "نومبر 2026",
     50000,
-    INITIAL_ENTRIES,
+    DEMO_ENTRIES,
     INITIAL_MEMBERS,
     [archive]
   );
@@ -38,14 +91,14 @@ test("a JSON backup built by buildLedgerBackupJson restores exactly", () => {
   assert.equal(result.data.monthKey, "2026-11");
   assert.equal(result.data.monthLabel, "نومبر 2026");
   assert.equal(result.data.monthlyBudget, 50000);
-  assert.equal(result.data.entries.length, INITIAL_ENTRIES.length);
+  assert.equal(result.data.entries.length, DEMO_ENTRIES.length);
   assert.deepEqual(
     result.data.entries.map((e) => e.id),
-    INITIAL_ENTRIES.map((e) => e.id)
+    DEMO_ENTRIES.map((e) => e.id)
   );
   assert.deepEqual(
     result.data.entries.map((e) => e.amount),
-    INITIAL_ENTRIES.map((e) => e.amount)
+    DEMO_ENTRIES.map((e) => e.amount)
   );
   assert.equal(result.data.totals.totalBaqi, 104500);
   assert.equal(result.data.members.length, INITIAL_MEMBERS.length);

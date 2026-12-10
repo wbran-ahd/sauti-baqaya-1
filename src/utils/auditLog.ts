@@ -14,6 +14,7 @@ export type AuditAction =
   | "member.toggle-active"
   | "member.delete"
   | "archive.rollover"
+  | "archive.rollover.blocked"
   | "backup.import"
   | "budget.update"
   | "agent.preview"
