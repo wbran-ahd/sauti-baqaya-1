@@ -83,15 +83,17 @@ test("a corrupted JSON backup is rejected without touching the ledger", async ({
 }) => {
   await page.goto("/");
 
+  // لیجر کی حالت خراب فائل سے پہلے محفوظ کریں۔
+  const readEntries = () =>
+    page.evaluate(() => localStorage.getItem("sb_local_entries_v1"));
+  const before = await readEntries();
+
   await page
     .locator('input[aria-label="JSON بیک اپ فائل منتخب کریں"]')
     .setInputFiles(rawBackupFile("{ this is not json"));
 
   await expect(page.getByText(/JSON فائل درست نہیں/)).toBeVisible();
 
-  // لیجر نہیں بدلا: ab بھی اصل پانچ demo اندراجات ہی موجود ہیں۔
-  const stored = await page.evaluate(() =>
-    JSON.parse(localStorage.getItem("sb_local_entries_v1") || "null")
-  );
-  expect(stored === null || stored[0]?.id === "1").toBe(true);
+  // لیجر نہیں بدلا: محفوظ اندراجات ویسے ہی رہتے ہیں۔
+  expect(await readEntries()).toBe(before);
 });
