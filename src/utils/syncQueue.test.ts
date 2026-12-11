@@ -12,6 +12,8 @@ import {
   canonicalJson,
   isPayloadIntact,
   PAYLOAD_MISMATCH_ERROR,
+  appendSyncHistory,
+  formatRelativeUrduTime,
 } from "./syncQueue";
 
 test("enqueue is idempotent by key", () => {
@@ -110,4 +112,24 @@ test("reconcile idempotent marks confirmed done", () => {
   const q = enqueueSyncMutation([], item);
   const reconciled = reconcileIdempotent(q, ["k"]);
   assert.equal(reconciled[0].status, "done");
+});
+
+test("relative urdu time describes the last sync", () => {
+  assert.equal(formatRelativeUrduTime(null), "کبھی نہیں");
+  assert.equal(formatRelativeUrduTime(1000, 1000 + 30_000), "ابھی");
+  assert.equal(formatRelativeUrduTime(1000, 1000 + 5 * 60_000), "5 منٹ پہلے");
+  assert.equal(formatRelativeUrduTime(1000, 1000 + 3 * 3_600_000), "3 گھنٹے پہلے");
+  assert.equal(formatRelativeUrduTime(1000, 1000 + 2 * 86_400_000), "2 دن پہلے");
+});
+
+test("sync history keeps newest first and respects the limit", () => {
+  const first = appendSyncHistory([], { id: "a", collection: "entries", operation: "create", at: 1 });
+  const second = appendSyncHistory(first, { id: "b", collection: "members", operation: "update", at: 2 });
+  assert.deepEqual(second.map((e) => e.id), ["b", "a"]);
+  let history = second;
+  for (let i = 0; i < 25; i++) {
+    history = appendSyncHistory(history, { id: `x${i}`, collection: "entries", operation: "create", at: i });
+  }
+  assert.equal(history.length, 20);
+  assert.equal(history[0].id, "x24");
 });

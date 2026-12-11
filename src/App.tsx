@@ -14,7 +14,7 @@ import {
   updateDoc,
   writeBatch,
 } from "firebase/firestore";
-import { Mic, ShieldAlert, WifiOff } from "lucide-react";
+import { History, Mic, Share2, ShieldAlert, WifiOff } from "lucide-react";
 import {
   auth,
   db,
@@ -37,6 +37,7 @@ import {
   buildGrantClaim,
   buildLedgerBackupJson,
   buildReportText,
+  buildWhatsAppShareUrl,
   computeMemberBreakdown,
   computeTotals,
   createEntryId,
@@ -71,6 +72,9 @@ const BackupPreviewModal = lazy(() =>
 const AuditLogModal = lazy(() =>
   import("./components/AuditLogModal").then((m) => ({ default: m.AuditLogModal }))
 );
+const SyncTimelineModal = lazy(() =>
+  import("./components/SyncTimelineModal").then((m) => ({ default: m.SyncTimelineModal }))
+);
 const QrScannerPanel = lazy(() =>
   import("./components/QrScannerPanel").then((m) => ({ default: m.QrScannerPanel }))
 );
@@ -97,9 +101,12 @@ import {
   writeAuditLogToStorage,
 } from "./utils/auditLog";
 import {
+  SyncHistoryEvent,
   SyncQueueItem,
+  appendSyncHistory,
   createSyncQueueItem,
   enqueueSyncMutation,
+  formatRelativeUrduTime,
   getNextPendingItem,
   hasPendingWork,
   isPayloadIntact,
@@ -206,6 +213,8 @@ const STORAGE_KEYS = {
   budget: "sb_local_budget_v1",
   memberSession: "sb_active_member_session_v1",
   revoked: "sb_member_revoked_v1",
+  lastSync: "sb_last_sync_v1",
+  syncHistory: "sb_sync_history_v1",
 };
 
 function readLocalArray<T>(key: string, fallback: T[]): T[] {
@@ -282,6 +291,16 @@ function readLocalBudget(): number {
     return Number.isFinite(num) && num >= 0 ? Math.round(num) : 0;
   } catch {
     return 0;
+  }
+}
+
+function readLocalSyncAt(): number | null {
+  try {
+    if (typeof window === "undefined") return null;
+    const num = Number(window.localStorage.getItem(STORAGE_KEYS.lastSync));
+    return Number.isFinite(num) && num > 0 ? num : null;
+  } catch {
+    return null;
   }
 }
 
@@ -440,6 +459,14 @@ export default function App() {
   const [syncQueue, setSyncQueue] = useState<SyncQueueItem[]>(() =>
     readSyncQueueFromStorage("sb_sync_queue_v1")
   );
+  // «آخری سنک» ٹائم لائن: آخری کامیاب سنک کا وقت + حالیہ سنک شدہ تبدیلیاں
+  const [lastSyncAt, setLastSyncAt] = useState<number | null>(() =>
+    readLocalSyncAt()
+  );
+  const [syncHistory, setSyncHistory] = useState<SyncHistoryEvent[]>(() =>
+    readLocalArray<SyncHistoryEvent>(STORAGE_KEYS.syncHistory, [])
+  );
+  const [isSyncTimelineOpen, setIsSyncTimelineOpen] = useState(false);
   const [backupPreview, setBackupPreview] = useState<ReturnType<
     typeof previewLedgerBackup
   > | null>(null);
@@ -604,6 +631,20 @@ export default function App() {
   }, [syncQueue]);
 
   useEffect(() => {
+    writeLocalJson(STORAGE_KEYS.syncHistory, syncHistory);
+  }, [syncHistory]);
+
+  useEffect(() => {
+    try {
+      if (typeof window !== "undefined" && lastSyncAt) {
+        window.localStorage.setItem(STORAGE_KEYS.lastSync, String(lastSyncAt));
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [lastSyncAt]);
+
+  useEffect(() => {
     try {
       if (typeof window !== "undefined") {
         if (activeMemberSession) {
@@ -714,6 +755,10 @@ export default function App() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (isSyncTimelineOpen) {
+          setIsSyncTimelineOpen(false);
+          return;
+        }
         if (selectedQrMember) {
           setSelectedQrMember(null);
           return;
@@ -747,6 +792,7 @@ export default function App() {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [
+    isSyncTimelineOpen,
     selectedQrMember,
     isMembersModalOpen,
     isMicOpen,
@@ -1034,6 +1080,59 @@ export default function App() {
       showToast("رپورٹ ڈاؤن لوڈ کرنے میں مسئلہ پیش آیا۔");
     }
   };
+
+  // ایک ٹیپ رپورٹ شیئر: کھلا ٹیب ہو تو اس کی رپورٹ، ورنہ ماہ کا مکمل خلاصہ
+  const shareReportContent = useMemo(
+    () => buildReportText(activeTab || "baqi", currentMonthLabel, entries),
+    [activeTab, currentMonthLabel, entries]
+  );
+  const shareReportUrl = useMemo(
+    () => buildWhatsAppShareUrl(shareReportContent),
+    [shareReportContent]
+  );
+  // موبائل پر نیٹو شیئر شیٹ؛ دستیاب نہ ہو تو لنک خود واٹس ایپ کھولتا ہے
+  const handleShareReport = useCallback(
+    async (event: React.MouseEvent<HTMLAnchorElement>) => {
+      if (!activePermissions.canDownloadReport) {
+        event.preventDefault();
+        showToast("آپ کو رپورٹ شیئر کرنے کی اجازت نہیں ہے۔");
+        return;
+      }
+      if (
+        typeof navigator !== "undefined" &&
+        typeof navigator.share === "function"
+      ) {
+        event.preventDefault();
+        try {
+          await navigator.share({
+            title: "صوتی بقیہ — ماہانہ رپورٹ",
+            text: shareReportContent,
+          });
+          showToast("رپورٹ شیئر ہو گئی۔");
+        } catch (error) {
+          if ((error as { name?: string })?.name !== "AbortError") {
+            window.open(
+              shareReportUrl,
+              "_blank",
+              "noopener,noreferrer"
+            );
+          }
+        }
+      }
+    },
+    [activePermissions, shareReportContent, shareReportUrl, showToast]
+  );
+
+  // ناکام قطار آئٹمز دوبارہ کوشش کے لیے واپس قطار میں
+  const handleRetrySyncQueue = useCallback(() => {
+    setSyncQueue((prev) =>
+      prev.map((q) =>
+        q.status === "failed" && q.lastError !== PAYLOAD_MISMATCH_ERROR
+          ? { ...q, status: "pending", lastError: undefined }
+          : q
+      )
+    );
+  }, []);
 
   const handleSaveMonthlyBudget = async (budget: number) => {
     if (!isAdminMode) return;
@@ -2531,6 +2630,16 @@ export default function App() {
           );
         }
         if (!cancelled) {
+          const syncedAt = Date.now();
+          setLastSyncAt(syncedAt);
+          setSyncHistory((prev) =>
+            appendSyncHistory(prev, {
+              id: item.id,
+              collection: item.collection,
+              operation: item.operation,
+              at: syncedAt,
+            })
+          );
           setSyncQueue((prev) =>
             markSyncItemStatus(prev, item.id, "done")
           );
@@ -2612,16 +2721,53 @@ export default function App() {
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-2">
+          {activePermissions.canDownloadReport && (
+            <a
+              href={shareReportUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleShareReport(e);
+              }}
+              title="ایک ٹیپ رپورٹ شیئر کریں"
+              aria-label="ایک ٹیپ رپورٹ شیئر کریں"
+              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-900 hover:bg-slate-800 text-white border border-slate-900 text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <Share2 className="w-3 h-3" />
+              <span className="hidden sm:inline">شیئر</span>
+            </a>
+          )}
           {!isOnline && (
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100/90 text-amber-900 border border-amber-200 text-[11px] font-semibold whitespace-nowrap">
               <WifiOff className="w-3 h-3" />
               <span>آف لائن</span>
             </span>
           )}
-          {isFeatureEnabled("offlineSyncQueue") && syncQueue.length > 0 && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-100/90 text-sky-900 border border-sky-200 text-[11px] font-semibold whitespace-nowrap">
-              <span>سنک قطار: {syncQueue.length}</span>
-            </span>
+          {isFeatureEnabled("offlineSyncQueue") && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsSyncTimelineOpen(true);
+              }}
+              title="آف لائن قطار اور آخری سنک کی ٹائم لائن دیکھیں"
+              aria-label="آف لائن قطار اور آخری سنک کی ٹائم لائن دیکھیں"
+              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                syncQueue.length > 0
+                  ? "bg-sky-100/90 text-sky-900 border-sky-200 hover:bg-sky-100"
+                  : "bg-white/40 text-slate-600 border-white/50 hover:bg-white/60"
+              }`}
+            >
+              <History className="w-3 h-3" />
+              <span>
+                {syncQueue.length > 0
+                  ? `سنک قطار: ${syncQueue.length}`
+                  : lastSyncAt
+                    ? `آخری سنک: ${formatRelativeUrduTime(lastSyncAt)}`
+                    : "سنک ٹائم لائن"}
+              </span>
+            </button>
           )}
           {monthlyBudget > 0 && totalKharcha >= Math.round(monthlyBudget * 0.9) && (
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-100/90 text-rose-900 border border-rose-200 text-[11px] font-semibold whitespace-nowrap">
@@ -3045,6 +3191,20 @@ export default function App() {
             isOpen={isAuditLogOpen}
             entries={auditLogEntries}
             onClose={() => setIsAuditLogOpen(false)}
+          />
+        </Suspense>
+      )}
+
+      {isSyncTimelineOpen && (
+        <Suspense fallback={null}>
+          <SyncTimelineModal
+            isOpen={isSyncTimelineOpen}
+            queue={syncQueue}
+            history={syncHistory}
+            lastSyncAt={lastSyncAt}
+            isOnline={isOnline}
+            onRetry={handleRetrySyncQueue}
+            onClose={() => setIsSyncTimelineOpen(false)}
           />
         </Suspense>
       )}

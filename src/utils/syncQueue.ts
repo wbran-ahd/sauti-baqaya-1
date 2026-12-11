@@ -187,3 +187,36 @@ export function writeSyncQueueToStorage(
     // ignore storage errors
   }
 }
+
+/** «آخری سنک» ٹائم لائن کے لیے حالیہ کامیاب سنک کا ریکارڈ۔ */
+export interface SyncHistoryEvent {
+  id: string;
+  collection: string;
+  operation: SyncOperationType;
+  at: number;
+}
+
+/** نیا واقعہ سب سے اوپر، پرانا نیچے؛ فہرست مقررہ حد تک محدود۔ */
+export function appendSyncHistory(
+  history: SyncHistoryEvent[],
+  event: SyncHistoryEvent,
+  limit = 20
+): SyncHistoryEvent[] {
+  return [event, ...history.filter((h) => h.id !== event.id)].slice(0, limit);
+}
+
+/** مختصر اردو نسبتاً وقت: «ابھی»، «5 منٹ پہلے»، «2 گھنٹے پہلے»۔ */
+export function formatRelativeUrduTime(
+  timestamp: number | null | undefined,
+  now: number = Date.now()
+): string {
+  if (typeof timestamp !== "number" || !Number.isFinite(timestamp) || timestamp <= 0) {
+    return "کبھی نہیں";
+  }
+  const minutes = Math.floor(Math.max(0, now - timestamp) / 60000);
+  if (minutes < 1) return "ابھی";
+  if (minutes < 60) return `${minutes} منٹ پہلے`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} گھنٹے پہلے`;
+  return `${Math.floor(hours / 24)} دن پہلے`;
+}

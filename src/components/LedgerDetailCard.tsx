@@ -13,7 +13,6 @@ import {
   ChevronDown,
   Download,
   Upload,
-  Sparkles,
 } from "lucide-react";
 import {
   ArchivedMonth,
@@ -27,6 +26,11 @@ import {
   formatPKR,
   parseArchiveEntries,
 } from "../utils/ledger";
+import {
+  BaqiWalletCoinsIcon,
+  JamaBundleHandIcon,
+  KharchaTransferHandsIcon,
+} from "./SketchIcons";
 
 interface LedgerDetailCardProps {
   activeTab: "jama" | "kharcha" | "baqi";
@@ -72,6 +76,20 @@ const TAB_META = {
   },
   baqi: {
     cardHeader: "بقایا پیسوں کا حساب",
+  },
+} as const;
+
+// ہر ٹیب کا اپنا خالی حالت: صارف کو معلوم ہو کہ یہاں کیا درج ہوتا ہے
+const EMPTY_STATE = {
+  jama: {
+    title: "ابھی کوئی جمع درج نہیں",
+    hint: "گھر میں آنے والی رقم مائیک سے بولیں یا خود شامل کریں تاکہ ماہ کا حساب مکمل رہے۔",
+    cta: "پہلی جمع درج کریں",
+  },
+  kharcha: {
+    title: "ابھی کوئی خرچ درج نہیں",
+    hint: "راشن، بجلی کا بل یا کوئی بھی خرچ مائیک سے بولیں — خودکار طور پر درج ہو جائے گا۔",
+    cta: "پہلا خرچ درج کریں",
   },
 } as const;
 
@@ -366,6 +384,29 @@ export function LedgerDetailCard({
 
           {activeTab === "baqi" ? (
             <div className="mt-5 space-y-2.5">
+              {allEntries.length === 0 && (
+                <div className="rounded-2xl border border-dashed border-slate-200 bg-white/60 px-4 py-6 text-center space-y-2">
+                  <div className="mx-auto h-12 flex items-center justify-center opacity-85">
+                    <BaqiWalletCoinsIcon className="w-16 h-12" />
+                  </div>
+                  <p className="text-xs sm:text-sm font-semibold text-slate-700">
+                    ابھی کوئی حساب نہیں
+                  </p>
+                  <p className="text-[11px] text-slate-500 leading-6 max-w-xs mx-auto">
+                    جمع اور خرچ درج ہوں گے تو بقایا خودبخود یہاں دکھائی دے گا۔
+                  </p>
+                  {canAddInCurrentTab && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenManualAdd("jama")}
+                      className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      پہلا اندراج کریں
+                    </button>
+                  )}
+                </div>
+              )}
               <div className="rounded-2xl bg-slate-100/80 p-3.5 flex items-center justify-between">
                 <span className="text-xs sm:text-sm text-slate-600">
                   ٹوٹل جمع پیسے
@@ -601,17 +642,36 @@ export function LedgerDetailCard({
           ) : (
             <div className="mt-4 space-y-2.5 max-h-[300px] overflow-y-auto pl-1">
               {filteredEntries.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-slate-200 bg-white/60 px-4 py-8 text-center space-y-2.5">
-                  <div className="mx-auto w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center">
-                    <Sparkles className="w-4 h-4 text-slate-500" />
+                <div className="rounded-2xl border border-dashed border-slate-200 bg-white/60 px-4 py-7 text-center space-y-2.5">
+                  <div className="mx-auto h-12 flex items-center justify-center opacity-85">
+                    {activeTab === "jama" ? (
+                      <JamaBundleHandIcon className="w-16 h-12" />
+                    ) : (
+                      <KharchaTransferHandsIcon className="w-16 h-12" />
+                    )}
                   </div>
-                  <p className="text-xs sm:text-sm text-slate-500 leading-6">
+                  <p className="text-xs sm:text-sm font-semibold text-slate-700">
                     {searchQuery || memberFilter !== "all"
-                      ? "تلاش یا فلٹر کے مطابق کوئی اندراج نہیں ملا۔"
-                      : "ابھی اس حصے میں کوئی اندراج نہیں — مائیک دبا کر بولیں یا نیچے سے شامل کریں۔"}
+                      ? "کوئی نتیجہ نہیں ملا"
+                      : EMPTY_STATE[activeTab].title}
                   </p>
-                  {!searchQuery &&
-                    memberFilter === "all" &&
+                  <p className="text-[11px] sm:text-xs text-slate-500 leading-6 max-w-xs mx-auto">
+                    {searchQuery || memberFilter !== "all"
+                      ? "تلاش یا فلٹر بدل کر دوبارہ دیکھیں۔"
+                      : EMPTY_STATE[activeTab].hint}
+                  </p>
+                  {searchQuery || memberFilter !== "all" ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSearchChange("");
+                        onMemberFilterChange("all");
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold border border-slate-200/80 transition-colors cursor-pointer"
+                    >
+                      فلٹر صاف کریں
+                    </button>
+                  ) : (
                     canAddInCurrentTab && (
                       <button
                         type="button"
@@ -623,9 +683,10 @@ export function LedgerDetailCard({
                         className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        پہلا اندراج کریں
+                        {EMPTY_STATE[activeTab].cta}
                       </button>
-                    )}
+                    )
+                  )}
                 </div>
               ) : (
                 filteredEntries.map((item) => (
