@@ -13,6 +13,7 @@ import {
   ChevronDown,
   Download,
   Upload,
+  Sparkles,
 } from "lucide-react";
 import {
   ArchivedMonth,
@@ -324,7 +325,8 @@ export function LedgerDetailCard({
                   {activeTab === "jama" ? "ٹوٹل جمع پیسے" : "ٹوٹل خرچ پیسے"}
                 </span>
                 <span
-                  className={`text-sm sm:text-base font-semibold ${
+                  dir="ltr"
+                  className={`sb-num text-sm sm:text-base font-semibold ${
                     activeTab === "jama" ? "text-emerald-700" : "text-rose-700"
                   }`}
                 >
@@ -368,7 +370,7 @@ export function LedgerDetailCard({
                 <span className="text-xs sm:text-sm text-slate-600">
                   ٹوٹل جمع پیسے
                 </span>
-                <span className="text-sm font-semibold text-emerald-700">
+                <span dir="ltr" className="sb-num text-sm font-semibold text-emerald-700">
                   {formatPKR(totalJama)}
                 </span>
               </div>
@@ -377,7 +379,7 @@ export function LedgerDetailCard({
                 <span className="text-xs sm:text-sm text-slate-600">
                   ٹوٹل خرچ پیسے
                 </span>
-                <span className="text-sm font-semibold text-rose-700">
+                <span dir="ltr" className="sb-num text-sm font-semibold text-rose-700">
                   {formatPKR(totalKharcha)}
                 </span>
               </div>
@@ -391,7 +393,7 @@ export function LedgerDetailCard({
                     جمع پیسے منفی خرچ پیسے
                   </div>
                 </div>
-                <div className="text-lg sm:text-xl font-semibold tracking-tight">
+                <div dir="ltr" className="sb-num text-lg sm:text-xl font-semibold tracking-tight">
                   {formatPKR(totalBaqi)}
                 </div>
               </div>
@@ -599,10 +601,31 @@ export function LedgerDetailCard({
           ) : (
             <div className="mt-4 space-y-2.5 max-h-[300px] overflow-y-auto pl-1">
               {filteredEntries.length === 0 ? (
-                <div className="py-8 text-center text-xs sm:text-sm text-slate-400">
-                  {searchQuery || memberFilter !== "all"
-                    ? "تلاش یا فلٹر کے مطابق کوئی اندراج نہیں ملا۔"
-                    : "ابھی اس حصے میں کوئی اندراج نہیں۔ نیچے مائیک دبا کر بولیں!"}
+                <div className="rounded-2xl border border-dashed border-slate-200 bg-white/60 px-4 py-8 text-center space-y-2.5">
+                  <div className="mx-auto w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center">
+                    <Sparkles className="w-4 h-4 text-slate-500" />
+                  </div>
+                  <p className="text-xs sm:text-sm text-slate-500 leading-6">
+                    {searchQuery || memberFilter !== "all"
+                      ? "تلاش یا فلٹر کے مطابق کوئی اندراج نہیں ملا۔"
+                      : "ابھی اس حصے میں کوئی اندراج نہیں — مائیک دبا کر بولیں یا نیچے سے شامل کریں۔"}
+                  </p>
+                  {!searchQuery &&
+                    memberFilter === "all" &&
+                    canAddInCurrentTab && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenManualAdd(
+                            activeTab === "kharcha" ? "kharcha" : "jama"
+                          )
+                        }
+                        className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        پہلا اندراج کریں
+                      </button>
+                    )}
                 </div>
               ) : (
                 filteredEntries.map((item) => (
@@ -620,7 +643,8 @@ export function LedgerDetailCard({
                         </p>
                       </div>
                       <div
-                        className={`text-xs sm:text-sm font-semibold shrink-0 ${
+                        dir="ltr"
+                        className={`sb-num text-xs sm:text-sm font-semibold shrink-0 ${
                           item.type === "jama"
                             ? "text-emerald-700"
                             : "text-rose-700"

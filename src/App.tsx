@@ -57,6 +57,7 @@ import {
   KharchaTransferHandsIcon,
 } from "./components/SketchIcons";
 import { LedgerDetailCard } from "./components/LedgerDetailCard";
+import { MonthlyOverview } from "./components/MonthlyOverview";
 import {
   FamilyMembersModal,
   ManualAddModal,
@@ -997,6 +998,18 @@ export default function App() {
         : [],
     [activeTab, entries, searchQuery, memberFilter]
   );
+
+  const handleOpenManualAdd = (defaultType: EntryType) => {
+    setEditingEntryId(null);
+    setNewType(defaultType);
+    setNewTitle("");
+    setNewAmount("");
+    setNewNote("");
+    if (activeMemberSession) {
+      setNewMember(activeMemberSession.memberName);
+    }
+    setIsAddModalOpen(true);
+  };
 
   const handleDownloadReport = (tabType: "jama" | "kharcha" | "baqi") => {
     if (!activePermissions.canDownloadReport) {
@@ -2558,18 +2571,14 @@ export default function App() {
         paddingRight: "env(safe-area-inset-right)",
       }}
     >
-      {/* نرم محیطی روشنی کے شیڈز */}
+      {/* نرم محیطی روشنی کے شیڈز (کم طاقت والے فونز پر ہلکے رکھنے کے لیے دو ہی کافی) */}
       <div
-        className="pointer-events-none absolute -top-32 right-1/4 h-96 w-96 rounded-full opacity-55 blur-3xl transition-transform duration-700"
+        className="pointer-events-none absolute -top-32 right-1/4 h-96 w-96 rounded-full opacity-55 blur-2xl"
         style={{ background: "rgba(255, 255, 255, 0.62)" }}
       />
       <div
-        className="pointer-events-none absolute bottom-0 left-1/4 h-96 w-96 rounded-full opacity-50 blur-3xl transition-transform duration-700"
+        className="pointer-events-none absolute bottom-0 left-1/4 h-96 w-96 rounded-full opacity-50 blur-2xl"
         style={{ background: "rgba(226, 208, 198, 0.72)" }}
-      />
-      <div
-        className="pointer-events-none absolute top-1/3 left-1/2 -translate-x-1/2 h-72 w-72 rounded-full opacity-30 blur-3xl"
-        style={{ background: "rgba(219, 234, 254, 0.45)" }}
       />
 
       {/* اسٹیٹس بار: کلک کرنے پر فیملی ممبران / QR کوڈ پینل کھلتا ہے */}
@@ -2602,20 +2611,20 @@ export default function App() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           {!isOnline && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100/90 text-amber-900 border border-amber-200 text-[11px] font-semibold">
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100/90 text-amber-900 border border-amber-200 text-[11px] font-semibold whitespace-nowrap">
               <WifiOff className="w-3 h-3" />
               <span>آف لائن</span>
             </span>
           )}
           {isFeatureEnabled("offlineSyncQueue") && syncQueue.length > 0 && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-100/90 text-sky-900 border border-sky-200 text-[11px] font-semibold">
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-100/90 text-sky-900 border border-sky-200 text-[11px] font-semibold whitespace-nowrap">
               <span>سنک قطار: {syncQueue.length}</span>
             </span>
           )}
           {monthlyBudget > 0 && totalKharcha >= Math.round(monthlyBudget * 0.9) && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-100/90 text-rose-900 border border-rose-200 text-[11px] font-semibold">
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-100/90 text-rose-900 border border-rose-200 text-[11px] font-semibold whitespace-nowrap">
               <span>
                 {totalKharcha >= monthlyBudget
                   ? "ماہانہ خرچ حد پار"
@@ -2623,7 +2632,7 @@ export default function App() {
               </span>
             </span>
           )}
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/40 backdrop-blur-xs border border-white/50 text-[11px] font-semibold text-slate-600">
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/40 backdrop-blur-xs border border-white/50 text-[11px] font-semibold text-slate-600 whitespace-nowrap">
             {user && user.emailVerified ? "کلاؤڈ سنک" : "لوکل محفوظ"}
           </span>
           {isFeatureEnabled("auditLog") && (
@@ -2633,14 +2642,14 @@ export default function App() {
                 e.stopPropagation();
                 setIsAuditLogOpen(true);
               }}
-              className="px-2.5 py-0.5 rounded-full bg-white/40 backdrop-blur-xs border border-white/50 text-[11px] font-semibold text-slate-600 hover:bg-white/60 cursor-pointer"
+              className="px-2.5 py-0.5 rounded-full bg-white/40 backdrop-blur-xs border border-white/50 text-[11px] font-semibold text-slate-600 hover:bg-white/60 cursor-pointer whitespace-nowrap"
             >
               آڈٹ لاگ
             </button>
           )}
           <div
             dir="ltr"
-            className="tracking-wide font-semibold text-slate-600 px-2.5 py-0.5 rounded-full bg-white/40 backdrop-blur-xs border border-white/50"
+            className="hidden sm:block tracking-wide font-semibold text-slate-600 px-2.5 py-0.5 rounded-full bg-white/40 backdrop-blur-xs border border-white/50 whitespace-nowrap"
           >
             {currentDateText || "25/11/2026"}
           </div>
@@ -2769,6 +2778,22 @@ export default function App() {
               )}
             </nav>
 
+            {/* کسی ٹیب کے منتخب نہ ہونے پر خالی جگہ کی بجائے ماہ کا فوری خلاصہ */}
+            {!activeTab && (
+              <MonthlyOverview
+                monthLabel={currentMonthLabel}
+                totalJama={totalJama}
+                totalKharcha={totalKharcha}
+                totalBaqi={totalBaqi}
+                monthlyBudget={monthlyBudget}
+                entries={entries}
+                permissions={activePermissions}
+                onSelectTab={handleSelectTab}
+                onStartVoice={startVoiceRecording}
+                onOpenManualAdd={handleOpenManualAdd}
+              />
+            )}
+
             {activeTab && (
               <LedgerDetailCard
                 activeTab={activeTab}
@@ -2802,17 +2827,7 @@ export default function App() {
                 onDownloadArchive={handleDownloadArchivedMonth}
                 onExportJson={handleExportJson}
                 onImportJson={() => backupFileInputRef.current?.click()}
-                onOpenManualAdd={(defaultType) => {
-                  setEditingEntryId(null);
-                  setNewType(defaultType);
-                  setNewTitle("");
-                  setNewAmount("");
-                  setNewNote("");
-                  if (activeMemberSession) {
-                    setNewMember(activeMemberSession.memberName);
-                  }
-                  setIsAddModalOpen(true);
-                }}
+                onOpenManualAdd={handleOpenManualAdd}
               />
             )}
           </main>

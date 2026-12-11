@@ -63,3 +63,41 @@ body {
   background-size: 260% 100%;
   animation: sbAuraDrift 7s ease-in-out infinite alternate;
 }
+
+/* قیمتوں اور اعداد کے لیے یکساں چوڑائی — رقم بدلنے پر لے آؤٹ نہیں ہلتا */
+.sb-num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+@keyframes sbFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.sb-fade-up {
+  animation: sbFadeUp 0.32s ease-out both;
+}
+
+/* حرکت کم کرنے کی ترجیح رکھنے والے صارفین کے لیے اینیمیشنز بند */
+@media (prefers-reduced-motion: reduce) {
+  .sb-aura-line,
+  .sb-aura-glow,
+  .sb-fade-up {
+    animation: none;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
