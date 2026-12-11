@@ -26,7 +26,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Firestore emulator پر rules ٹیسٹ — ڈیپلائے سے پہلے لازمی گیٹ۔
+  test-rules:
+    name: Firestore rules tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Firestore rules tests (emulator)
+        run: npm run test:rules
+
   deploy-rules:
+    needs: test-rules
     runs-on: ubuntu-latest
     env:
       FIREBASE_RULES_PROJECT_ID: family-ai-management

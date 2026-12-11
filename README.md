@@ -194,7 +194,7 @@ cp .env.example .env.local   # اختیاری
 | `npm run clean` | `dist` اور `server.js` ہٹانا |
 | `npm run lint` | `tsc --noEmit` ٹائپ چیک |
 | `npm run test:unit` | 17 یونٹ ٹیسٹ فائلیں (ledger، rollover، backup، sync، intelligence وغیرہ) |
-| `npm run test:e2e` | Playwright براؤزر ٹیسٹ (ممبر فلو، بیک اپ ریسٹور) |
+| `npm run test:e2e` | Playwright براؤزر ٹیسٹ (ممبر فلو، بیک اپ ریسٹور، اجازتیں اور رسائی کا خاتمہ) |
 | `npm run test:e2e:browserless` | Browserless managed browser پر Playwright (ٹوکن درکار) |
 | `npm run test:rules` | Firestore rules ٹیسٹ (emulator + JDK 21+) |
 | `npm test` | `test:unit` + `test:rules` |
@@ -208,6 +208,7 @@ cp .env.example .env.local   # اختیاری
 
 - **یونٹ:** `src/utils/*.test.ts` — منطق، رول اوور، بیک اپ، قطار، کیٹیگریز
 - **E2E:** `test/e2e/*.spec.ts` — Playwright، مقامی `chromium` project (`npm run dev -- --port 4173` خود اٹھتا ہے)
+  - `member-permissions.spec.ts` — ممبر اجازتیں (`canAddKharcha`، `canUseVoice`، `canDownloadReport`، ترمیم/حذف) اور رسائی کا خاتمہ (revocation)
 - **Rules:** `test/rules/firestore.rules.test.ts` — emulator پر "dirty dozen" payloads
 - **Browserless (اختیاری):** `test/e2e/browserless.spec.ts` — `BROWSERLESS_TOKEN` نہ ہو تو خود skip
 
@@ -215,13 +216,15 @@ cp .env.example .env.local   # اختیاری
 
 | ورک فلو | کیا چلاتا ہے |
 | --- | --- |
-| `.github/workflows/ci.yml` | `npm run lint` (`tsc --noEmit`)، `npm run test:unit`، `npm run build` |
+| `.github/workflows/ci.yml` — job «Lint, unit tests and build» | `npm run lint` (`tsc --noEmit`)، `npm run test:unit`، `npm run build` |
+| `.github/workflows/ci.yml` — job «Firestore rules tests» | `npm run test:rules` (Firestore emulator + JDK 21) |
 | `.github/workflows/e2e.yml` | `npm run test:e2e` (Chromium) — ناکامی پر `test-results/` artifact اپلوڈ ہوتا ہے |
 
-- دونوں ورک فلو ہر `pull_request` پر خود چلتے ہیں اور Actions سے دستی (`workflow_dispatch`) بھی چلائے جا سکتے ہیں۔
+- یہ ورک فلو ہر `pull_request` پر خود چلتے ہیں اور Actions سے دستی (`workflow_dispatch`) بھی چلائے جا سکتے ہیں۔
 - کوئی secret درکار نہیں؛ Node ورژن `.nvmrc` (24) سے آتا ہے۔
 - Node 24 پر `npm ci` بغیر `EBADENGINE` وارننگ کے مکمل ہوتا ہے۔
-- `npm run test:rules` PR CI میں شامل نہیں، کیونکہ اس کے لیے JDK 21+ درکار ہے — اسے مقامی طور پر یا `main` پر rules ڈیپلائے سے پہلے چلائیں۔
+- `npm run test:rules` PR CI میں شامل ہے؛ ریپو میں JDK نہ ہو تو یہ مقامی طور پر نہیں چلے گا، مگر CI میں ہر PR پر چلتا ہے۔
+- `.github/workflows/deploy-rules.yml` میں «Firestore rules tests» job ڈیپلو سے **پہلے** چلتا ہے؛ ناکام ہونے پر rules ڈیپلائے نہیں ہوتے۔
 
 ---
 

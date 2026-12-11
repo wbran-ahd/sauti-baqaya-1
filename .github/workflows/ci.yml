@@ -1,8 +1,10 @@
 name: CI (lint, unit tests, build)
 
-# ہر pull request پر TypeScript ٹائپ چیک، یونٹ ٹیسٹ اور پروڈکشن بلڈ چلاتا ہے،
-# تاکہ خراب بلڈ یا ناکام یونٹ ٹیسٹ main تک نہ پہنچیں۔
+# ہر pull request پر TypeScript ٹائپ چیک، یونٹ ٹیسٹ، پروڈکشن بلڈ اور
+# Firestore rules ٹیسٹ (emulator) چلاتا ہے، تاکہ خراب بلڈ، ناکام ٹیسٹ یا
+# کمزور rules main تک نہ پہنچیں۔
 # کوئی secret درکار نہیں۔ Node ورژن `.nvmrc` سے آتا ہے (24)۔
+# rules ٹیسٹ کے لیے JDK 21 درکار ہے (Firestore emulator کی شرط)۔
 
 on:
   pull_request:
@@ -40,3 +42,28 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  rules:
+    name: Firestore rules tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      # Firestore emulator (security rules tests) needs JDK 21+۔
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Firestore rules tests (emulator)
+        run: npm run test:rules
