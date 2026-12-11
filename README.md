@@ -68,6 +68,7 @@
 ├─ firestore.rules               # سیکیورٹی رولز
 ├─ security_spec.md               # سیکیورٹی spec + "dirty dozen" payloads
 ├─ metadata.json                  # ایپ میٹاڈیٹا (mic/camera اجازتیں)
+├─ .nvmrc                         # Node 24 (CI اور مقامی ترتیب)
 ├─ playwright.config.ts           # E2E کنفیگ (chromium + browserless projects)
 ├─ public/                        # PWA آئیکنز، icon.svg
 ├─ scripts/with-pwlibs.sh         # Playwright لائبریری wrapper
@@ -104,7 +105,11 @@
 ├─ test/
 │  ├─ e2e/                        # Playwright specs (member flow، backup، browserless)
 │  └─ rules/                      # Firestore rules tests
-└─ .github/workflows/deploy-firebase-hosting.yml
+└─ .github/workflows/
+   ├─ ci.yml                      # PR: tsc، یونٹ ٹیسٹ، build
+   ├─ e2e.yml                     # PR: Playwright (chromium)
+   ├─ deploy-firebase-hosting.yml # main push: Firebase Hosting
+   └─ deploy-rules.yml            # main push: Firestore rules
 ```
 
 ---
@@ -124,7 +129,8 @@ npm run build
 npm run preview
 ```
 
-- Node **20+** مطلوب ہے (CI میں Node 20 استعمال ہوتا ہے)۔
+- Node **24** مطلوب ہے۔ ریپو میں `.nvmrc` موجود ہے: `nvm use` (یا `nvm install` پھر `nvm use`)۔
+- CI (تمام ورک فلو) بھی وہی ورژن `.nvmrc` سے لیتا ہے، تاکہ مقامی اور CI ماحول ایک جیسے رہیں۔
 - `npm install` کی بجائے `npm ci` ترجیحی ہے تاکہ `package-lock.json` برقرار رہے۔
 
 ### Firebase کنفیگریشن
@@ -187,7 +193,7 @@ cp .env.example .env.local   # اختیاری
 | `npm run preview` | بلڈ شدہ ایپ کا مقامی پریویو |
 | `npm run clean` | `dist` اور `server.js` ہٹانا |
 | `npm run lint` | `tsc --noEmit` ٹائپ چیک |
-| `npm run test:unit` | 11 یونٹ ٹیسٹ فائلیں (ledger، rollover، backup، sync، intelligence وغیرہ) |
+| `npm run test:unit` | 17 یونٹ ٹیسٹ فائلیں (ledger، rollover، backup، sync، intelligence وغیرہ) |
 | `npm run test:e2e` | Playwright براؤزر ٹیسٹ (ممبر فلو، بیک اپ ریسٹور) |
 | `npm run test:e2e:browserless` | Browserless managed browser پر Playwright (ٹوکن درکار) |
 | `npm run test:rules` | Firestore rules ٹیسٹ (emulator + JDK 21+) |
@@ -204,6 +210,18 @@ cp .env.example .env.local   # اختیاری
 - **E2E:** `test/e2e/*.spec.ts` — Playwright، مقامی `chromium` project (`npm run dev -- --port 4173` خود اٹھتا ہے)
 - **Rules:** `test/rules/firestore.rules.test.ts` — emulator پر "dirty dozen" payloads
 - **Browserless (اختیاری):** `test/e2e/browserless.spec.ts` — `BROWSERLESS_TOKEN` نہ ہو تو خود skip
+
+### CI چیکس (ہر pull request پر)
+
+| ورک فلو | کیا چلاتا ہے |
+| --- | --- |
+| `.github/workflows/ci.yml` | `npm run lint` (`tsc --noEmit`)، `npm run test:unit`، `npm run build` |
+| `.github/workflows/e2e.yml` | `npm run test:e2e` (Chromium) — ناکامی پر `test-results/` artifact اپلوڈ ہوتا ہے |
+
+- دونوں ورک فلو ہر `pull_request` پر خود چلتے ہیں اور Actions سے دستی (`workflow_dispatch`) بھی چلائے جا سکتے ہیں۔
+- کوئی secret درکار نہیں؛ Node ورژن `.nvmrc` (24) سے آتا ہے۔
+- Node 24 پر `npm ci` بغیر `EBADENGINE` وارننگ کے مکمل ہوتا ہے۔
+- `npm run test:rules` PR CI میں شامل نہیں، کیونکہ اس کے لیے JDK 21+ درکار ہے — اسے مقامی طور پر یا `main` پر rules ڈیپلائے سے پہلے چلائیں۔
 
 ---
 
