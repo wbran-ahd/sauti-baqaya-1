@@ -1,0 +1,323 @@
+import { useState } from "react";
+import type { Dispatch, RefObject, SetStateAction } from "react";
+import { User as FirebaseUser } from "firebase/auth";
+import {
+  deleteDoc,
+  doc,
+  serverTimestamp,
+  updateDoc,
+  writeBatch,
+} from "firebase/firestore";
+import { db, OperationType } from "../firebase";
+import {
+  ArchivedMonth,
+  FamilyMember,
+  LedgerEntry,
+  MemberPermissions,
+  buildArchivedMonthReportText,
+  buildLedgerBackupJson,
+  buildReportText,
+} from "../utils/ledger";
+import { MAX_BACKUP_FILE_BYTES, parseLedgerBackup, previewLedgerBackup } from "../utils/backup";
+import { clearSessionContext } from "../utils/sessionContext";
+import { downloadTextFile } from "../utils/fileDownload";
+import type { AuditAction } from "../utils/auditLog";
+
+export interface UseBackupTransferArgs {
+  user: FirebaseUser | null;
+  isAdminMode: boolean;
+  activePermissions: MemberPermissions;
+  entries: LedgerEntry[];
+  setEntries: Dispatch<SetStateAction<LedgerEntry[]>>;
+  members: FamilyMember[];
+  setMembers: Dispatch<SetStateAction<FamilyMember[]>>;
+  archivedMonths: ArchivedMonth[];
+  setArchivedMonths: Dispatch<SetStateAction<ArchivedMonth[]>>;
+  activeMonthKey: string;
+  setActiveMonthKey: Dispatch<SetStateAction<string>>;
+  currentMonthLabel: string;
+  setCurrentMonthLabel: Dispatch<SetStateAction<string>>;
+  monthlyBudget: number;
+  setMonthlyBudget: Dispatch<SetStateAction<number>>;
+  setSelectedArchiveId: Dispatch<SetStateAction<string | null>>;
+  setCardKey: Dispatch<SetStateAction<number>>;
+  backupFileInputRef: RefObject<HTMLInputElement | null>;
+  showToast: (message: string) => void;
+  reportFirestoreError: (
+    error: unknown,
+    operationType: OperationType,
+    path: string | null
+  ) => void;
+  logAudit: (action: AuditAction, target?: string, details?: string) => void;
+}
+
+type ReportTabType = "jama" | "kharcha" | "baqi";
+
+/**
+ * Report downloads, JSON backup export / import and archive deletion.
+ */
+export function useBackupTransfer({
+  user,
+  isAdminMode,
+  activePermissions,
+  entries,
+  setEntries,
+  members,
+  setMembers,
+  archivedMonths,
+  setArchivedMonths,
+  activeMonthKey,
+  setActiveMonthKey,
+  currentMonthLabel,
+  setCurrentMonthLabel,
+  monthlyBudget,
+  setMonthlyBudget,
+  setSelectedArchiveId,
+  setCardKey,
+  backupFileInputRef,
+  showToast,
+  reportFirestoreError,
+  logAudit,
+}: UseBackupTransferArgs) {
+  const [backupPreview, setBackupPreview] = useState<ReturnType<
+    typeof previewLedgerBackup
+  > | null>(null);
+  const [isBackupPreviewOpen, setIsBackupPreviewOpen] = useState(false);
+  const [backupPreviewRawText, setBackupPreviewRawText] = useState("");
+
+  const handleDownloadReport = (tabType: ReportTabType) => {
+    if (!activePermissions.canDownloadReport) {
+      showToast("آپ کو رپورٹ ڈاؤن لوڈ کرنے کی اجازت نہیں ہے۔");
+      return;
+    }
+    try {
+      const content = buildReportText(tabType, currentMonthLabel, entries);
+      downloadTextFile(
+        "\uFEFF" + content,
+        `Sauti-Baqaya-${tabType || "report"}.txt`,
+        "text/plain;charset=utf-8"
+      );
+      showToast("رپورٹ فائل آپ کے موبائل/کمپیوٹر میں ڈاؤن لوڈ ہو گئی ہے!");
+    } catch {
+      showToast("رپورٹ ڈاؤن لوڈ کرنے میں مسئلہ پیش آیا۔");
+    }
+  };
+
+  const handleDownloadArchivedMonth = (archive: ArchivedMonth) => {
+    if (!activePermissions.canDownloadReport) return;
+    try {
+      const content = buildArchivedMonthReportText(archive);
+      downloadTextFile(
+        "\uFEFF" + content,
+        `Sauti-Baqaya-Archive-${archive.monthLabel}.txt`,
+        "text/plain;charset=utf-8"
+      );
+      showToast(`${archive.monthLabel} کا محفوظ ریکارڈ ڈاؤن لوڈ ہو گیا!`);
+    } catch {
+      showToast("محفوظ ریکارڈ ڈاؤن لوڈ کرنے میں مسئلہ آیا۔");
+    }
+  };
+
+  const handleExportJson = () => {
+    if (!activePermissions.canDownloadReport) {
+      showToast("آپ کو ڈیٹا Export کرنے کی اجازت نہیں ہے۔");
+      return;
+    }
+    try {
+      const jsonData = buildLedgerBackupJson(
+        activeMonthKey,
+        currentMonthLabel,
+        monthlyBudget,
+        entries,
+        members,
+        archivedMonths
+      );
+      const timestamp = new Date().toISOString().slice(0, 10);
+      downloadTextFile(
+        jsonData,
+        `Sauti-Baqaya-Backup-${timestamp}.json`,
+        "application/json;charset=utf-8"
+      );
+      showToast("مکمل ڈیٹا کا JSON بیک اپ ڈاؤن لوڈ ہو گیا!");
+    } catch {
+      showToast("JSON Export کرنے میں مسئلہ آیا۔");
+    }
+  };
+
+  const handleImportJsonFile = async (file: File) => {
+    if (!activePermissions.canDownloadReport || !isAdminMode) {
+      showToast("آپ کو بیک اپ بحال کرنے کی اجازت نہیں ہے۔");
+      return;
+    }
+    if (file.size > MAX_BACKUP_FILE_BYTES) {
+      showToast("بیک اپ فائل بہت بڑی ہے (حد 5 MB)۔");
+      return;
+    }
+
+    let rawText = "";
+    try {
+      rawText = await file.text();
+    } catch {
+      showToast("بیک اپ فائل پڑھنے میں مسئلہ آیا۔");
+      return;
+    }
+
+    const preview = previewLedgerBackup(
+      rawText,
+      entries.map((e) => e.id),
+      members.map((m) => m.id)
+    );
+    setBackupPreview(preview);
+    setBackupPreviewRawText(rawText);
+    if (!preview.ok) {
+      showToast(preview.error || "بیک اپ پریویو ناکام");
+      return;
+    }
+    setIsBackupPreviewOpen(true);
+  };
+
+  const handleConfirmBackupImport = async () => {
+    setIsBackupPreviewOpen(false);
+    await performBackupImport(backupPreviewRawText);
+  };
+
+  // JSON بیک اپ بحال کریں: پہلے فائل کی مکمل جانچ/صفائی، پھر لوکل state
+  // اور (سائن اِن ہوں تو) کلاؤڈ میں setDoc۔ موجودہ UI/ڈیزائن نہیں بدلتا۔
+  const performBackupImport = async (rawText: string) => {
+    const parsed = parseLedgerBackup(rawText);
+    if (!parsed.ok) {
+      showToast(parsed.error);
+      return;
+    }
+    const restored = parsed.data;
+
+    setEntries(restored.entries);
+    clearSessionContext();
+    setMembers(restored.members.length > 0 ? restored.members : members);
+    setArchivedMonths(restored.archivedMonths.slice(0, 12));
+    setActiveMonthKey(restored.monthKey);
+    setCurrentMonthLabel(restored.monthLabel);
+    setMonthlyBudget(restored.monthlyBudget);
+    setSelectedArchiveId(null);
+    setCardKey((prev) => prev + 1);
+
+    if (user && user.emailVerified) {
+      const familyId = user.uid;
+      try {
+        await updateDoc(doc(db, "families", familyId), {
+          activeMonthKey: restored.monthKey,
+          activeMonthLabel: restored.monthLabel,
+          monthlyBudget: restored.monthlyBudget,
+          updatedAt: serverTimestamp(),
+        });
+
+        // Entries: split into batches of 500 (Firestore writeBatch limit)
+        const entryBatchSize = 500;
+        for (let start = 0; start < restored.entries.length; start += entryBatchSize) {
+          const batch = writeBatch(db);
+          const chunk = restored.entries.slice(start, start + entryBatchSize);
+          for (const item of chunk) {
+            batch.set(
+              doc(db, "families", familyId, "entries", item.id),
+              {
+                ...item,
+                ownerUid: familyId,
+                createdAt: serverTimestamp(),
+              }
+            );
+          }
+          await batch.commit();
+        }
+
+        // Members: single batch (max 100, well under 500 limit)
+        if (restored.members.length > 0) {
+          const memberBatch = writeBatch(db);
+          for (const member of restored.members) {
+            memberBatch.set(
+              doc(db, "families", familyId, "members", member.id),
+              {
+                ...member,
+                ownerUid: familyId,
+                createdAt: serverTimestamp(),
+              }
+            );
+          }
+          await memberBatch.commit();
+        }
+
+        // Archives: single batch (max 24, well under 500 limit)
+        if (restored.archivedMonths.length > 0) {
+          const archiveBatch = writeBatch(db);
+          for (const archiveRecord of restored.archivedMonths) {
+            archiveBatch.set(
+              doc(db, "families", familyId, "archives", archiveRecord.id),
+              {
+                ...archiveRecord,
+                ownerUid: familyId,
+                createdAt: serverTimestamp(),
+              }
+            );
+          }
+          await archiveBatch.commit();
+        }
+      } catch (error) {
+        reportFirestoreError(
+          error,
+          OperationType.WRITE,
+          `families/${familyId}`
+        );
+        showToast(
+          `بیک اپ کا کلاؤڈ سنک مکمل نہیں ہو سکا — تمام معلومات مقامی طور پر موجود ہیں، آپ دوبارہ کوشش کر سکتے ہیں۔`
+        );
+        return;
+      }
+    }
+
+    logAudit(
+      "backup.import",
+      restored.monthKey,
+      `${restored.entries.length} entries, ${restored.members.length} members`
+    );
+    showToast(
+      `بیک اپ بحال ہو گیا — ${restored.entries.length} اندراجات، ${restored.members.length} ممبران۔`
+    );
+  };
+
+  const handleDeleteArchive = async (archiveId: string) => {
+    if (!isAdminMode) {
+      showToast("آپ کو محفوظ ریکارڈ حذف کرنے کی اجازت نہیں ہے۔");
+      return;
+    }
+    if (user && user.emailVerified) {
+      try {
+        await deleteDoc(doc(db, "families", user.uid, "archives", archiveId));
+        setArchivedMonths((prev) => prev.filter((a) => a.id !== archiveId));
+        showToast("محفوظ ریکارڈ ختم کر دیا گیا۔");
+      } catch (error) {
+        reportFirestoreError(
+          error,
+          OperationType.DELETE,
+          `families/${user.uid}/archives/${archiveId}`
+        );
+        return;
+      }
+    }
+  };
+
+  const openBackupPicker = () => {
+    backupFileInputRef.current?.click();
+  };
+
+  return {
+    backupPreview,
+    isBackupPreviewOpen,
+    setIsBackupPreviewOpen,
+    handleDownloadReport,
+    handleDownloadArchivedMonth,
+    handleExportJson,
+    handleImportJsonFile,
+    handleConfirmBackupImport,
+    handleDeleteArchive,
+    openBackupPicker,
+  };
+}

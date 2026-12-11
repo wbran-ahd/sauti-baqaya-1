@@ -1,55 +1,17 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense, lazy } from "react";
-import { User as FirebaseUser, onAuthStateChanged } from "firebase/auth";
-import {
-  collection,
-  doc,
-  setDoc,
-  deleteDoc,
-  onSnapshot,
-  getDocs,
-  getDoc,
-  query,
-  where,
-  serverTimestamp,
-  updateDoc,
-  writeBatch,
-} from "firebase/firestore";
+import { useState, useEffect, useRef, useCallback, useMemo, Suspense, lazy } from "react";
 import { Mic, ShieldAlert, WifiOff } from "lucide-react";
-import {
-  auth,
-  db,
-  testConnection,
-  signInWithGoogle,
-  signOutUser,
-  OperationType,
-  classifyFirestoreError,
-} from "./firebase";
+import { db, testConnection, OperationType } from "./firebase";
+import { doc, serverTimestamp, updateDoc } from "firebase/firestore";
 import {
   ADMIN_PERMISSIONS,
-  ArchivedMonth,
   DEFAULT_MEMBER_PERMISSIONS,
-  EntryType,
   FAMILY_MEMBERS,
-  FamilyMember,
-  LedgerEntry,
   MemberPermissions,
-  buildArchivedMonthReportText,
-  buildGrantClaim,
-  buildLedgerBackupJson,
-  buildReportText,
   computeMemberBreakdown,
   computeTotals,
-  createEntryId,
-  createInviteCode,
-  decodeQrPayload,
   filterEntries,
-  formatEntryTimestamp,
   formatPKR,
-  getNextMonthKeyAndLabel,
-  getSystemCurrentMonthInfo,
   normalizePermissions,
-  parseVoiceCommand,
-  sanitizeText,
 } from "./utils/ledger";
 import {
   BaqiWalletCoinsIcon,
@@ -75,440 +37,123 @@ const QrScannerPanel = lazy(() =>
 );
 import { useOnlineStatus, usePWAInstall } from "./hooks/usePWA";
 import { useFamilyCloudSync } from "./hooks/useFamilyCloudSync";
-import type { ActiveMemberSession } from "./hooks/useFamilyCloudSync";
 import { useLedgerPanelState } from "./hooks/useLedgerPanelState";
-import {
-  MonthlyRolloverIO,
-  performMonthlyArchiveAndRollover as runMonthlyArchiveRollover,
-  rolloverIdempotencyKey,
-} from "./utils/rollover";
-import { MAX_BACKUP_FILE_BYTES, parseLedgerBackup, previewLedgerBackup } from "./utils/backup";
+import { useToast } from "./hooks/useToast";
+import { useCloudErrorNotice } from "./hooks/useCloudErrorNotice";
+import { useAuthSession } from "./hooks/useAuthSession";
+import { useLedgerStore } from "./hooks/useLedgerStore";
+import { useMemberSession } from "./hooks/useMemberSession";
+import { useAuditLog } from "./hooks/useAuditLog";
+import { useOfflineSyncQueue } from "./hooks/useOfflineSyncQueue";
+import { useMonthlyRollover } from "./hooks/useMonthlyRollover";
+import { useEntryForm } from "./hooks/useEntryForm";
+import { useEntryActions } from "./hooks/useEntryActions";
+import { useMemberActions } from "./hooks/useMemberActions";
+import { useBackupTransfer } from "./hooks/useBackupTransfer";
+import { useVoiceAssistant } from "./hooks/useVoiceAssistant";
 import { isFeatureEnabled } from "./utils/featureFlags";
 import { initObservability } from "./utils/observability";
-import {
-  AUDIT_COLLECTION,
-  AuditLogEntry,
-  appendAuditLog,
-  buildAuditDocumentId,
-  buildAuditRemotePayload,
-  createAuditEntry,
-  readAuditLogFromStorage,
-  writeAuditLogToStorage,
-} from "./utils/auditLog";
-import {
-  SyncQueueItem,
-  createSyncQueueItem,
-  enqueueSyncMutation,
-  getNextPendingItem,
-  hasPendingWork,
-  isPayloadIntact,
-  markSyncItemStatus,
-  PAYLOAD_MISMATCH_ERROR,
-  pruneCompleted,
-  readSyncQueueFromStorage,
-  writeSyncQueueToStorage,
-} from "./utils/syncQueue";
-import {
-  getTranscriptionHub,
-  type VoiceTranscriptSegment,
-} from "./utils/transcriptionHub";
-import {
-  isSecureAudioContext,
-  logMicFailure,
-  mapSpeechRecognitionError,
-  micMessage,
-  probeMicrophoneDevice,
-  readMicrophonePermission,
-} from "./utils/microphone";
-import {
-  parseUtterance,
-} from "./utils/intentRouter";
-import {
-  type ParsedUtterance,
-  type AuditAction,
-} from "./utils/intelligence";
-import {
-  assistantAnswer,
-  buildBusinessSummary,
-  agentPreviewFromUtterance,
-} from "./utils/intelligenceRuntime";
-import { resolveTimeframe } from "./utils/intentRouter";
-import {
-  chooseBestAlternative,
-  normalizeVoiceText,
-} from "./utils/urduNormalizer";
-import { bestLabelMatch } from "./utils/fuzzyMatch";
-import { SMART_CATEGORIES } from "./utils/smartCategories";
-import {
-  clearSessionContext,
-  recordSessionTurn,
-  rememberSavedEntry,
-  resolveSessionReference,
-} from "./utils/sessionContext";
-import {
-  buildConfirmationPrompt,
-  buildEntryDraft,
-  checkPendingConfirmation,
-  fingerprintLedger,
-  isAffirmativeUtterance,
-  isNegativeUtterance,
-  type PendingConfirmation,
-} from "./utils/confirmationGuard";
-
-interface SpeechRecognitionAlternativeLike {
-  transcript: string;
-}
-
-interface SpeechRecognitionResultLike {
-  isFinal?: boolean;
-  [index: number]: SpeechRecognitionAlternativeLike;
-}
-
-interface SpeechRecognitionEventLike {
-  resultIndex: number;
-  results: ArrayLike<SpeechRecognitionResultLike>;
-}
-
-interface SpeechRecognitionErrorEventLike {
-  error?: string;
-  message?: string;
-}
-
-interface SpeechRecognitionInstance {
-  lang: string;
-  interimResults: boolean;
-  maxAlternatives: number;
-  onstart: (() => void) | null;
-  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
-  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
-interface SpeechRecognitionConstructor {
-  new (): SpeechRecognitionInstance;
-}
-
-declare global {
-  interface Window {
-    SpeechRecognition?: SpeechRecognitionConstructor;
-    webkitSpeechRecognition?: SpeechRecognitionConstructor;
-  }
-}
-
-const STORAGE_KEYS = {
-  entries: "sb_local_entries_v1",
-  members: "sb_local_members_v1",
-  archives: "sb_local_archives_v1",
-  monthMeta: "sb_local_month_meta_v1",
-  budget: "sb_local_budget_v1",
-  memberSession: "sb_active_member_session_v1",
-  revoked: "sb_member_revoked_v1",
-};
-
-function readLocalArray<T>(key: string, fallback: T[]): T[] {
-  try {
-    if (typeof window === "undefined") return fallback;
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as T[]) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function readLocalMonthMeta(
-  key: string,
-  fallback: { monthKey: string; label: string }
-): { monthKey: string; label: string } {
-  try {
-    if (typeof window === "undefined") return fallback;
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<{
-      monthKey: string;
-      label: string;
-    }> | null;
-    if (
-      parsed &&
-      typeof parsed === "object" &&
-      typeof parsed.monthKey === "string" &&
-      parsed.monthKey.trim() &&
-      typeof parsed.label === "string" &&
-      parsed.label.trim()
-    ) {
-      return { monthKey: parsed.monthKey, label: parsed.label };
-    }
-    return fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function readLocalMemberSession(): ActiveMemberSession | null {
-  try {
-    if (typeof window === "undefined") return null;
-    const raw = window.localStorage.getItem(STORAGE_KEYS.memberSession);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<ActiveMemberSession> | null;
-    if (
-      parsed &&
-      typeof parsed.memberId === "string" &&
-      typeof parsed.memberName === "string" &&
-      typeof parsed.inviteCode === "string"
-    ) {
-      return {
-        memberId: parsed.memberId,
-        memberName: parsed.memberName,
-        inviteCode: parsed.inviteCode,
-        familyId: typeof parsed.familyId === "string" ? parsed.familyId : undefined,
-        permissions: normalizePermissions(parsed.permissions),
-      };
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-function readLocalBudget(): number {
-  try {
-    if (typeof window === "undefined") return 0;
-    const raw = window.localStorage.getItem(STORAGE_KEYS.budget);
-    const num = Number(raw);
-    return Number.isFinite(num) && num >= 0 ? Math.round(num) : 0;
-  } catch {
-    return 0;
-  }
-}
-
-function readLocalRevoked(): boolean {
-  try {
-    if (typeof window === "undefined") return false;
-    return window.localStorage.getItem(STORAGE_KEYS.revoked) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function writeLocalJson(key: string, value: unknown): void {
-  try {
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem(key, JSON.stringify(value));
-    }
-  } catch {
-    // ignore storage errors
-  }
-}
+import { copyTextToClipboard } from "./utils/fileDownload";
+import type { EntryDraft } from "./utils/confirmationGuard";
 
 export default function App() {
   const isOnline = useOnlineStatus();
   const { isInstallable, isIOS, promptInstall } = usePWAInstall();
 
-  const [isMemberOnboardingUrl, setIsMemberOnboardingUrl] = useState<boolean>(
-    () => {
-      if (typeof window === "undefined") return false;
-      return new URLSearchParams(window.location.search).get("mode") === "member";
-    }
-  );
-
   const panelState = useLedgerPanelState();
   const activeTab = panelState.activeTab;
   const setActiveTab = panelState.setActiveTab;
-  const [entries, setEntries] = useState<LedgerEntry[]>(() =>
-    readLocalArray<LedgerEntry>(STORAGE_KEYS.entries, [])
-  );
-
-  // فیملی ممبران، اختیارات اور QR کوڈ رسائی اسٹیٹ
-  const [members, setMembers] = useState<FamilyMember[]>(() =>
-    readLocalArray<FamilyMember>(STORAGE_KEYS.members, []).map(
-      (m) => ({
-        ...m,
-        permissions: normalizePermissions(
-          m.permissions,
-          m.role === "ایڈمن" ? ADMIN_PERMISSIONS : DEFAULT_MEMBER_PERMISSIONS
-        ),
-      })
-    )
-  );
-  const isMembersModalOpen = panelState.isMembersModalOpen;
-  const setIsMembersModalOpen = panelState.setIsMembersModalOpen;
-  const selectedQrMember = panelState.selectedQrMember;
-  const setSelectedQrMember = panelState.setSelectedQrMember;
-  const [newMemberName, setNewMemberName] = useState("");
-  const [newMemberPermissions, setNewMemberPermissions] =
-    useState<MemberPermissions>({ ...DEFAULT_MEMBER_PERMISSIONS });
-  const [activeMemberSession, setActiveMemberSession] =
-    useState<ActiveMemberSession | null>(() => readLocalMemberSession());
-  const [isCurrentUserRevoked, setIsCurrentUserRevoked] = useState<boolean>(
-    () => readLocalRevoked()
-  );
-
-  // تلاش، فلٹر اور ماہانہ بجٹ
-  const [searchQuery, setSearchQuery] = useState("");
-  const [memberFilter, setMemberFilter] = useState("all");
-  const [monthlyBudget, setMonthlyBudget] = useState<number>(() =>
-    readLocalBudget()
-  );
-
-  // Firebase Auth اسٹیٹ اور محفوظ ErrorBoundary برج
-  const [user, setUser] = useState<FirebaseUser | null>(null);
-  // خودکار ماہانہ رول اوور صرف اُس وقت چلے جب Firebase سیشن بحال ہو چکا ہو اور
-  // کلاؤڈ مہینہ/اندراجات آ چکے ہوں؛ ورنہ صرف پرانا لوکل مہینہ آرکائیو ہو کر
-  // کلاؤڈ کا مہینہ کبھی آگے نہیں بڑھتا۔
-  const [isAuthReady, setIsAuthReady] = useState(false);
-  const [isCloudFamilyReady, setIsCloudFamilyReady] = useState(false);
-  const [isCloudEntriesReady, setIsCloudEntriesReady] = useState(false);
-  const seededUidRef = useRef<string | null>(null);
-  const autoRolloverCheckedRef = useRef(false);
-
-  const initialMonth = getSystemCurrentMonthInfo();
-  const savedMonthMeta = readLocalMonthMeta(
-    STORAGE_KEYS.monthMeta,
-    initialMonth
-  );
-
-  const [activeMonthKey, setActiveMonthKey] = useState<string>(
-    savedMonthMeta.monthKey
-  );
-  const [currentMonthLabel, setCurrentMonthLabel] = useState<string>(
-    savedMonthMeta.label
-  );
-  const [archivedMonths, setArchivedMonths] = useState<ArchivedMonth[]>(() =>
-    readLocalArray<ArchivedMonth>(STORAGE_KEYS.archives, [])
-  );
-  const [selectedArchiveId, setSelectedArchiveId] = useState<string | null>(
-    null
-  );
-
   const cardKey = panelState.cardKey;
   const setCardKey = panelState.setCardKey;
   const isAnimating = panelState.isAnimating;
   const setIsAnimating = panelState.setIsAnimating;
-
-  // وائس / مائیک اوورلے اسٹیٹ
   const isMicOpen = panelState.isMicOpen;
   const setIsMicOpen = panelState.setIsMicOpen;
-  const [isListening, setIsListening] = useState(false);
-  const [voiceTranscript, setVoiceTranscript] = useState("");
-  const [voiceFeedback, setVoiceFeedback] = useState("");
-  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
-  // ہر مائیک سیشن کا نمبر: پرانے async جوابات نئے سیشن کا پیغام نہ بدلیں۔
-  const micSessionRef = useRef(0);
-
-  // تصدیق موڈل اسٹیٹ (نیا مہینہ شروع کرنے کی تصدیق)
-  const [isConfirmRolloverModalOpen, setIsConfirmRolloverModalOpen] = useState(false);
-  const [pendingRolloverClosingLabel, setPendingRolloverClosingLabel] = useState("");
-  const [pendingRolloverNextLabel, setPendingRolloverNextLabel] = useState("");
-
-  // دستی اندراج اور ترمیم موڈل اسٹیٹ
   const isAddModalOpen = panelState.isAddModalOpen;
   const setIsAddModalOpen = panelState.setIsAddModalOpen;
-  const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
-  const [newType, setNewType] = useState<EntryType>("kharcha");
-  const [newMember, setNewMember] = useState(FAMILY_MEMBERS[0]);
-  const [newTitle, setNewTitle] = useState("");
-  const [newAmount, setNewAmount] = useState("");
-  const [newNote, setNewNote] = useState("");
+  const isMembersModalOpen = panelState.isMembersModalOpen;
+  const setIsMembersModalOpen = panelState.setIsMembersModalOpen;
+  const selectedQrMember = panelState.selectedQrMember;
+  const setSelectedQrMember = panelState.setSelectedQrMember;
 
-  // ٹوسٹ پیغام اور وقت
-  const [toastMessage, setToastMessage] = useState("");
-  // کلاؤڈ کی ناکامی مہلک نہیں: چھوٹا اردو نوٹس + دوبارہ کوشش کا راستہ
-  const [cloudErrorNotice, setCloudErrorNotice] = useState<{
-    message: string;
-    retryable: boolean;
-  } | null>(null);
-  // سنیپ شاٹ سبسکرپشن دوبارہ جوڑنے کے لیے کاؤنٹر (retry path)
-  const [cloudSyncNonce, setCloudSyncNonce] = useState(0);
-  // Google سائن اِن کے لیے Firebase میں شامل کرنے والا ہوسٹ (خرابی کی صورت میں)
-  const [googleDomainHint, setGoogleDomainHint] = useState("");
-  const [currentDateText, setCurrentDateText] = useState("");
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { toastMessage, showToast } = useToast();
+  const {
+    cloudErrorNotice,
+    setCloudErrorNotice,
+    cloudSyncNonce,
+    reportFirestoreError,
+    retryCloudSync,
+  } = useCloudErrorNotice();
+
   const transitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null
   );
-  // JSON بیک اپ بحال کرنے کے لیے چھپا ہوا فائل ان پٹ
+  const seededUidRef = useRef<string | null>(null);
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // آڈٹ لاگ + آف لائن سنک قطار (wired state)
-  const [auditLogEntries, setAuditLogEntries] = useState<AuditLogEntry[]>(() =>
-    readAuditLogFromStorage("sb_audit_log_v1")
-  );
-  const [syncQueue, setSyncQueue] = useState<SyncQueueItem[]>(() =>
-    readSyncQueueFromStorage("sb_sync_queue_v1")
-  );
-  const [backupPreview, setBackupPreview] = useState<ReturnType<
-    typeof previewLedgerBackup
-  > | null>(null);
-  const [isBackupPreviewOpen, setIsBackupPreviewOpen] = useState(false);
-  const [backupPreviewRawText, setBackupPreviewRawText] = useState("");
-  const [isAuditLogOpen, setIsAuditLogOpen] = useState(false);
-  const syncProcessingRef = useRef(false);
+  const {
+    user,
+    isAuthReady,
+    googleDomainHint,
+    setGoogleDomainHint,
+    handleGoogleSignIn,
+    handleGoogleSignOut,
+  } = useAuthSession(seededUidRef, showToast);
 
-  // صوتی-intelegece wiring (additive، بغیر UI/UX تبدیلی کے)
-  const transcriptionHub = useMemo(() => getTranscriptionHub(), []);
-  const pendingConfirmationRef = useRef<PendingConfirmation | null>(null);
-  const [voiceIntelligenceReply, setVoiceIntelligenceReply] = useState("");
+  const {
+    entries,
+    setEntries,
+    members,
+    setMembers,
+    activeMonthKey,
+    setActiveMonthKey,
+    currentMonthLabel,
+    setCurrentMonthLabel,
+    archivedMonths,
+    setArchivedMonths,
+    selectedArchiveId,
+    setSelectedArchiveId,
+    monthlyBudget,
+    setMonthlyBudget,
+  } = useLedgerStore({ user });
+
+  const {
+    isMemberOnboardingUrl,
+    activeMemberSession,
+    setActiveMemberSession,
+    isCurrentUserRevoked,
+    setIsCurrentUserRevoked,
+    handleQrDecoded,
+    handleExitMemberSession,
+    handleLeaveFamily,
+    handleOpenAdminMode,
+  } = useMemberSession({
+    user,
+    members,
+    setActiveTab,
+    setIsMicOpen,
+    setIsAddModalOpen,
+    setIsMembersModalOpen,
+    showToast,
+  });
+
+  const { auditLogEntries, logAudit } = useAuditLog({
+    user,
+    activeMemberSession,
+  });
+
+  const [isCloudFamilyReady, setIsCloudFamilyReady] = useState(false);
+  const [isCloudEntriesReady, setIsCloudEntriesReady] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [memberFilter, setMemberFilter] = useState("all");
+  const [newMemberName, setNewMemberName] = useState("");
+  const [newMemberPermissions, setNewMemberPermissions] =
+    useState<MemberPermissions>({ ...DEFAULT_MEMBER_PERMISSIONS });
+  const [isAuditLogOpen, setIsAuditLogOpen] = useState(false);
+  const [currentDateText, setCurrentDateText] = useState("");
 
   const isAdminMode = !activeMemberSession;
 
-  const actorName = useMemo(() => {
-    if (user?.email) return user.email;
-    if (activeMemberSession?.memberName) return activeMemberSession.memberName;
-    return "admin";
-  }, [user, activeMemberSession]);
-
-  const logAudit = useCallback(
-    (action: Parameters<typeof createAuditEntry>[0], target?: string, details?: string) => {
-      if (!isFeatureEnabled("auditLog")) return;
-      const entry = createAuditEntry(action, actorName, target, details);
-      setAuditLogEntries((prev) => appendAuditLog(prev, entry));
-
-      // مرحلہ 4: Firestore میں append-only آڈٹ (سرور ٹائم اسٹیمپ)۔
-      // ناکام ہو تو مقامی لاگ رہتا ہے، کوئی رکاوٹ نہیں۔
-      const familyId = activeMemberSession?.familyId || user?.uid || "";
-      if (user?.emailVerified && familyId) {
-        const payload = buildAuditRemotePayload(entry, user.uid);
-        // مقررہ ID: دوبارہ کوشش پر وہی دستاویز بنتی ہے، نئی نہیں۔
-        void setDoc(
-          doc(
-            db,
-            "families",
-            familyId,
-            AUDIT_COLLECTION,
-            buildAuditDocumentId(payload)
-          ),
-          { ...payload, createdAt: serverTimestamp() }
-        ).catch(() => {
-          // آف لائن یا اجازت نہ ہو تو خاموشی سے مقامی ریکارڈ پر اکتفا
-        });
-      }
-    },
-    [actorName, activeMemberSession, user]
-  );
-
-  const enqueueSync = useCallback(
-    (
-      operation: "create" | "update" | "delete",
-      collection: string,
-      documentId: string,
-      payload: unknown
-    ) => {
-      if (!isFeatureEnabled("offlineSyncQueue")) return;
-      const item = createSyncQueueItem({
-        id: createEntryId(),
-        idempotencyKey: `${collection}:${documentId}:${operation}`,
-        operation,
-        collection,
-        documentId,
-        payload,
-      });
-      setSyncQueue((prev) => enqueueSyncMutation(prev, item));
-    },
-    []
-  );
   const activePermissions: MemberPermissions = useMemo(() => {
     if (!activeMemberSession) return ADMIN_PERMISSIONS;
     return normalizePermissions(activeMemberSession.permissions);
@@ -527,138 +172,199 @@ export default function App() {
     return Array.from(names);
   }, [members]);
 
-  const showToast = useCallback((msg: string) => {
-    if (toastTimerRef.current) {
-      clearTimeout(toastTimerRef.current);
-    }
-    setToastMessage(sanitizeText(msg, 120));
-    toastTimerRef.current = setTimeout(() => {
-      setToastMessage("");
-    }, 3200);
-  }, []);
+  const { syncQueue, enqueueSync } = useOfflineSyncQueue({
+    isOnline,
+    user,
+    targetFamilyId,
+  });
 
-  // Firestore کی ناکامی اب پوری ایپ کو کریش نہیں کرتی: غلطی کی قسم معلوم کر کے
-  // صرف ایک غیر مہلک اردو نوٹس دکھایا جاتا ہے (اور ممکن ہو تو دوبارہ کوشش کا بٹن)۔
-  const reportFirestoreError = useCallback(
-    (error: unknown, operationType: OperationType, path: string | null) => {
-      const { message, retryable } = classifyFirestoreError(
-        error,
-        operationType,
-        path
-      );
-      setCloudErrorNotice((prev) =>
-        prev && prev.message === message ? prev : { message, retryable }
-      );
+  const {
+    handleStartNewMonthCarryForward,
+    confirmRollover,
+    closeRolloverModal,
+    isConfirmRolloverModalOpen,
+    pendingRolloverClosingLabel,
+    pendingRolloverNextLabel,
+  } = useMonthlyRollover({
+    user,
+    isAdminMode,
+    isAuthReady,
+    isCloudFamilyReady,
+    isCloudEntriesReady,
+    entries,
+    setEntries,
+    archivedMonths,
+    setArchivedMonths,
+    activeMonthKey,
+    setActiveMonthKey,
+    currentMonthLabel,
+    setCurrentMonthLabel,
+    setCardKey,
+    showToast,
+    reportFirestoreError,
+    logAudit,
+  });
+
+  const form = useEntryForm();
+  const {
+    editingEntryId,
+    setEditingEntryId,
+    newType,
+    setNewType,
+    newMember,
+    setNewMember,
+    newTitle,
+    setNewTitle,
+    newAmount,
+    setNewAmount,
+    newNote,
+    setNewNote,
+  } = form;
+
+  const fillEntryForm = useCallback(
+    (draft: EntryDraft | null) => {
+      setEditingEntryId(null);
+      if (draft) {
+        setNewType(draft.type);
+        setNewTitle(draft.title);
+        setNewAmount(String(draft.amount));
+        setNewNote(draft.note);
+      } else {
+        setNewType("kharcha");
+        setNewTitle("");
+        setNewAmount("");
+        setNewNote("");
+      }
+      if (activeMemberSession) {
+        setNewMember(activeMemberSession.memberName);
+      } else if (draft?.memberName && memberOptionsList.includes(draft.memberName)) {
+        setNewMember(draft.memberName);
+      }
+      setIsAddModalOpen(true);
     },
-    []
+    [activeMemberSession, memberOptionsList]
   );
 
-  // دوبارہ کوشش: نوٹس ہٹا کر کلاؤڈ سنیپ شاٹس/سبسکرپشنز نئے سرے سے جوڑ دیتا ہے۔
-  const retryCloudSync = useCallback(() => {
-    setCloudErrorNotice(null);
-    setCloudSyncNonce((nonce) => nonce + 1);
-  }, []);
+  const {
+    isListening,
+    voiceTranscript,
+    setVoiceTranscript,
+    voiceFeedback,
+    startVoiceRecording,
+    stopVoiceRecording,
+  } = useVoiceAssistant({
+    activePermissions,
+    activeMemberSession,
+    entries,
+    members,
+    archivedMonths,
+    memberOptionsList,
+    monthlyBudget,
+    activeMonthKey,
+    currentMonthLabel,
+    setIsMicOpen,
+    showToast,
+    logAudit,
+    navigation: {
+      fillEntryForm,
+      openMembersModal: () => setIsMembersModalOpen(true),
+      startNewMonth: handleStartNewMonthCarryForward,
+      openBackupPicker: () => backupFileInputRef.current?.click(),
+    },
+  });
 
-  // لوکل اسٹیٹ محفوظ رکھیں
-  useEffect(() => {
-    if (!user) writeLocalJson(STORAGE_KEYS.entries, entries);
-  }, [entries, user]);
+  const {
+    handleOpenEditEntry,
+    handleManualAddOrEdit,
+    handleDeleteEntry,
+    processAndSaveVoiceText,
+  } = useEntryActions({
+    user,
+    targetFamilyId,
+    activePermissions,
+    activeMemberSession,
+    form,
+    setEntries,
+    setActiveTab,
+    setCardKey,
+    setIsAddModalOpen,
+    setIsMicOpen,
+    stopVoiceRecording,
+    showToast,
+    reportFirestoreError,
+    logAudit,
+    enqueueSync,
+  });
 
-  useEffect(() => {
-    if (!user) writeLocalJson(STORAGE_KEYS.members, members);
-  }, [members, user]);
+  const {
+    backupPreview,
+    isBackupPreviewOpen,
+    setIsBackupPreviewOpen,
+    handleDownloadReport,
+    handleDownloadArchivedMonth,
+    handleExportJson,
+    handleImportJsonFile,
+    handleConfirmBackupImport,
+    handleDeleteArchive,
+  } = useBackupTransfer({
+    user,
+    isAdminMode,
+    activePermissions,
+    entries,
+    setEntries,
+    members,
+    setMembers,
+    archivedMonths,
+    setArchivedMonths,
+    activeMonthKey,
+    setActiveMonthKey,
+    currentMonthLabel,
+    setCurrentMonthLabel,
+    monthlyBudget,
+    setMonthlyBudget,
+    setSelectedArchiveId,
+    setCardKey,
+    backupFileInputRef,
+    showToast,
+    reportFirestoreError,
+    logAudit,
+  });
 
-  useEffect(() => {
-    if (!user) writeLocalJson(STORAGE_KEYS.archives, archivedMonths);
-  }, [archivedMonths, user]);
+  const {
+    handleAddFamilyMember,
+    handleUpdateMemberPermissions,
+    handleToggleMemberActive,
+    handleDeleteMember,
+  } = useMemberActions({
+    user,
+    setMembers,
+    newMemberName,
+    setNewMemberName,
+    newMemberPermissions,
+    selectedQrMember,
+    setSelectedQrMember,
+    showToast,
+    reportFirestoreError,
+    logAudit,
+    enqueueSync,
+  });
 
-  useEffect(() => {
-    if (!user) {
-      writeLocalJson(STORAGE_KEYS.monthMeta, {
-        monthKey: activeMonthKey,
-        label: currentMonthLabel,
-      });
-    }
-  }, [activeMonthKey, currentMonthLabel, user]);
+  const { totalJama, totalKharcha, totalBaqi } = useMemo(
+    () => computeTotals(entries),
+    [entries]
+  );
+  const memberBreakdown = useMemo(
+    () => computeMemberBreakdown(entries),
+    [entries]
+  );
 
-  useEffect(() => {
-    try {
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem(
-          STORAGE_KEYS.budget,
-          String(monthlyBudget)
-        );
-      }
-    } catch {
-      // ignore
-    }
-  }, [monthlyBudget]);
-
-  useEffect(() => {
-    writeAuditLogToStorage("sb_audit_log_v1", auditLogEntries);
-  }, [auditLogEntries]);
-
-  useEffect(() => {
-    writeSyncQueueToStorage(syncQueue, "sb_sync_queue_v1");
-  }, [syncQueue]);
-
-  useEffect(() => {
-    try {
-      if (typeof window !== "undefined") {
-        if (activeMemberSession) {
-          window.localStorage.setItem(
-            STORAGE_KEYS.memberSession,
-            JSON.stringify(activeMemberSession)
-          );
-        } else {
-          window.localStorage.removeItem(STORAGE_KEYS.memberSession);
-        }
-      }
-    } catch {
-      // ignore
-    }
-  }, [activeMemberSession]);
-
-  useEffect(() => {
-    try {
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem(
-          STORAGE_KEYS.revoked,
-          isCurrentUserRevoked ? "1" : "0"
-        );
-      }
-    } catch {
-      // ignore
-    }
-  }, [isCurrentUserRevoked]);
-
-  // لوکل موڈ میں بھی ممبر حذف یا معطل ہونے پر فوری طور پر ایپ بند کرنا
-  useEffect(() => {
-    if (!activeMemberSession || activeMemberSession.familyId) return;
-    const matched = members.find(
-      (m) =>
-        m.id === activeMemberSession.memberId ||
-        String(m.inviteCode || "").toUpperCase() ===
-          activeMemberSession.inviteCode.toUpperCase()
-    );
-    if (!matched || !matched.active) {
-      setIsCurrentUserRevoked(true);
-      setActiveTab(null);
-      setIsMicOpen(false);
-      setIsAddModalOpen(false);
-      setIsMembersModalOpen(false);
-      return;
-    }
-    const nextPerms = normalizePermissions(matched.permissions);
-    if (
-      JSON.stringify(nextPerms) !==
-      JSON.stringify(activeMemberSession.permissions)
-    ) {
-      setActiveMemberSession((prev) =>
-        prev ? { ...prev, permissions: nextPerms, memberName: matched.name } : prev
-      );
-    }
-  }, [members, activeMemberSession]);
+  const filteredEntries = useMemo(
+    () =>
+      activeTab && activeTab !== "baqi"
+        ? filterEntries(entries, activeTab, searchQuery, memberFilter)
+        : [],
+    [activeTab, entries, searchQuery, memberFilter]
+  );
 
   useEffect(() => {
     try {
@@ -685,15 +391,7 @@ export default function App() {
     const timer = setInterval(updateDateDisplay, 60000);
     return () => {
       clearInterval(timer);
-      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       if (transitionTimerRef.current) clearTimeout(transitionTimerRef.current);
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.stop();
-        } catch {
-          // ignore
-        }
-      }
     };
   }, []);
 
@@ -722,14 +420,7 @@ export default function App() {
           return;
         }
         if (isMicOpen) {
-          if (recognitionRef.current) {
-            try {
-              recognitionRef.current.stop();
-            } catch {
-              // ignore
-            }
-          }
-          setIsListening(false);
+          stopVoiceRecording();
           setIsMicOpen(false);
           return;
         }
@@ -754,21 +445,6 @@ export default function App() {
     handleCloseCard,
   ]);
 
-  // Firebase Auth listener
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(
-      auth,
-      (currentUser) => {
-        setUser(currentUser);
-        setIsAuthReady(true);
-      },
-      (error) => {
-        console.warn("Firebase Auth state listener warning:", error);
-      }
-    );
-    return () => unsubscribe();
-  }, []);
-
   // Cloud Firestore Real-Time Listeners (ایڈمن اور QR ممبر دونوں کے لیے)
   useFamilyCloudSync({
     user,
@@ -791,164 +467,6 @@ export default function App() {
     setIsMicOpen,
     setIsAddModalOpen,
   });
-
-  const { totalJama, totalKharcha, totalBaqi } = useMemo(
-    () => computeTotals(entries),
-    [entries]
-  );
-  const memberBreakdown = useMemo(
-    () => computeMemberBreakdown(entries),
-    [entries]
-  );
-
-  const performMonthlyArchiveAndRollover = useCallback(
-    async (
-      input: {
-        closingMonthKey: string;
-        closingMonthLabel: string;
-        nextMonthKey: string;
-        nextMonthLabel: string;
-        isAutomatic?: boolean;
-      },
-      io?: MonthlyRolloverIO | null,
-      idempotencyKey?: string
-    ) => {
-      if (!isAdminMode) return;
-      const familyId = user?.uid || "";
-      const canWriteCloud = Boolean(user && user.emailVerified);
-
-      let plan: Awaited<ReturnType<typeof runMonthlyArchiveRollover>>;
-      try {
-        plan = await runMonthlyArchiveRollover(
-          {
-            entries,
-            closingMonthKey: input.closingMonthKey,
-            closingMonthLabel: input.closingMonthLabel,
-            nextMonthKey: input.nextMonthKey,
-            nextMonthLabel: input.nextMonthLabel,
-          },
-          canWriteCloud
-            ? {
-                saveArchive: async (record) => {
-                  await setDoc(
-                    doc(db, "families", familyId, "archives", record.id),
-                    {
-                      ...record,
-                      ownerUid: familyId,
-                      createdAt: serverTimestamp(),
-                    }
-                  );
-                },
-                updateFamilyMonth: async (next) => {
-                  await updateDoc(doc(db, "families", familyId), {
-                    activeMonthKey: next.monthKey,
-                    activeMonthLabel: next.label,
-                    updatedAt: serverTimestamp(),
-                  });
-                },
-                deleteEntry: async (entryId) => {
-                  await deleteDoc(
-                    doc(db, "families", familyId, "entries", entryId)
-                  );
-                },
-                saveEntry: async (entry) => {
-                  await setDoc(
-                    doc(db, "families", familyId, "entries", entry.id),
-                    {
-                      ...entry,
-                      ownerUid: familyId,
-                      createdAt: serverTimestamp(),
-                    }
-                  );
-                },
-              }
-            : null,
-          io ? idempotencyKey : undefined
-        );
-      } catch (error) {
-        reportFirestoreError(
-          error,
-          OperationType.WRITE,
-          `families/${familyId}/archives`
-        );
-        return;
-      }
-
-      if (plan.blocked) {
-        // Over-cap months are blocked, not partially applied. Entries are
-        // preserved so nothing is silently dropped.
-        showToast(plan.blockedReason || "ماہانہ رول اوور روکا گیا۔");
-        logAudit(
-          "archive.rollover.blocked",
-          plan.nextMonthKey,
-          plan.blockedReason || " entries over cap"
-        );
-        return;
-      }
-
-      if (!canWriteCloud) {
-        setArchivedMonths((prev) => [plan.archiveRecord, ...prev].slice(0, 12));
-        setEntries(plan.openingEntry ? [plan.openingEntry] : []);
-      }
-
-      logAudit("archive.rollover", plan.nextMonthKey, plan.archiveRecord.monthLabel);
-      setActiveMonthKey(plan.nextMonthKey);
-      setCurrentMonthLabel(plan.nextMonthLabel);
-      setCardKey((prev) => prev + 1);
-      showToast(
-        input.isAutomatic
-          ? `نیا مہینہ (${plan.nextMonthLabel}) خودکار شروع ہو گیا اور ${plan.archiveRecord.monthLabel} کلاؤڈ میں محفوظ ہو گیا!`
-          : `${plan.nextMonthLabel} شروع ہو گیا! ${plan.archiveRecord.monthLabel} کا پورا ریکارڈ کلاؤڈ میں محفوظ کر دیا گیا ہے۔`
-      );
-    },
-    [
-      isAdminMode,
-      entries,
-      user,
-      showToast,
-      reportFirestoreError,
-      logAudit,
-    ]
-  );
-
-  // خودکار ماہانہ تبدیلی
-  useEffect(() => {
-    if (!isAdminMode) return;
-    // Firebase سیشن بحال ہونے اور کلاؤڈ مہینہ/اندراجات آنے سے پہلے رول اوور
-    // نہ چلائیں، ورنہ صرف پرانا لوکل مہینہ آرکائیو ہو کر کلاؤڈ اپڈیٹ نہیں ہوگا۔
-    if (!isAuthReady) return;
-    if (user && (!isCloudFamilyReady || !isCloudEntriesReady)) return;
-    const sysMonth = getSystemCurrentMonthInfo();
-    if (autoRolloverCheckedRef.current) return;
-    if (!/^\d{4}-\d{2}$/.test(activeMonthKey)) return;
-    if (activeMonthKey >= sysMonth.monthKey) return;
-
-    // Already-archived check: if this closing month was already archived,
-    // do not run the rollover again.
-    const alreadyArchived = archivedMonths.some(
-      (a) => a.monthKey === activeMonthKey
-    );
-    if (alreadyArchived) return;
-
-    autoRolloverCheckedRef.current = true;
-    void performMonthlyArchiveAndRollover({
-      closingMonthKey: activeMonthKey,
-      closingMonthLabel: currentMonthLabel,
-      nextMonthKey: sysMonth.monthKey,
-      nextMonthLabel: sysMonth.label,
-      isAutomatic: true,
-    }, undefined, rolloverIdempotencyKey(activeMonthKey, sysMonth.monthKey));
-  }, [
-    isAdminMode,
-    isAuthReady,
-    user,
-    isCloudFamilyReady,
-    isCloudEntriesReady,
-    activeMonthKey,
-    currentMonthLabel,
-    archivedMonths,
-    performMonthlyArchiveAndRollover,
-  ]);
 
   const handleSelectTab = (tab: "jama" | "kharcha" | "baqi") => {
     if (
@@ -990,38 +508,6 @@ export default function App() {
     }, 140);
   };
 
-  const filteredEntries = useMemo(
-    () =>
-      activeTab && activeTab !== "baqi"
-        ? filterEntries(entries, activeTab, searchQuery, memberFilter)
-        : [],
-    [activeTab, entries, searchQuery, memberFilter]
-  );
-
-  const handleDownloadReport = (tabType: "jama" | "kharcha" | "baqi") => {
-    if (!activePermissions.canDownloadReport) {
-      showToast("آپ کو رپورٹ ڈاؤن لوڈ کرنے کی اجازت نہیں ہے۔");
-      return;
-    }
-    try {
-      const content = buildReportText(tabType, currentMonthLabel, entries);
-      const blob = new Blob(["\uFEFF" + content], {
-        type: "text/plain;charset=utf-8",
-      });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `Sauti-Baqaya-${tabType || "report"}.txt`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast("رپورٹ فائل آپ کے موبائل/کمپیوٹر میں ڈاؤن لوڈ ہو گئی ہے!");
-    } catch {
-      showToast("رپورٹ ڈاؤن لوڈ کرنے میں مسئلہ پیش آیا۔");
-    }
-  };
-
   const handleSaveMonthlyBudget = async (budget: number) => {
     if (!isAdminMode) return;
     setMonthlyBudget(budget);
@@ -1050,1359 +536,10 @@ export default function App() {
     );
   };
 
-  const startVoiceRecording = () => {
-    if (!activePermissions.canUseVoice) {
-      showToast("آپ کو وائس اندراج کی اجازت نہیں ہے۔");
-      return;
-    }
-    setIsMicOpen(true);
-    setVoiceTranscript("");
-    transcriptionHub.startSession();
-    setVoiceIntelligenceReply("");
-    pendingConfirmationRef.current = null;
-
-    const session = micSessionRef.current + 1;
-    micSessionRef.current = session;
-
-    // 1) مائیک صرف secure context (HTTPS/localhost) میں دستیاب ہے۔
-    if (!isSecureAudioContext()) {
-      setIsListening(false);
-      setVoiceFeedback(micMessage("insecure-context"));
-      logMicFailure(
-        "secure-context",
-        "insecure-context",
-        typeof window !== "undefined" ? window.location.protocol : "no-window"
-      );
-      return;
-    }
-
-    const SpeechRecognition =
-      typeof window !== "undefined" &&
-      (window.SpeechRecognition || window.webkitSpeechRecognition);
-
-    if (!SpeechRecognition) {
-      setIsListening(false);
-      setVoiceFeedback(micMessage("unsupported"));
-      logMicFailure("support", "unsupported");
-      return;
-    }
-
-    setVoiceFeedback(
-      "بولیں... مثلاً: 'چھوٹے بھائی نے تین ہزار دو سو روپے راشن پر خرچ کیے' یا '50000 روپے سعودیہ سے جمع ہوئے'"
-    );
-
-    // 2) اجازت پہلے سے مسترد ہو تو start کر کے بیکار ناکامی نہ دکھائیں۔
-    void readMicrophonePermission().then((state) => {
-      if (micSessionRef.current !== session) return;
-      if (state === "denied") {
-        setIsListening(false);
-        setVoiceFeedback(micMessage("permission-denied"));
-        logMicFailure("permission-query", "denied");
-      }
-    });
-
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        // ignore
-      }
-    }
-
-    let hasStarted = false;
-    let watchdog: ReturnType<typeof setTimeout> | null = null;
-    const clearWatchdog = () => {
-      if (watchdog !== null) {
-        clearTimeout(watchdog);
-        watchdog = null;
-      }
-    };
-
-    try {
-      const recognition = new SpeechRecognition();
-      recognition.lang = "ur-PK";
-      recognition.interimResults = true;
-      recognition.maxAlternatives = 3;
-
-      recognition.onstart = () => {
-        hasStarted = true;
-        clearWatchdog();
-        if (micSessionRef.current !== session) return;
-        setIsListening(true);
-      };
-
-      recognition.onresult = (event) => {
-        try {
-          const results = event?.results;
-          if (!results) return;
-          hasStarted = true;
-          clearWatchdog();
-          // ہر event میں 0 سے پورے نتائج پڑھیں: resultIndex > 0 آنے پر
-          // پہلے کہے گئے الفاظ گم ہو کر ادھورا جملہ محفوظ ہو جاتا تھا۔
-          let isFinal = false;
-          // مرحلہ 2: تین متبادل نتائج جمع کریں، پھر نارملائزر سے بہترین چنیں۔
-          const perAlternative: string[] = ["", "", ""];
-          for (let i = 0; i < results.length; i++) {
-            isFinal = results[i]?.isFinal === true;
-            for (let a = 0; a < perAlternative.length; a++) {
-              const chunk = results[i]?.[a]?.transcript;
-              if (typeof chunk === "string") {
-                perAlternative[a] += chunk;
-              }
-            }
-          }
-          const chosen = chooseBestAlternative(perAlternative);
-          const transcriptText = chosen.text || perAlternative[0] || "";
-          const safe = sanitizeText(transcriptText, 220);
-          if (micSessionRef.current === session) setVoiceTranscript(safe);
-          if (safe) {
-            transcriptionHub.append(transcriptText, !isFinal);
-          }
-        } catch {
-          // ignore malformed recognition event
-        }
-      };
-
-      recognition.onerror = (event) => {
-        clearWatchdog();
-        setIsListening(false);
-        const code = mapSpeechRecognitionError(event?.error);
-        if (micSessionRef.current !== session) return;
-        setVoiceFeedback(micMessage(code));
-        logMicFailure(
-          "recognition",
-          event?.error || "unknown",
-          event?.message
-        );
-        // مبہم کوڈ کی جگہ اصل وجہ (اجازت/ڈیوائس/مصروفیت) معلوم کریں۔
-        if (
-          code === "permission-denied" ||
-          code === "no-device" ||
-          code === "device-busy"
-        ) {
-          void probeMicrophoneDevice().then((probe) => {
-            if (micSessionRef.current !== session) return;
-            if (!probe.ok && probe.code) {
-              setVoiceFeedback(micMessage(probe.code));
-              logMicFailure("device-probe", probe.code, probe.detail);
-            }
-          });
-        }
-      };
-
-      recognition.onend = () => {
-        clearWatchdog();
-        setIsListening(false);
-        const finalized = transcriptionHub.finalize();
-        if (finalized) {
-          const consolidated = finalized.segments
-            .filter((s) => !s.interim)
-            .map((s) => s.transcriptUrdu)
-            .filter(Boolean)
-            .join(" ")
-            .trim();
-          if (consolidated) {
-            void handleIntelligenceRouting(consolidated);
-          }
-        }
-      };
-
-      recognitionRef.current = recognition;
-      recognition.start();
-
-      // 3) سراغ: اگر نہ start ہو اور نہ error آئے تو UI خاموش نہ رہے۔
-      watchdog = setTimeout(() => {
-        if (micSessionRef.current !== session || hasStarted) return;
-        try {
-          recognition.stop();
-        } catch {
-          // ignore
-        }
-        setIsListening(false);
-        setVoiceFeedback(micMessage("unknown"));
-        logMicFailure("watchdog", "no-start");
-      }, 8000);
-    } catch (error) {
-      clearWatchdog();
-      const rawName = error instanceof Error ? error.name : "";
-      const code = mapSpeechRecognitionError(rawName);
-      setIsListening(false);
-      setVoiceFeedback(
-        micMessage(code === "unknown" ? "service-blocked" : code)
-      );
-      logMicFailure(
-        "start",
-        code,
-        error instanceof Error ? error.message : String(error)
-      );
-    }
-  };
-
-  const stopVoiceRecording = () => {
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        // ignore
-      }
-    }
-    setIsListening(false);
-  };
-
-  const handleIntelligenceRouting = async (consolidated: string) => {
-    if (!activePermissions.canUseVoice) return;
-
-    // مرحلہ 1: پینڈنگ تصدیق — میعاد (60 سیکنڈ) اور ڈیٹا اسنیپ شاٹ پہلے جانچیں۔
-    const fingerprint = fingerprintLedger({
-      entries,
-      members,
-      monthlyBudget,
-      activeMonthKey,
-    });
-    const pending = pendingConfirmationRef.current;
-    if (pending) {
-      const verdict = checkPendingConfirmation(pending, Date.now(), fingerprint);
-      if (verdict.verdict !== "valid") {
-        // پرانی تصدیق خود باطل: کوئی تبدیلی نہیں، اور صاف اردو پیغام۔
-        pendingConfirmationRef.current = null;
-        setVoiceFeedback(verdict.messageUrdu);
-        setVoiceIntelligenceReply("");
-        showToast(verdict.messageUrdu);
-      } else if (isNegativeUtterance(consolidated)) {
-        pendingConfirmationRef.current = null;
-        const cancelled = "تصدیق منسوخ کر دی گئی — کوئی تبدیلی نہیں کی گئی۔";
-        setVoiceFeedback(cancelled);
-        setVoiceIntelligenceReply("");
-        showToast(cancelled);
-        return;
-      } else if (isAffirmativeUtterance(consolidated)) {
-        await applyAgentPreview(pending);
-        return;
-      }
-    }
-
-    // مرحلہ 2: پہلے نارملائزیشن (اردو + رومن اردو + ہندسے)، پھر پارس۔
-    const normalizedText = normalizeVoiceText(consolidated).text || consolidated;
-
-    // مرحلہ 3: «اُس نے» / «پچھلا اندراج» جیسے حوالے سیشن (صرف ریم) سے۔
-    const sessionRef = resolveSessionReference(normalizedText);
-    const contextText = sessionRef.text || normalizedText;
-
-    // صوتی پارس صرف ledger.ts سے — تاکہ رقم اور نام تصدیق شدہ ہوں۔
-    const entryParse = parseVoiceCommand(contextText);
-    const parsed = parseUtterance(contextText, { entryParse });
-    const snap: Parameters<typeof buildBusinessSummary>[0] = {
-      entries: entries.map((e) => ({
-        id: e.id,
-        type: e.type,
-        title: e.title,
-        amount: e.amount,
-        memberName: e.memberName,
-        dateTime: e.dateTime,
-        createdAtMs: e.createdAtMs,
-      })),
-      members: members.map((m) => ({ id: m.id, name: m.name, role: m.role, active: m.active })),
-      currentMonthLabel,
-      currentMonthKey: activeMonthKey,
-      activeMonthKey,
-      monthlyBudget,
-      archivedMonths: archivedMonths.map((a) => ({
-        id: a.id,
-        monthKey: a.monthKey,
-        monthLabel: a.monthLabel,
-        totalJama: a.totalJama,
-        totalKharcha: a.totalKharcha,
-        closingBaqi: a.closingBaqi,
-        entriesCount: a.entriesCount,
-      })),
-    };
-
-    if (parsed.action === "query_answer") {
-      const timeframe = resolveTimeframe(consolidated);
-      const reply = assistantAnswer(parsed, snap, timeframe ?? undefined);
-      setVoiceIntelligenceReply(reply);
-      setVoiceFeedback(reply);
-      return;
-    }
-
-    if (parsed.action === "filter_or_report") {
-      const summary = buildBusinessSummary(snap);
-      const reply = summary.titleUrdu + "\n" + summary.bodyUrdu;
-      setVoiceIntelligenceReply(reply);
-      setVoiceFeedback(reply);
-      return;
-    }
-
-    if (parsed.action === "agent_action") {
-      const preview = agentPreviewFromUtterance(parsed, snap, activePermissions);
-      // فزی میچ صرف نام، عنوان اور کیٹیگری پر — رقم پر کبھی نہیں۔
-      const rawDraft = buildEntryDraft(entryParse);
-      const draft = rawDraft
-        ? {
-            ...rawDraft,
-            memberName:
-              bestLabelMatch(rawDraft.memberName, memberOptionsList)?.value ||
-              rawDraft.memberName,
-            category:
-              bestLabelMatch(rawDraft.category, SMART_CATEGORIES)?.value ||
-              rawDraft.category,
-          }
-        : null;
-      const similarTitle = draft
-        ? bestLabelMatch(
-            draft.title,
-            entries.map((e) => e.title),
-            0.86
-          )
-        : null;
-      const nextPending: PendingConfirmation = {
-        preview,
-        rawUtterance: normalizedText,
-        draft,
-        fingerprint,
-        createdAtMs: Date.now(),
-        traceId: parsed.traceId,
-      };
-      // صرف تبدیل کرنے والے کام تصدیق کے منتظر رہتے ہیں۔
-      pendingConfirmationRef.current = preview.willMutate ? nextPending : null;
-      const promptText = buildConfirmationPrompt(nextPending);
-      const sessionNotes: string[] = [];
-      if (sessionRef.noteUrdu) sessionNotes.push(sessionRef.noteUrdu);
-      if (similarTitle) {
-        sessionNotes.push(
-          `نوٹ: پہلے سے ملتا جلتا اندراج موجود ہے — «${similarTitle.value}»۔`
-        );
-      }
-      setVoiceFeedback(
-        sessionNotes.length
-          ? `${promptText}\n\n${sessionNotes.join("\n")}`
-          : promptText
-      );
-      // سیشن میں صرف نام/عنوان/کیٹیگری — رقم کبھی نہیں۔
-      recordSessionTurn({
-        kind: draft ? "entry" : "other",
-        entryType: draft?.type,
-        memberName: draft?.memberName,
-        category: draft?.category,
-        title: draft?.title,
-      });
-      setVoiceIntelligenceReply(draft ? "" : preview.detailUrdu);
-      if (preview.willMutate) {
-        logAudit("agent.preview", parsed.traceId, preview.confirmUrdu.slice(0, 120));
-      }
-      return;
-    }
-
-    if (parsed.action === "entry_draft") {
-      setVoiceFeedback(parsed.replyUrdu);
-      setVoiceIntelligenceReply("");
-      return;
-    }
-
-    setVoiceFeedback(parsed.replyUrdu);
-    setVoiceIntelligenceReply("");
-  };
-
-  // صرف اُس جگہ سے بلایا جاتا ہے جہاں میعاد اور fingerprint ابھی جانچے گئے۔
-  const applyAgentPreview = async (pending: PendingConfirmation) => {
-    const preview = pending.preview;
-    const draft = pending.draft;
-
-    setVoiceFeedback("");
-    setVoiceIntelligenceReply("");
-    pendingConfirmationRef.current = null;
-
-    if (!preview.willMutate) {
-      showToast("یہ کام کسی تبدیلی نہیں کرے گا۔");
-      return;
-    }
-
-    const mutation = preview.requestedMutation;
-    if (!mutation) {
-      showToast("کام کی تفصیل نہیں ملا، دوبارہ کوشش کریں۔");
-      return;
-    }
-
-    // تصدیق کے بعد وائس پینل بند کریں تاکہ اگلا فارم صاف نظر آئے۔
-    stopVoiceRecording();
-    setIsMicOpen(false);
-
-    if (mutation.mutationType === "entry.create") {
-      logAudit(
-        "agent.confirm",
-        pending.traceId,
-        draft ? `${draft.type}:${draft.amount}` : "no-draft"
-      );
-      setEditingEntryId(null);
-      if (draft) {
-        // تصدیق شدہ تفصیلات پہلے سے بھری ہوئی — ہاں کہنے پر خالی فارم نہیں۔
-        setNewType(draft.type);
-        setNewTitle(draft.title);
-        setNewAmount(String(draft.amount));
-        setNewNote(draft.note);
-      } else {
-        setNewType("kharcha");
-        setNewTitle("");
-        setNewAmount("");
-        setNewNote("");
-      }
-      if (activeMemberSession) {
-        setNewMember(activeMemberSession.memberName);
-      } else if (draft?.memberName && memberOptionsList.includes(draft.memberName)) {
-        setNewMember(draft.memberName);
-      }
-      setIsAddModalOpen(true);
-      showToast(
-        draft
-          ? "تصدیق ہو گئی — تفصیلات فارم میں بھر دی گئی ہیں۔ جانچ کر محفوظ کریں۔"
-          : "تصدیق ہو گئی — رقم واضح نہیں سنی، تفصیلات خود بھریں۔"
-      );
-      return;
-    }
-
-    if (mutation.mutationType === "entry.delete") {
-      showToast("حذف کے لیے سب سے پہلے اندراج منتخب کریں۔");
-      return;
-    }
-
-    if (mutation.mutationType === "entry.update") {
-      showToast("تد سے پہلے اندراج منتخب کریں۔");
-      return;
-    }
-
-    if (mutation.mutationType === "member.add") {
-      showToast("ممبر شامل کرنے کے لیے آگے بڑھیں۔");
-      setIsMembersModalOpen(true);
-      return;
-    }
-
-    if (mutation.mutationType === "member.update-permissions") {
-      showToast("اختیارات بدلنے کے لیے ممبر منتخب کریں۔");
-      setIsMembersModalOpen(true);
-      return;
-    }
-
-    if (mutation.mutationType === "member.toggle-active") {
-      showToast("رکن کی رسائی بدلنے کے لیے ممبر منتخب کریں۔");
-      setIsMembersModalOpen(true);
-      return;
-    }
-
-    if (mutation.mutationType === "member.delete") {
-      showToast("ممبر حذف کرنے کے لیے مخاطب منتخب کریں۔");
-      setIsMembersModalOpen(true);
-      return;
-    }
-
-    if (mutation.mutationType === "archive.rollover") {
-      await handleStartNewMonthCarryForward();
-      return;
-    }
-
-    if (mutation.mutationType === "backup.import") {
-      if (!backupFileInputRef.current) return;
-      backupFileInputRef.current.click();
-      return;
-    }
-
-    if (mutation.mutationType === "budget.update") {
-      showToast("بجٹ کی تبدیلی کے لیے صفحے پر جائیں۔");
-      return;
-    }
-
-    showToast("یہ اقدام اس صورت میں نہیں کیا جا سکتا۔");
-  };
-
-  const processAndSaveVoiceText = async (rawText: string) => {
-    if (!activePermissions.canUseVoice) {
-      showToast("آپ کو وائس اندراج کی اجازت نہیں ہے۔");
-      return;
-    }
-    const parsed = parseVoiceCommand(rawText);
-    if (!parsed) {
-      showToast("براہِ کرم پہلے بولیں یا کوئی جملہ درج کریں۔");
-      return;
-    }
-
-    if (
-      (parsed.detectedType === "jama" && !activePermissions.canAddJama) ||
-      (parsed.detectedType === "kharcha" && !activePermissions.canAddKharcha)
-    ) {
-      showToast(
-        parsed.detectedType === "jama"
-          ? "آپ کو جمع اندراج شامل کرنے کی اجازت نہیں ہے۔"
-          : "آپ کو خرچ اندراج شامل کرنے کی اجازت نہیں ہے۔"
-      );
-      return;
-    }
-
-    const memberDisplay = activeMemberSession
-      ? activeMemberSession.memberName
-      : parsed.detectedMember;
-
-    const newItem: LedgerEntry = {
-      id: createEntryId(),
-      type: parsed.detectedType,
-      title: parsed.cleanText,
-      amount: parsed.extractedAmount,
-      memberName: memberDisplay,
-      dateTime: formatEntryTimestamp(new Date()),
-      note: `${parsed.detectedCategory} • آواز کے ذریعے لائیو شامل کیا گیا`,
-      createdAtMs: Date.now(),
-    };
-
-    if (user && user.emailVerified && targetFamilyId) {
-      try {
-        await setDoc(
-          doc(db, "families", targetFamilyId, "entries", newItem.id),
-          {
-            ...newItem,
-            ownerUid: targetFamilyId,
-            createdAt: serverTimestamp(),
-          }
-        );
-        logAudit("entry.create", newItem.id, "voice");
-      } catch (error) {
-        reportFirestoreError(
-          error,
-          OperationType.CREATE,
-          `families/${targetFamilyId}/entries/${newItem.id}`
-        );
-        return;
-      }
-    } else {
-      setEntries((prev) => [newItem, ...prev]);
-      enqueueSync("create", "entries", newItem.id, newItem);
-      logAudit("entry.create", newItem.id, "voice-offline");
-    }
-
-    rememberSavedEntry({
-      entryId: newItem.id,
-      entryType: parsed.detectedType,
-      memberName: memberDisplay,
-      category: parsed.detectedCategory,
-      title: newItem.title,
-    });
-
-    if (
-      (parsed.detectedType === "jama" && activePermissions.canViewJama) ||
-      (parsed.detectedType === "kharcha" && activePermissions.canViewKharcha)
-    ) {
-      setActiveTab(parsed.detectedType);
-      setCardKey((prev) => prev + 1);
-    }
-    setIsMicOpen(false);
-    stopVoiceRecording();
-    showToast(
-      `${memberDisplay} کی انٹری (${formatPKR(parsed.extractedAmount)}) محفوظ ہو گئی!`
-    );
-  };
-
-  const handleOpenEditEntry = (entry: LedgerEntry) => {
-    if (!activePermissions.canEditEntries) {
-      showToast("آپ کو اندراج میں ترمیم کی اجازت نہیں ہے۔");
-      return;
-    }
-    setEditingEntryId(entry.id);
-    setNewType(entry.type);
-    setNewMember(entry.memberName);
-    setNewTitle(entry.title);
-    setNewAmount(String(entry.amount));
-    setNewNote(entry.note || "");
-    setIsAddModalOpen(true);
-  };
-
-  const handleManualAddOrEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const safeTitle = sanitizeText(newTitle, 140);
-    const parsedAmount = Number(newAmount);
-
-    if (
-      !safeTitle ||
-      !Number.isFinite(parsedAmount) ||
-      parsedAmount <= 0 ||
-      parsedAmount > 100000000
-    ) {
-      showToast("براہِ کرم تفصیل اور درست رقم درج کریں۔");
-      return;
-    }
-
-    const safeMember = sanitizeText(newMember, 64) || FAMILY_MEMBERS[0];
-    const safeNote =
-      sanitizeText(newNote, 200) || "گھر کے مشترکہ کھاتے میں درج کیا گیا";
-    const entryType: EntryType = newType === "jama" ? "jama" : "kharcha";
-
-    if (editingEntryId) {
-      if (!activePermissions.canEditEntries) {
-        showToast("آپ کو ترمیم کی اجازت نہیں ہے۔");
-        return;
-      }
-      if (user && user.emailVerified && targetFamilyId) {
-        try {
-          await updateDoc(
-            doc(db, "families", targetFamilyId, "entries", editingEntryId),
-            {
-              type: entryType,
-              title: safeTitle,
-              amount: Math.round(parsedAmount),
-              memberName: safeMember,
-              note: safeNote,
-            }
-          );
-          logAudit("entry.update", editingEntryId, safeTitle);
-        } catch (error) {
-          reportFirestoreError(
-            error,
-            OperationType.UPDATE,
-            `families/${targetFamilyId}/entries/${editingEntryId}`
-          );
-          return;
-        }
-      } else {
-        setEntries((prev) =>
-          prev.map((item) =>
-            item.id === editingEntryId
-              ? {
-                  ...item,
-                  type: entryType,
-                  title: safeTitle,
-                  amount: Math.round(parsedAmount),
-                  memberName: safeMember,
-                  note: safeNote,
-                }
-              : item
-          )
-        );
-        enqueueSync("update", "entries", editingEntryId, {
-          type: entryType,
-          title: safeTitle,
-          amount: Math.round(parsedAmount),
-          memberName: safeMember,
-          note: safeNote,
-        });
-        logAudit("entry.update", editingEntryId, safeTitle);
-      }
-
-      setEditingEntryId(null);
-      setIsAddModalOpen(false);
-      setNewTitle("");
-      setNewAmount("");
-      setNewNote("");
-      showToast("اندراج میں ترمیم محفوظ ہو گئی!");
-      return;
-    }
-
-    if (
-      (entryType === "jama" && !activePermissions.canAddJama) ||
-      (entryType === "kharcha" && !activePermissions.canAddKharcha)
-    ) {
-      showToast("آپ کو اس قسم کا اندراج شامل کرنے کی اجازت نہیں ہے۔");
-      return;
-    }
-
-    const entry: LedgerEntry = {
-      id: createEntryId(),
-      type: entryType,
-      title: safeTitle,
-      amount: Math.round(parsedAmount),
-      memberName: safeMember,
-      dateTime: formatEntryTimestamp(new Date()),
-      note: safeNote,
-      createdAtMs: Date.now(),
-    };
-
-    if (user && user.emailVerified && targetFamilyId) {
-      try {
-        await setDoc(doc(db, "families", targetFamilyId, "entries", entry.id), {
-          ...entry,
-          ownerUid: targetFamilyId,
-          createdAt: serverTimestamp(),
-        });
-        logAudit("entry.create", entry.id, entry.title);
-      } catch (error) {
-        reportFirestoreError(
-          error,
-          OperationType.CREATE,
-          `families/${targetFamilyId}/entries/${entry.id}`
-        );
-        return;
-      }
-    } else {
-      setEntries((prev) => [entry, ...prev]);
-      enqueueSync("create", "entries", entry.id, entry);
-      logAudit("entry.create", entry.id, entry.title);
-    }
-
-    if (
-      (entry.type === "jama" && activePermissions.canViewJama) ||
-      (entry.type === "kharcha" && activePermissions.canViewKharcha)
-    ) {
-      setActiveTab(entry.type);
-      setCardKey((prev) => prev + 1);
-    }
-    setIsAddModalOpen(false);
-    setNewTitle("");
-    setNewAmount("");
-    setNewNote("");
-    rememberSavedEntry({
-      entryId: entry.id,
-      entryType: entry.type,
-      memberName: entry.memberName,
-      title: entry.title,
-    });
-    showToast("نیا اندراج تمام گھر والوں کے لیے اپڈیٹ ہو گیا!");
-  };
-
-  const handleDeleteEntry = async (id: string) => {
-    if (!activePermissions.canDeleteEntries) {
-      showToast("آپ کو اندراج حذف کرنے کی اجازت نہیں ہے۔");
-      return;
-    }
-    if (user && user.emailVerified && targetFamilyId) {
-      try {
-        await deleteDoc(doc(db, "families", targetFamilyId, "entries", id));
-        logAudit("entry.delete", id);
-      } catch (error) {
-        reportFirestoreError(
-          error,
-          OperationType.DELETE,
-          `families/${targetFamilyId}/entries/${id}`
-        );
-        return;
-      }
-    } else {
-      setEntries((prev) => prev.filter((item) => item.id !== id));
-      enqueueSync("delete", "entries", id, { id });
-      logAudit("entry.delete", id);
-    }
-    showToast("اندراج کھاتے سے ہٹا دیا گیا۔");
-  };
-
-  const handleStartNewMonthCarryForward = () => {
-    autoRolloverCheckedRef.current = true;
-    const closingMonth = currentMonthLabel;
-    const next = getNextMonthKeyAndLabel(activeMonthKey, closingMonth);
-
-    setPendingRolloverClosingLabel(closingMonth);
-    setPendingRolloverNextLabel(next.label);
-    setIsConfirmRolloverModalOpen(true);
-  };
-
-  const confirmRollover = async () => {
-    setIsConfirmRolloverModalOpen(false);
-    const closingMonth = pendingRolloverClosingLabel;
-    const nextLabel = pendingRolloverNextLabel;
-    const next = getNextMonthKeyAndLabel(activeMonthKey, closingMonth);
-
-    // Already-archived check: if this closing month was already archived,
-    // do not run the rollover again.
-    const alreadyArchived = archivedMonths.some(
-      (a) => a.monthKey === activeMonthKey
-    );
-    if (alreadyArchived) {
-      showToast(
-        `${closingMonth} کا ریکارڈ پہلے سے محفوظ ہے — مہینہ بدلنے کی ضرورت نہیں۔`
-      );
-      return;
-    }
-
-    await performMonthlyArchiveAndRollover({
-      closingMonthKey: activeMonthKey,
-      closingMonthLabel: closingMonth,
-      nextMonthKey: next.monthKey,
-      nextMonthLabel: nextLabel,
-      isAutomatic: false,
-    }, undefined, rolloverIdempotencyKey(activeMonthKey, next.monthKey));
-  };
-
-
-  const handleDownloadArchivedMonth = (archive: ArchivedMonth) => {
-    if (!activePermissions.canDownloadReport) return;
-    try {
-      const content = buildArchivedMonthReportText(archive);
-      const blob = new Blob(["\uFEFF" + content], {
-        type: "text/plain;charset=utf-8",
-      });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `Sauti-Baqaya-Archive-${archive.monthLabel}.txt`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast(`${archive.monthLabel} کا محفوظ ریکارڈ ڈاؤن لوڈ ہو گیا!`);
-    } catch {
-      showToast("محفوظ ریکارڈ ڈاؤن لوڈ کرنے میں مسئلہ آیا۔");
-    }
-  };
-
-  const handleAddFamilyMember = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanName = sanitizeText(newMemberName, 40);
-    if (!cleanName) {
-      showToast("براہِ کرم ممبر کا نام لکھیں۔");
-      return;
-    }
-    const created: FamilyMember = {
-      id: createEntryId(),
-      name: cleanName,
-      role: "رکن",
-      joinedAt: formatEntryTimestamp(new Date()),
-      inviteCode: createInviteCode(),
-      active: true,
-      permissions: normalizePermissions(newMemberPermissions),
-    };
-
-    if (user && user.emailVerified) {
-      const familyId = user.uid;
-      try {
-        await setDoc(doc(db, "families", familyId, "members", created.id), {
-          ...created,
-          ownerUid: familyId,
-          createdAt: serverTimestamp(),
-        });
-        await setDoc(doc(db, "invites", created.inviteCode), {
-          inviteCode: created.inviteCode,
-          familyId,
-          ownerUid: familyId,
-          memberId: created.id,
-          memberName: created.name,
-          permissions: created.permissions,
-          active: true,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        logAudit("member.add", created.id, created.name);
-      } catch (error) {
-        reportFirestoreError(
-          error,
-          OperationType.CREATE,
-          `families/${familyId}/members/${created.id}`
-        );
-        return;
-      }
-    } else {
-      setMembers((prev) => [...prev, created]);
-      enqueueSync("create", "members", created.id, created);
-      logAudit("member.add", created.id, created.name);
-    }
-
-    setNewMemberName("");
-    setSelectedQrMember(created);
-    showToast(`${cleanName} کے لیے QR کوڈ بن گیا ہے!`);
-  };
-
-  const handleUpdateMemberPermissions = async (
-    member: FamilyMember,
-    perms: MemberPermissions
-  ) => {
-    if (!member || member.role === "ایڈمن") return;
-    const safePerms = normalizePermissions(perms);
-
-    if (user && user.emailVerified) {
-      const familyId = user.uid;
-      try {
-        await updateDoc(doc(db, "families", familyId, "members", member.id), {
-          permissions: safePerms,
-        });
-        await setDoc(
-          doc(db, "invites", member.inviteCode),
-          {
-            inviteCode: member.inviteCode,
-            familyId,
-            ownerUid: familyId,
-            memberId: member.id,
-            memberName: member.name,
-            permissions: safePerms,
-            active: member.active,
-            // createdAt کو نہیں چھیڑتے: قواعد پرانی قدر ہی قبول کرتے ہیں۔
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
-        const grantsSnap = await getDocs(
-          query(
-            collection(db, "families", familyId, "grants"),
-            where("ownerUid", "==", familyId)
-          )
-        );
-        for (const gDoc of grantsSnap.docs) {
-          if (gDoc.data()?.memberId === member.id) {
-            await updateDoc(gDoc.ref, {
-              permissions: safePerms,
-              updatedAt: serverTimestamp(),
-            });
-          }
-        }
-      } catch (error) {
-        reportFirestoreError(
-          error,
-          OperationType.UPDATE,
-          `families/${familyId}/members/${member.id}`
-        );
-        return;
-      }
-    } else {
-      setMembers((prev) =>
-        prev.map((m) =>
-          m.id === member.id ? { ...m, permissions: safePerms } : m
-        )
-      );
-      enqueueSync("update", "members", member.id, { permissions: safePerms });
-    }
-
-    logAudit("member.update-permissions", member.id, member.name);
-    showToast(`${member.name} کے اختیارات اپڈیٹ ہو گئے!`);
-  };
-
-  const handleToggleMemberActive = async (member: FamilyMember) => {
-    if (!member || member.role === "ایڈمن") return;
-    const nextActive = !member.active;
-
-    if (user && user.emailVerified) {
-      const familyId = user.uid;
-      try {
-        await updateDoc(doc(db, "families", familyId, "members", member.id), {
-          active: nextActive,
-        });
-        await updateDoc(doc(db, "invites", member.inviteCode), {
-          active: nextActive,
-          updatedAt: serverTimestamp(),
-        }).catch(() => {});
-        const grantsSnap = await getDocs(
-          query(
-            collection(db, "families", familyId, "grants"),
-            where("ownerUid", "==", familyId)
-          )
-        );
-        for (const gDoc of grantsSnap.docs) {
-          if (gDoc.data()?.memberId === member.id) {
-            await updateDoc(gDoc.ref, {
-              active: nextActive,
-              updatedAt: serverTimestamp(),
-            });
-          }
-        }
-      } catch (error) {
-        reportFirestoreError(
-          error,
-          OperationType.UPDATE,
-          `families/${familyId}/members/${member.id}`
-        );
-        return;
-      }
-    } else {
-      setMembers((prev) =>
-        prev.map((m) =>
-          m.id === member.id ? { ...m, active: nextActive } : m
-        )
-      );
-      enqueueSync("update", "members", member.id, { active: nextActive });
-    }
-
-    logAudit("member.toggle-active", member.id, `${member.name}:${nextActive}`);
-    showToast(
-      nextActive
-        ? `${member.name} کی رسائی دوبارہ بحال کر دی گئی۔`
-        : `${member.name} کے لیے ایپ کی رسائی فوری بند کر دی گئی۔`
-    );
-  };
-
-  const handleDeleteMember = async (member: FamilyMember) => {
-    if (!member || member.role === "ایڈمن") return;
-
-    if (user && user.emailVerified) {
-      const familyId = user.uid;
-      try {
-        const grantsSnap = await getDocs(
-          query(
-            collection(db, "families", familyId, "grants"),
-            where("ownerUid", "==", familyId)
-          )
-        );
-        for (const gDoc of grantsSnap.docs) {
-          if (gDoc.data()?.memberId === member.id) {
-            await deleteDoc(gDoc.ref);
-          }
-        }
-        await deleteDoc(doc(db, "invites", member.inviteCode)).catch(() => {});
-        await deleteDoc(doc(db, "families", familyId, "members", member.id));
-      } catch (error) {
-        reportFirestoreError(
-          error,
-          OperationType.DELETE,
-          `families/${familyId}/members/${member.id}`
-        );
-        return;
-      }
-    } else {
-      setMembers((prev) => prev.filter((m) => m.id !== member.id));
-      enqueueSync("delete", "members", member.id, { id: member.id });
-    }
-
-    if (selectedQrMember && selectedQrMember.id === member.id) {
-      setSelectedQrMember(null);
-    }
-    logAudit("member.delete", member.id, member.name);
-    showToast(`${member.name} کو ختم کر دیا گیا — اب وہ ایپ استعمال نہیں کر سکتا۔`);
-  };
-
-  // ممبر لنک کا ?mode=member پیرام ایڈریس بار سے ہٹا دیتا ہے (بغیر ری لوڈ، ڈیزائن میں کوئی تبدیلی نہیں)۔
-  // ورنہ جائن یا ایڈمن موڈ میں جانے کے بعد ریفریش پر دوبارہ QR ویلکم اسکرین آ جاتی ہے۔
-  const clearMemberModeQueryParam = () => {
-    if (typeof window === "undefined") return;
-    const url = new URL(window.location.href);
-    if (!url.searchParams.has("mode")) return;
-    url.searchParams.delete("mode");
-    window.history.replaceState(
-      {},
-      "",
-      `${url.pathname}${url.search}${url.hash}`
-    );
-  };
-
-  const handleQrDecoded = async (rawText: string) => {
-    const decoded = decodeQrPayload(rawText);
-    if (!decoded) {
-      showToast("یہ QR کوڈ درست نہیں ہے۔ براہِ کرم اصل QR استعمال کریں۔");
-      return;
-    }
-
-    // اگر صارف Google سے لاگ ان ہے اور کلاؤڈ دعوت موجود ہے
-    if (user && user.emailVerified) {
-      try {
-        const inviteSnap = await getDoc(doc(db, "invites", decoded.code));
-        if (inviteSnap.exists()) {
-          const inv = inviteSnap.data();
-          if (inv?.active !== true) {
-            showToast("ایڈمن نے یہ QR کوڈ معطل یا ختم کر دیا ہے۔");
-            return;
-          }
-          const perms = normalizePermissions(inv.permissions);
-          // ایپ اور Firestore rules ٹیسٹ ایک ہی payload بلڈر استعمال کرتے ہیں۔
-          const grantClaim =
-            inv.familyId && inv.familyId !== user.uid
-              ? buildGrantClaim(
-                  {
-                    familyId: inv.familyId,
-                    ownerUid: inv.ownerUid,
-                    memberId: inv.memberId,
-                    inviteCode: inv.inviteCode,
-                    memberName: inv.memberName,
-                    permissions: perms,
-                  },
-                  user.uid
-                )
-              : null;
-          if (grantClaim) {
-            await setDoc(
-              doc(
-                db,
-                "families",
-                grantClaim.familyId,
-                "grants",
-                grantClaim.memberUid
-              ),
-              {
-                ...grantClaim,
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp(),
-              }
-            );
-          }
-          setActiveMemberSession({
-            memberId: inv.memberId,
-            memberName: inv.memberName,
-            inviteCode: inv.inviteCode,
-            familyId: inv.familyId !== user.uid ? inv.familyId : undefined,
-            permissions: perms,
-          });
-          setIsCurrentUserRevoked(false);
-          setIsMemberOnboardingUrl(false);
-          clearMemberModeQueryParam();
-          setIsMembersModalOpen(false);
-          showToast(`${inv.memberName} کے QR سے ایپ کامیابی سے فعال ہو گئی!`);
-          return;
-        }
-      } catch {
-        // fallback to local matching if offline or local preview
-      }
-    }
-
-    const found = members.find(
-      (m) => String(m.inviteCode || "").toUpperCase() === decoded.code
-    );
-
-    if (!found) {
-      if (decoded.familyId && (!user || !user.emailVerified)) {
-        showToast(
-          "دوسری ڈیوائس کے کھاتے سے جڑنے کے لیے پہلے Google سنک سے سائن ان کریں۔"
-        );
-        return;
-      }
-      showToast("یہ QR کوڈ درست نہیں یا ایڈمن نے ختم کر دیا ہے۔");
-      return;
-    }
-
-    if (!found.active) {
-      showToast("ایڈمن نے آپ کی رسائی معطل کر دی ہے۔ اب آپ یہ ایپ استعمال نہیں کر سکتے۔");
-      return;
-    }
-
-    const effectivePermissions = normalizePermissions(
-      found.permissions || decoded.permissions
-    );
-
-    setActiveMemberSession({
-      memberId: found.id,
-      memberName: found.name,
-      inviteCode: found.inviteCode,
-      permissions: effectivePermissions,
-    });
-    setIsCurrentUserRevoked(false);
-    setIsMemberOnboardingUrl(false);
-    clearMemberModeQueryParam();
-    setIsMembersModalOpen(false);
-    setActiveTab(null);
-    showToast(`${found.name} کے QR کوڈ سے ایپ شروع ہو گئی!`);
-  };
-
-  const handleExitMemberSession = () => {
-    setActiveMemberSession(null);
-    setIsCurrentUserRevoked(false);
-    setIsMemberOnboardingUrl(false);
-    clearMemberModeQueryParam();
-    setActiveTab(null);
-    showToast("ایڈمن موڈ بحال ہو گیا۔");
-  };
-
-  const handleLeaveFamily = async () => {
-    // Leave the family by clearing the active member session
-    if (activeMemberSession?.familyId && user && user.emailVerified) {
-      // Delete the grant document to immediately cut off access
-      try {
-        await deleteDoc(doc(db, "families", activeMemberSession.familyId, "grants", user.uid));
-      } catch {
-        // ignore - session will be cleared anyway
-      }
-    }
-    setActiveMemberSession(null);
-    setIsCurrentUserRevoked(false);
-    setIsMemberOnboardingUrl(false);
-    clearMemberModeQueryParam();
-    setActiveTab(null);
-    showToast("آپ نے فیملی چھوڑ لی — اب آپ ایپ استعمال نہیں کر سکتے۔");
-  };
-
-  const handleExportJson = () => {
-    if (!activePermissions.canDownloadReport) {
-      showToast("آپ کو ڈیٹا Export کرنے کی اجازت نہیں ہے۔");
-      return;
-    }
-    try {
-      const jsonData = buildLedgerBackupJson(
-        activeMonthKey,
-        currentMonthLabel,
-        monthlyBudget,
-        entries,
-        members,
-        archivedMonths
-      );
-      const blob = new Blob([jsonData], {
-        type: "application/json;charset=utf-8",
-      });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      const timestamp = new Date().toISOString().slice(0, 10);
-      link.download = `Sauti-Baqaya-Backup-${timestamp}.json`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast("مکمل ڈیٹا کا JSON بیک اپ ڈاؤن لوڈ ہو گیا!");
-    } catch {
-      showToast("JSON Export کرنے میں مسئلہ آیا۔");
-    }
-  };
-
-  const handleImportJsonFile = async (file: File) => {
-    if (!activePermissions.canDownloadReport || !isAdminMode) {
-      showToast("آپ کو بیک اپ بحال کرنے کی اجازت نہیں ہے۔");
-      return;
-    }
-    if (file.size > MAX_BACKUP_FILE_BYTES) {
-      showToast("بیک اپ فائل بہت بڑی ہے (حد 5 MB)۔");
-      return;
-    }
-
-    let rawText = "";
-    try {
-      rawText = await file.text();
-    } catch {
-      showToast("بیک اپ فائل پڑھنے میں مسئلہ آیا۔");
-      return;
-    }
-
-    const preview = previewLedgerBackup(
-      rawText,
-      entries.map((e) => e.id),
-      members.map((m) => m.id)
-    );
-    setBackupPreview(preview);
-    setBackupPreviewRawText(rawText);
-    if (!preview.ok) {
-      showToast(preview.error || "بیک اپ پریویو ناکام");
-      return;
-    }
-    setIsBackupPreviewOpen(true);
-  };
-
-  const handleConfirmBackupImport = async () => {
-    setIsBackupPreviewOpen(false);
-    await performBackupImport(backupPreviewRawText);
-  };
-
-  // JSON بیک اپ بحال کریں: پہلے فائل کی مکمل جانچ/صفائی، پھر لوکل state
-  // اور (سائن اِن ہوں تو) کلاؤڈ میں setDoc۔ موجودہ UI/ڈیزائن نہیں بدلتا۔
-  const performBackupImport = async (rawText: string) => {
-    const parsed = parseLedgerBackup(rawText);
-    if (!parsed.ok) {
-      showToast(parsed.error);
-      return;
-    }
-    const restored = parsed.data;
-
-    setEntries(restored.entries);
-    clearSessionContext();
-    setMembers(restored.members.length > 0 ? restored.members : members);
-    setArchivedMonths(restored.archivedMonths.slice(0, 12));
-    setActiveMonthKey(restored.monthKey);
-    setCurrentMonthLabel(restored.monthLabel);
-    setMonthlyBudget(restored.monthlyBudget);
-    setSelectedArchiveId(null);
-    setCardKey((prev) => prev + 1);
-
-    if (user && user.emailVerified) {
-      const familyId = user.uid;
-      try {
-        await updateDoc(doc(db, "families", familyId), {
-          activeMonthKey: restored.monthKey,
-          activeMonthLabel: restored.monthLabel,
-          monthlyBudget: restored.monthlyBudget,
-          updatedAt: serverTimestamp(),
-        });
-
-        // Entries: split into batches of 500 (Firestore writeBatch limit)
-        const entryBatchSize = 500;
-        for (let start = 0; start < restored.entries.length; start += entryBatchSize) {
-          const batch = writeBatch(db);
-          const chunk = restored.entries.slice(start, start + entryBatchSize);
-          for (const item of chunk) {
-            batch.set(
-              doc(db, "families", familyId, "entries", item.id),
-              {
-                ...item,
-                ownerUid: familyId,
-                createdAt: serverTimestamp(),
-              }
-            );
-          }
-          await batch.commit();
-        }
-
-        // Members: single batch (max 100, well under 500 limit)
-        if (restored.members.length > 0) {
-          const memberBatch = writeBatch(db);
-          for (const member of restored.members) {
-            memberBatch.set(
-              doc(db, "families", familyId, "members", member.id),
-              {
-                ...member,
-                ownerUid: familyId,
-                createdAt: serverTimestamp(),
-              }
-            );
-          }
-          await memberBatch.commit();
-        }
-
-        // Archives: single batch (max 24, well under 500 limit)
-        if (restored.archivedMonths.length > 0) {
-          const archiveBatch = writeBatch(db);
-          for (const archiveRecord of restored.archivedMonths) {
-            archiveBatch.set(
-              doc(db, "families", familyId, "archives", archiveRecord.id),
-              {
-                ...archiveRecord,
-                ownerUid: familyId,
-                createdAt: serverTimestamp(),
-              }
-            );
-          }
-          await archiveBatch.commit();
-        }
-      } catch (error) {
-        reportFirestoreError(
-          error,
-          OperationType.WRITE,
-          `families/${familyId}`
-        );
-        showToast(
-          `بیک اپ کا کلاؤڈ سنک مکمل نہیں ہو سکا — تمام معلومات مقامی طور پر موجود ہیں، آپ دوبارہ کوشش کر سکتے ہیں۔`
-        );
-        return;
-      }
-    }
-
-    logAudit(
-      "backup.import",
-      restored.monthKey,
-      `${restored.entries.length} entries, ${restored.members.length} members`
-    );
-    showToast(
-      `بیک اپ بحال ہو گیا — ${restored.entries.length} اندراجات، ${restored.members.length} ممبران۔`
-    );
-  };
-
-  const handleDeleteArchive = async (archiveId: string) => {
-    if (!isAdminMode) {
-      showToast("آپ کو محفوظ ریکارڈ حذف کرنے کی اجازت نہیں ہے۔");
-      return;
-    }
-    if (user && user.emailVerified) {
-      try {
-        await deleteDoc(doc(db, "families", user.uid, "archives", archiveId));
-        setArchivedMonths((prev) => prev.filter((a) => a.id !== archiveId));
-        showToast("محفوظ ریکارڈ ختم کر دیا گیا۔");
-      } catch (error) {
-        reportFirestoreError(
-          error,
-          OperationType.DELETE,
-          `families/${user.uid}/archives/${archiveId}`
-        );
-        return;
-      }
-    }
-  };
-
   const handleCopyText = (text: string, toastMsg: string) => {
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).catch(() => {});
-      } else {
-        const textArea = document.createElement("textarea");
-        textArea.value = text;
-        textArea.style.position = "fixed";
-        textArea.style.opacity = "0";
-        document.body.appendChild(textArea);
-        textArea.select();
-        document.execCommand("copy");
-        document.body.removeChild(textArea);
-      }
+    if (copyTextToClipboard(text)) {
       showToast(toastMsg);
-    } catch {
+    } else {
       showToast(text);
     }
   };
@@ -2413,130 +550,6 @@ export default function App() {
     const url = `${window.location.origin}${import.meta.env.BASE_URL}?mode=member`;
     handleCopyText(url, "ممبر جوائن لنک کاپی ہو گیا!");
   };
-
-  // ممبر لنک (?mode=member) پر پھنسے ایڈمن/مالک کے لیے واپسی کا راستہ:
-  // صرف کوئری پیرام ہٹاتا ہے، ڈیزائن یا اسکرین کا ڈھانچہ تبدیل نہیں ہوتا۔
-  const handleOpenAdminMode = () => {
-    clearMemberModeQueryParam();
-    setIsMemberOnboardingUrl(false);
-    showToast("ایڈمن موڈ کھل گیا۔");
-  };
-
-  const handleGoogleSignIn = async () => {
-    try {
-      await signInWithGoogle();
-      setGoogleDomainHint("");
-      showToast("Google اکاؤنٹ کے ساتھ Cloud Sync فعال ہو گیا!");
-    } catch (error: unknown) {
-      const code =
-        typeof error === "object" && error !== null && "code" in error
-          ? String((error as { code?: string }).code || "")
-          : "";
-      if (code === "auth/popup-blocked") {
-        showToast("پاپ اپ بلاک ہے — براہِ کرم براؤزر میں پاپ اپ کی اجازت دیں۔");
-      } else if (code === "auth/popup-closed-by-user") {
-        showToast("Google سائن اِن ونڈو بند کر دی گئی۔");
-      } else if (code === "auth/unauthorized-domain") {
-        setGoogleDomainHint(
-          typeof window !== "undefined" ? window.location.hostname : ""
-        );
-        showToast("یہ ڈومین Firebase Auth میں مجاز نہیں ہے۔");
-      } else {
-        showToast("Google لاگ ان مکمل نہیں ہو سکا۔");
-      }
-    }
-  };
-
-  const handleGoogleSignOut = async () => {
-    try {
-      await signOutUser();
-      seededUidRef.current = null;
-      showToast("Cloud Sync سے لاگ آؤٹ ہو گئے۔");
-    } catch {
-      showToast("لاگ آؤٹ کرنے میں مسئلہ آیا۔");
-    }
-  };
-
-  // آف لائن سنک قطار: reconnect پر pending mutations flush کریں
-  useEffect(() => {
-    if (!isOnline || !user?.emailVerified || !targetFamilyId) return;
-    if (!hasPendingWork(syncQueue)) return;
-    if (syncProcessingRef.current) return;
-    const item = getNextPendingItem(syncQueue);
-    if (!item) return;
-    // payload چھیڑا گیا تو بھیجنے سے پہلے روکیں۔
-    if (!isPayloadIntact(item)) {
-      setSyncQueue((prev) =>
-        markSyncItemStatus(prev, item.id, "failed", PAYLOAD_MISMATCH_ERROR)
-      );
-      return;
-    }
-
-    let cancelled = false;
-    syncProcessingRef.current = true;
-    (async () => {
-      try {
-        setSyncQueue((prev) =>
-          markSyncItemStatus(prev, item.id, "syncing")
-        );
-        if (item.collection === "entries") {
-          if (item.operation === "delete") {
-            await deleteDoc(
-              doc(db, "families", targetFamilyId, "entries", item.documentId)
-            );
-          } else {
-            await setDoc(
-              doc(db, "families", targetFamilyId, "entries", item.documentId),
-              { ...(item.payload as Record<string, unknown>), ownerUid: targetFamilyId, createdAt: serverTimestamp() },
-              { merge: true }
-            );
-          }
-        } else if (item.collection === "members") {
-          if (item.operation === "delete") {
-            await deleteDoc(
-              doc(db, "families", targetFamilyId, "members", item.documentId)
-            );
-          } else {
-            await setDoc(
-              doc(db, "families", targetFamilyId, "members", item.documentId),
-              { ...(item.payload as Record<string, unknown>), ownerUid: targetFamilyId, createdAt: serverTimestamp() },
-              { merge: true }
-            );
-          }
-        } else if (item.collection === "budget") {
-          const payload = item.payload as Record<string, unknown>;
-          await updateDoc(doc(db, "families", targetFamilyId), {
-            monthlyBudget: payload.monthlyBudget,
-            updatedAt: serverTimestamp(),
-          });
-        } else if (item.collection === "archives") {
-          const payload = item.payload as Record<string, unknown>;
-          await setDoc(
-            doc(db, "families", targetFamilyId, "archives", item.documentId),
-            { ...payload, ownerUid: targetFamilyId, createdAt: serverTimestamp() },
-            { merge: true }
-          );
-        }
-        if (!cancelled) {
-          setSyncQueue((prev) =>
-            markSyncItemStatus(prev, item.id, "done")
-          );
-          setSyncQueue((prev) => pruneCompleted(prev));
-        }
-      } catch (error) {
-        if (!cancelled) {
-          setSyncQueue((prev) =>
-            markSyncItemStatus(prev, item.id, "failed", String(error))
-          );
-        }
-      } finally {
-        syncProcessingRef.current = false;
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [isOnline, user, targetFamilyId, syncQueue]);
 
   const showMemberLockScreen =
     isCurrentUserRevoked || (isMemberOnboardingUrl && !activeMemberSession);
@@ -3037,11 +1050,7 @@ export default function App() {
       {/* نیا مہینہ شروع کرنے کی تصدیق موڈل */}
       <ConfirmRolloverModal
         isOpen={isConfirmRolloverModalOpen}
-        onClose={() => {
-          setIsConfirmRolloverModalOpen(false);
-          setPendingRolloverClosingLabel("");
-          setPendingRolloverNextLabel("");
-        }}
+        onClose={closeRolloverModal}
         onConfirm={confirmRollover}
         closingMonthLabel={pendingRolloverClosingLabel}
         nextMonthLabel={pendingRolloverNextLabel}
