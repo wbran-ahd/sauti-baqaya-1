@@ -1,0 +1,278 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Dispatch, SetStateAction } from "react";
+import { User as FirebaseUser } from "firebase/auth";
+import {
+  deleteDoc,
+  doc,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from "firebase/firestore";
+import { db, OperationType } from "../firebase";
+import {
+  ArchivedMonth,
+  LedgerEntry,
+  getNextMonthKeyAndLabel,
+  getSystemCurrentMonthInfo,
+} from "../utils/ledger";
+import {
+  MonthlyRolloverIO,
+  performMonthlyArchiveAndRollover as runMonthlyArchiveRollover,
+  rolloverIdempotencyKey,
+} from "../utils/rollover";
+import type { AuditAction } from "../utils/auditLog";
+
+export interface UseMonthlyRolloverArgs {
+  user: FirebaseUser | null;
+  isAdminMode: boolean;
+  isAuthReady: boolean;
+  isCloudFamilyReady: boolean;
+  isCloudEntriesReady: boolean;
+  entries: LedgerEntry[];
+  setEntries: Dispatch<SetStateAction<LedgerEntry[]>>;
+  archivedMonths: ArchivedMonth[];
+  setArchivedMonths: Dispatch<SetStateAction<ArchivedMonth[]>>;
+  activeMonthKey: string;
+  setActiveMonthKey: Dispatch<SetStateAction<string>>;
+  currentMonthLabel: string;
+  setCurrentMonthLabel: Dispatch<SetStateAction<string>>;
+  setCardKey: Dispatch<SetStateAction<number>>;
+  showToast: (message: string) => void;
+  reportFirestoreError: (
+    error: unknown,
+    operationType: OperationType,
+    path: string | null
+  ) => void;
+  logAudit: (action: AuditAction, target?: string, details?: string) => void;
+}
+
+/**
+ * Monthly archive + rollover: the automatic check, the admin confirmation
+ * modal and the archive/rollover write plan.
+ */
+export function useMonthlyRollover({
+  user,
+  isAdminMode,
+  isAuthReady,
+  isCloudFamilyReady,
+  isCloudEntriesReady,
+  entries,
+  setEntries,
+  archivedMonths,
+  setArchivedMonths,
+  activeMonthKey,
+  setActiveMonthKey,
+  currentMonthLabel,
+  setCurrentMonthLabel,
+  setCardKey,
+  showToast,
+  reportFirestoreError,
+  logAudit,
+}: UseMonthlyRolloverArgs) {
+  const autoRolloverCheckedRef = useRef(false);
+  const [isConfirmRolloverModalOpen, setIsConfirmRolloverModalOpen] = useState(false);
+  const [pendingRolloverClosingLabel, setPendingRolloverClosingLabel] = useState("");
+  const [pendingRolloverNextLabel, setPendingRolloverNextLabel] = useState("");
+
+  const performMonthlyArchiveAndRollover = useCallback(
+    async (
+      input: {
+        closingMonthKey: string;
+        closingMonthLabel: string;
+        nextMonthKey: string;
+        nextMonthLabel: string;
+        isAutomatic?: boolean;
+      },
+      io?: MonthlyRolloverIO | null,
+      idempotencyKey?: string
+    ) => {
+      if (!isAdminMode) return;
+      const familyId = user?.uid || "";
+      const canWriteCloud = Boolean(user && user.emailVerified);
+
+      let plan: Awaited<ReturnType<typeof runMonthlyArchiveRollover>>;
+      try {
+        plan = await runMonthlyArchiveRollover(
+          {
+            entries,
+            closingMonthKey: input.closingMonthKey,
+            closingMonthLabel: input.closingMonthLabel,
+            nextMonthKey: input.nextMonthKey,
+            nextMonthLabel: input.nextMonthLabel,
+          },
+          canWriteCloud
+            ? {
+                saveArchive: async (record) => {
+                  await setDoc(
+                    doc(db, "families", familyId, "archives", record.id),
+                    {
+                      ...record,
+                      ownerUid: familyId,
+                      createdAt: serverTimestamp(),
+                    }
+                  );
+                },
+                updateFamilyMonth: async (next) => {
+                  await updateDoc(doc(db, "families", familyId), {
+                    activeMonthKey: next.monthKey,
+                    activeMonthLabel: next.label,
+                    updatedAt: serverTimestamp(),
+                  });
+                },
+                deleteEntry: async (entryId) => {
+                  await deleteDoc(
+                    doc(db, "families", familyId, "entries", entryId)
+                  );
+                },
+                saveEntry: async (entry) => {
+                  await setDoc(
+                    doc(db, "families", familyId, "entries", entry.id),
+                    {
+                      ...entry,
+                      ownerUid: familyId,
+                      createdAt: serverTimestamp(),
+                    }
+                  );
+                },
+              }
+            : null,
+          io ? idempotencyKey : undefined
+        );
+      } catch (error) {
+        reportFirestoreError(
+          error,
+          OperationType.WRITE,
+          `families/${familyId}/archives`
+        );
+        return;
+      }
+
+      if (plan.blocked) {
+        // Over-cap months are blocked, not partially applied. Entries are
+        // preserved so nothing is silently dropped.
+        showToast(plan.blockedReason || "ماہانہ رول اوور روکا گیا۔");
+        logAudit(
+          "archive.rollover.blocked",
+          plan.nextMonthKey,
+          plan.blockedReason || " entries over cap"
+        );
+        return;
+      }
+
+      if (!canWriteCloud) {
+        setArchivedMonths((prev) => [plan.archiveRecord, ...prev].slice(0, 12));
+        setEntries(plan.openingEntry ? [plan.openingEntry] : []);
+      }
+
+      logAudit("archive.rollover", plan.nextMonthKey, plan.archiveRecord.monthLabel);
+      setActiveMonthKey(plan.nextMonthKey);
+      setCurrentMonthLabel(plan.nextMonthLabel);
+      setCardKey((prev) => prev + 1);
+      showToast(
+        input.isAutomatic
+          ? `نیا مہینہ (${plan.nextMonthLabel}) خودکار شروع ہو گیا اور ${plan.archiveRecord.monthLabel} کلاؤڈ میں محفوظ ہو گیا!`
+          : `${plan.nextMonthLabel} شروع ہو گیا! ${plan.archiveRecord.monthLabel} کا پورا ریکارڈ کلاؤڈ میں محفوظ کر دیا گیا ہے۔`
+      );
+    },
+    [
+      isAdminMode,
+      entries,
+      user,
+      showToast,
+      reportFirestoreError,
+      logAudit,
+    ]
+  );
+
+  // خودکار ماہانہ تبدیلی
+  useEffect(() => {
+    if (!isAdminMode) return;
+    // Firebase سیشن بحال ہونے اور کلاؤڈ مہینہ/اندراجات آنے سے پہلے رول اوور
+    // نہ چلائیں، ورنہ صرف پرانا لوکل مہینہ آرکائیو ہو کر کلاؤڈ اپڈیٹ نہیں ہوگا۔
+    if (!isAuthReady) return;
+    if (user && (!isCloudFamilyReady || !isCloudEntriesReady)) return;
+    const sysMonth = getSystemCurrentMonthInfo();
+    if (autoRolloverCheckedRef.current) return;
+    if (!/^\d{4}-\d{2}$/.test(activeMonthKey)) return;
+    if (activeMonthKey >= sysMonth.monthKey) return;
+
+    // Already-archived check: if this closing month was already archived,
+    // do not run the rollover again.
+    const alreadyArchived = archivedMonths.some(
+      (a) => a.monthKey === activeMonthKey
+    );
+    if (alreadyArchived) return;
+
+    autoRolloverCheckedRef.current = true;
+    void performMonthlyArchiveAndRollover({
+      closingMonthKey: activeMonthKey,
+      closingMonthLabel: currentMonthLabel,
+      nextMonthKey: sysMonth.monthKey,
+      nextMonthLabel: sysMonth.label,
+      isAutomatic: true,
+    }, undefined, rolloverIdempotencyKey(activeMonthKey, sysMonth.monthKey));
+  }, [
+    isAdminMode,
+    isAuthReady,
+    user,
+    isCloudFamilyReady,
+    isCloudEntriesReady,
+    activeMonthKey,
+    currentMonthLabel,
+    archivedMonths,
+    performMonthlyArchiveAndRollover,
+  ]);
+
+  const handleStartNewMonthCarryForward = () => {
+    autoRolloverCheckedRef.current = true;
+    const closingMonth = currentMonthLabel;
+    const next = getNextMonthKeyAndLabel(activeMonthKey, closingMonth);
+
+    setPendingRolloverClosingLabel(closingMonth);
+    setPendingRolloverNextLabel(next.label);
+    setIsConfirmRolloverModalOpen(true);
+  };
+
+  const confirmRollover = async () => {
+    setIsConfirmRolloverModalOpen(false);
+    const closingMonth = pendingRolloverClosingLabel;
+    const nextLabel = pendingRolloverNextLabel;
+    const next = getNextMonthKeyAndLabel(activeMonthKey, closingMonth);
+
+    // Already-archived check: if this closing month was already archived,
+    // do not run the rollover again.
+    const alreadyArchived = archivedMonths.some(
+      (a) => a.monthKey === activeMonthKey
+    );
+    if (alreadyArchived) {
+      showToast(
+        `${closingMonth} کا ریکارڈ پہلے سے محفوظ ہے — مہینہ بدلنے کی ضرورت نہیں۔`
+      );
+      return;
+    }
+
+    await performMonthlyArchiveAndRollover({
+      closingMonthKey: activeMonthKey,
+      closingMonthLabel: closingMonth,
+      nextMonthKey: next.monthKey,
+      nextMonthLabel: nextLabel,
+      isAutomatic: false,
+    }, undefined, rolloverIdempotencyKey(activeMonthKey, next.monthKey));
+  };
+
+  const closeRolloverModal = () => {
+    setIsConfirmRolloverModalOpen(false);
+    setPendingRolloverClosingLabel("");
+    setPendingRolloverNextLabel("");
+  };
+
+  return {
+    performMonthlyArchiveAndRollover,
+    handleStartNewMonthCarryForward,
+    confirmRollover,
+    closeRolloverModal,
+    isConfirmRolloverModalOpen,
+    pendingRolloverClosingLabel,
+    pendingRolloverNextLabel,
+  };
+}
