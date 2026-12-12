@@ -1,5 +1,35 @@
 @import "tailwindcss";
 
+/* Phase 1 tokens: one source for surface, backdrop, focus and shadow. */
+:root {
+  --sb-surface: #faf9f8;
+  --sb-surface-alt: #f2f0ee;
+  --sb-backdrop: rgb(15 23 42 / 0.25);
+  --sb-focus: #0f172a;
+  --sb-focus-ring: rgb(15 23 42 / 0.16);
+  --sb-shadow-card: 0 28px 70px -18px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.04);
+  --sb-shadow-modal: 0 25px 50px -12px rgb(0 0 0 / 0.25);
+}
+
+/* Visible keyboard focus everywhere; mouse focus stays clean. */
+:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: 2px;
+}
+
+/* Shared modal shell: all dialogs use the same backdrop and panel. */
+.sb-modal-backdrop {
+  background: var(--sb-backdrop);
+  backdrop-filter: blur(4px);
+}
+.sb-modal-panel {
+  background: var(--sb-surface);
+  border: 1px solid #fff;
+  border-radius: 1.5rem;
+  box-shadow: var(--sb-shadow-modal);
+}
+
+
 /* Lock outer document scrolling; the app shell manages its own viewport. */
 html,
 body,
@@ -18,7 +48,7 @@ body,
 
 /* Safe-area aware base padding is applied per-shell; keep body transparent. */
 body {
-  background: #dcdad9;
+  background: #dcdad9; /* shell gradient base in App.tsx */
 }
 
 @keyframes sbAuraDrift {
