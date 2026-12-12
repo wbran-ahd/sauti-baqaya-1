@@ -29,13 +29,13 @@ export function AuditLogModal({ isOpen, entries, onClose }: AuditLogModalProps) 
   return (
     <div
       onClick={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-50 bg-slate-900/25 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 sb-modal-backdrop flex items-center justify-center p-4 overflow-y-auto"
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="آڈٹ لاگ"
-        className="w-full max-w-lg rounded-3xl bg-[#faf9f8] border border-white shadow-2xl p-5 sm:p-6 max-h-[90vh] overflow-y-auto"
+        className="w-full max-w-lg sb-modal-panel p-5 sm:p-6 max-h-[90vh] overflow-y-auto"
       >
         <div className="flex items-center justify-between pb-3 border-b border-slate-200/70">
           <div className="flex items-center gap-2">

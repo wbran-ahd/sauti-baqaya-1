@@ -65,13 +65,13 @@ export function VoiceInputModal({
   return (
     <div
       onClick={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-50 bg-slate-900/25 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 sb-modal-backdrop flex items-center justify-center p-4 overflow-y-auto"
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="اردو آواز سے اندراج"
-        className="w-full max-w-md rounded-3xl bg-[#faf9f8] border border-white shadow-2xl p-6"
+        className="w-full max-w-md sb-modal-panel p-6"
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
@@ -82,7 +82,7 @@ export function VoiceInputModal({
             type="button"
             aria-label="وائس پینل بند کریں"
             onClick={onClose}
-            className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
+            className="p-1.5 rounded-full text-slate-500 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -125,12 +125,12 @@ export function VoiceInputModal({
             value={voiceTranscript}
             onChange={(e) => onTranscriptChange(e.target.value)}
             placeholder="مثلاً: چھوٹے بھائی نے تین ہزار دو سو روپے راشن پر خرچ کیے"
-            className="w-full rounded-2xl bg-white border border-slate-200 p-3 text-sm text-slate-800 focus:outline-none focus:border-slate-400"
+            className="w-full rounded-2xl bg-white border border-slate-200 p-3 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-400"
           />
         </div>
 
         <div className="mt-3">
-          <div className="text-[11px] text-slate-400 mb-1.5">
+          <div className="text-[11px] text-slate-500 mb-1.5">
             فوری ٹیسٹ کے لیے نمونہ منتخب کریں:
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -260,7 +260,7 @@ export function ManualAddModal({
   return (
     <div
       onClick={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-50 bg-slate-900/25 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 sb-modal-backdrop flex items-center justify-center p-4 overflow-y-auto"
     >
       <form
         onSubmit={onSubmit}
@@ -269,7 +269,7 @@ export function ManualAddModal({
         aria-label={
           isEditing ? "اندراج میں ترمیم کریں" : "نیا گھریلو اندراج شامل کریں"
         }
-        className="w-full max-w-md rounded-3xl bg-[#faf9f8] border border-white shadow-2xl p-6"
+        className="w-full max-w-md sb-modal-panel p-6"
       >
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-base font-bold text-slate-900">
@@ -281,7 +281,7 @@ export function ManualAddModal({
             type="button"
             aria-label="دستی اندراج بند کریں"
             onClick={onClose}
-            className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 cursor-pointer"
+            className="p-1.5 rounded-full text-slate-500 hover:text-slate-700 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -294,7 +294,7 @@ export function ManualAddModal({
             onClick={() => onChangeType("jama")}
             className={`py-2.5 rounded-xl text-xs font-semibold border transition-all ${
               !isEditing && !canAddJama
-                ? "opacity-40 cursor-not-allowed bg-slate-100 text-slate-400 border-slate-200"
+                ? "opacity-40 cursor-not-allowed bg-slate-100 text-slate-500 border-slate-200"
                 : newType === "jama"
                   ? "bg-emerald-600 text-white border-emerald-600 cursor-pointer"
                   : "bg-white text-slate-600 border-slate-200 cursor-pointer"
@@ -308,7 +308,7 @@ export function ManualAddModal({
             onClick={() => onChangeType("kharcha")}
             className={`py-2.5 rounded-xl text-xs font-semibold border transition-all ${
               !isEditing && !canAddKharcha
-                ? "opacity-40 cursor-not-allowed bg-slate-100 text-slate-400 border-slate-200"
+                ? "opacity-40 cursor-not-allowed bg-slate-100 text-slate-500 border-slate-200"
                 : newType === "kharcha"
                   ? "bg-rose-600 text-white border-rose-600 cursor-pointer"
                   : "bg-white text-slate-600 border-slate-200 cursor-pointer"
@@ -319,7 +319,7 @@ export function ManualAddModal({
         </div>
 
         <div className="mb-3">
-          <div className="text-[11px] text-slate-400 mb-1.5">
+          <div className="text-[11px] text-slate-500 mb-1.5">
             فوری شارٹ کٹس (ایک ٹیپ):
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -371,7 +371,7 @@ export function ManualAddModal({
               id="manual-member-select"
               value={newMember}
               onChange={(e) => onChangeMember(e.target.value)}
-              className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2.5 text-sm text-slate-800 focus:outline-none"
+              className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-400"
             >
               {options.map((m) => (
                 <option key={m} value={m}>
@@ -395,7 +395,7 @@ export function ManualAddModal({
               value={newTitle}
               onChange={(e) => onChangeTitle(e.target.value)}
               placeholder="مثلاً: راشن خریدا یا سعودیہ سے رقم آئی"
-              className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2.5 text-sm text-slate-800 focus:outline-none"
+              className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-400"
             />
           </div>
 
@@ -414,7 +414,7 @@ export function ManualAddModal({
               value={newAmount}
               onChange={(e) => onChangeAmount(e.target.value)}
               placeholder="مثلاً: 5000"
-              className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2.5 text-sm text-slate-800 focus:outline-none"
+              className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-400"
             />
           </div>
 
@@ -431,7 +431,7 @@ export function ManualAddModal({
               value={newNote}
               onChange={(e) => onChangeNote(e.target.value)}
               placeholder="کوئی مزید وضاحت لکھیں"
-              className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2.5 text-sm text-slate-800 focus:outline-none"
+              className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-400"
             />
           </div>
         </div>
@@ -555,13 +555,13 @@ export function FamilyMembersModal({
   return (
     <div
       onClick={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-50 bg-slate-900/30 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 sb-modal-backdrop flex items-center justify-center p-4 overflow-y-auto"
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="فیملی ممبران اور QR رسائی"
-        className="w-full max-w-lg rounded-3xl bg-[#faf9f8] border border-white shadow-2xl p-5 sm:p-6 max-h-[90vh] overflow-y-auto"
+        className="w-full max-w-lg sb-modal-panel p-5 sm:p-6 max-h-[90vh] overflow-y-auto"
       >
         <div className="flex items-center justify-between pb-3 border-b border-slate-200/70">
           <div className="flex items-center gap-2">
@@ -574,7 +574,7 @@ export function FamilyMembersModal({
             type="button"
             aria-label="ممبران پینل بند کریں"
             onClick={onClose}
-            className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 cursor-pointer"
+            className="p-1.5 rounded-full text-slate-500 hover:text-slate-700 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -738,7 +738,7 @@ export function FamilyMembersModal({
                   value={newMemberName}
                   onChange={(e) => onChangeNewMemberName(e.target.value)}
                   placeholder="فرد کا نام لکھیں (مثلاً: سسٹر، بھائی)"
-                  className="flex-1 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-xs sm:text-sm text-slate-800 focus:outline-none focus:bg-white"
+                  className="flex-1 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:bg-white"
                 />
                 <button
                   type="submit"
@@ -849,7 +849,7 @@ export function FamilyMembersModal({
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] text-slate-400">
+                        <div className="text-[11px] text-slate-500">
                           {member.role} • {enabledCount}/9 اختیارات •{" "}
                           <span className="font-mono text-slate-600">
                             {member.inviteCode}
@@ -1031,13 +1031,13 @@ export function QrCodeModal({
   return (
     <div
       onClick={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-50 bg-slate-900/35 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 sb-modal-backdrop flex items-center justify-center p-4 overflow-y-auto"
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label={`QR کوڈ ${member.name}`}
-        className="w-full max-w-sm rounded-3xl bg-[#faf9f8] border border-white shadow-2xl p-6 text-center max-h-[92vh] overflow-y-auto"
+        className="w-full max-w-sm sb-modal-panel p-6 text-center max-h-[92vh] overflow-y-auto"
       >
         <div className="flex items-center justify-between mb-2">
           <span className="text-xs font-semibold text-slate-500">
@@ -1047,7 +1047,7 @@ export function QrCodeModal({
             type="button"
             aria-label="QR کارڈ بند کریں"
             onClick={onClose}
-            className="p-1 rounded-full text-slate-400 hover:text-slate-700 cursor-pointer"
+            className="p-1 rounded-full text-slate-500 hover:text-slate-700 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -1070,7 +1070,7 @@ export function QrCodeModal({
               className="w-full h-full object-contain rounded-lg"
             />
           ) : (
-            <div className="text-xs text-slate-400">QR تیار ہو رہا ہے...</div>
+            <div className="text-xs text-slate-500">QR تیار ہو رہا ہے...</div>
           )}
         </div>
 
@@ -1161,104 +1161,45 @@ export function ConfirmRolloverModal({
 
   return (
     <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(0,0,0,0.5)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        zIndex: 50,
-      }}
+      onClick={(e) => e.stopPropagation()}
+      className="fixed inset-0 z-50 sb-modal-backdrop flex items-center justify-center p-4 overflow-y-auto"
     >
       <div
-        style={{
-          background: "white",
-          borderRadius: 12,
-          padding: 24,
-          maxWidth: 400,
-          width: "100%",
-          boxShadow: "0 20px 60px rgba(0,0,0,0.3)",
-        }}
+        role="dialog"
+        aria-modal="true"
+        aria-label="مہینہ بند کرنے کی تصدیق"
+        className="w-full max-w-md sb-modal-panel p-6"
       >
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginBottom: 16,
-          }}
-        >
-          <h2
-            style={{
-              margin: 0,
-              fontSize: 18,
-              fontWeight: 600,
-            }}
-          >
-            تصدیق
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-base font-bold text-slate-900">
+            مہینہ بند کرنے کی تصدیق
           </h2>
           <button
+            type="button"
+            aria-label="تصدیق بند کریں"
             onClick={onClose}
-            style={{
-              background: "none",
-              border: "none",
-              fontSize: 24,
-              cursor: "pointer",
-              padding: 0,
-              color: "#64748b",
-            }}
+            className="p-1.5 rounded-full text-slate-500 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
           >
-            ×
+            <X className="w-4 h-4" />
           </button>
         </div>
-        <p
-          style={{
-            margin: 0,
-            fontSize: 14,
-            lineHeight: 1.6,
-            color: "#334155",
-          }}
-        >
-          کیا آپ یقینی ہیں کہ اگر آپ یہ تصدیق کر دیں تو موجودہ مہینے "{closingMonthLabel}" کا ریکارڈ بند ہو کر محفوظ ہو جائے گا اور نیا مہینہ "{nextMonthLabel}" شروع ہو جائے گا؟
-        </p >
-        <div
-          style={{
-            marginTop: 20,
-            display: "flex",
-            gap: 12,
-            justifyContent: "flex-end",
-          }}
-        >
+        <p className="text-sm text-slate-700 leading-7">
+          کیا آپ یقینی ہیں کہ اگر آپ یہ تصدیق کر دیں تو موجودہ مہینے “{closingMonthLabel}” کا ریکارڈ بند ہو کر محفوظ ہو جائے گا اور نیا مہینہ “{nextMonthLabel}” شروع ہو جائے گا؟
+        </p>
+        <div className="mt-5 flex items-center justify-end gap-2">
           <button
+            type="button"
             onClick={onClose}
-            style={{
-              padding: "8px 16px",
-              borderRadius: 8,
-              border: "1px solid #e2e8f0",
-              background: "white",
-              color: "#334155",
-              fontSize: 14,
-              fontWeight: 500,
-              cursor: "pointer",
-            }}
+            className="px-4 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-200/60 cursor-pointer"
           >
-            cancel
+            منسوخ
           </button>
           <button
+            type="button"
             onClick={onConfirm}
-            style={{
-              padding: "8px 16px",
-              borderRadius: 8,
-              background: "#10b981",
-              color: "white",
-              border: "none",
-              fontSize: 14,
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
+            className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
           >
-            confirm
+            تصدیق کریں
           </button>
         </div>
       </div>

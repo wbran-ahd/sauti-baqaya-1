@@ -198,11 +198,10 @@ export function LedgerDetailCard({
           permissions.canUseVoice ||
           canAddInCurrentTab) && (
           <div
-            aria-hidden={!isHeaderMenuOpen}
             className={`overflow-hidden transition-all duration-300 ease-out bg-[#f6f4f2] ${
               isHeaderMenuOpen
-                ? "max-h-40 opacity-100 border-b border-slate-200/70"
-                : "max-h-0 opacity-0 border-b-0 pointer-events-none"
+                ? "max-h-40 opacity-100 visible border-b border-slate-200/70"
+                : "max-h-0 opacity-0 invisible border-b-0 pointer-events-none"
             }`}
           >
             <div className="px-5 py-3 flex flex-wrap items-center gap-2">
@@ -287,11 +286,11 @@ export function LedgerDetailCard({
         <div className="p-5 sm:p-6">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <p className="text-[11px] font-medium text-slate-400 leading-normal">
+              <p className="text-[11px] font-medium text-slate-500 leading-normal">
                 {currentMonthLabel} • تمام گھر والوں کے لیے لائیو
               </p>
             </div>
-            <span className="text-[11px] text-slate-400 shrink-0">
+            <span className="text-[11px] text-slate-500 shrink-0">
               لائیو ریکارڈ
             </span>
           </div>
@@ -342,14 +341,14 @@ export function LedgerDetailCard({
                     value={searchQuery}
                     onChange={(e) => onSearchChange(e.target.value)}
                     placeholder="تلاش کریں (مثلاً راشن، بل)..."
-                    className="w-full rounded-xl bg-white border border-slate-200/90 pr-8 pl-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-slate-400"
+                    className="w-full rounded-xl bg-white border border-slate-200/90 pr-8 pl-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-400"
                   />
                 </div>
                 <select
                   aria-label="فرد کے مطابق فلٹر کریں"
                   value={memberFilter}
                   onChange={(e) => onMemberFilterChange(e.target.value)}
-                  className="rounded-xl bg-white border border-slate-200/90 px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none"
+                  className="rounded-xl bg-white border border-slate-200/90 px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-400"
                 >
                   <option value="all">تمام افراد</option>
                   {memberOptions.map((m) => (
@@ -387,7 +386,7 @@ export function LedgerDetailCard({
                   <div className="text-xs text-slate-300">
                     بقایا بچے ہوئے پیسے
                   </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">
+                  <div className="text-[11px] text-slate-500 mt-0.5">
                     جمع پیسے منفی خرچ پیسے
                   </div>
                 </div>
@@ -440,7 +439,7 @@ export function LedgerDetailCard({
                       value={budgetDraft}
                       onChange={(e) => setBudgetDraft(e.target.value)}
                       placeholder="مثلاً 60000 (0 = ختم)"
-                      className="flex-1 rounded-xl bg-slate-50 border border-slate-200 px-3 py-1.5 text-xs text-slate-800 focus:outline-none"
+                      className="flex-1 rounded-xl bg-slate-50 border border-slate-200 px-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-400"
                     />
                     <button
                       type="submit"
