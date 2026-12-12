@@ -74,7 +74,7 @@
 ├─ scripts/with-pwlibs.sh         # Playwright لائبریری wrapper
 ├─ src/
 │  ├─ main.tsx                    # entry + ErrorBoundary
-│  ├─ App.tsx                     # مرکزی ایپ: اسٹیٹ، Firestore، وائس، رپورٹ
+│  ├─ App.tsx                     # composition root: hooks wiring + shared UI state + JSX
 │  ├─ index.css                   # Tailwind + RTL لے آؤٹ
 │  ├─ firebase.ts                 # Firebase init، error classification
 │  ├─ components/
@@ -86,11 +86,26 @@
 │  │  ├─ ErrorBoundary.tsx
 │  │  └─ SketchIcons.tsx
 │  ├─ hooks/
+│  │  ├─ useToast.ts              # toast + 3.2s timer
+│  │  ├─ useCloudErrorNotice.ts   # non-fatal Firestore notice + retry
+│  │  ├─ useAuthSession.ts        # Firebase Auth + Google sign-in/out
+│  │  ├─ useLedgerStore.ts        # entries, members, archives, month, budget
+│  │  ├─ useMemberSession.ts      # QR/invite member session + revocation
+│  │  ├─ useAuditLog.ts           # local + cloud audit trail
+│  │  ├─ useOfflineSyncQueue.ts   # offline mutation queue + flush
+│  │  ├─ useMonthlyRollover.ts    # auto rollover + archive plan
+│  │  ├─ useEntryForm.ts          # manual add/edit form state + draft persistence
+│  │  ├─ useEntryActions.ts       # entry create/update/delete + voice save
+│  │  ├─ useMemberActions.ts      # member add/permissions/access/delete
+│  │  ├─ useBackupTransfer.ts     # report/export/import/archive download
+│  │  ├─ useVoiceAssistant.ts     # speech recognition + voice routing
 │  │  ├─ useFamilyCloudSync.ts    # Firestore listeners + ممبر سیشن
 │  │  ├─ useLedgerPanelState.ts   # پینل/موڈل اسٹیٹ
 │  │  ├─ useFitScale.ts
 │  │  └─ usePWA.ts                # install + online status
 │  └─ utils/
+│     ├─ localStore.ts            # storage keys + safe read/write helpers + entry draft
+│     ├─ fileDownload.ts          # text file download + clipboard copy
 │     ├─ ledger.ts                # بنیادی منطق، پارسر، totals، filtering
 │     ├─ rollover.ts              # ماہانہ آرکائیو و رول اوور
 │     ├─ backup.ts                # بیک اپ بنانا/پڑھنا/پریویو
@@ -193,7 +208,7 @@ cp .env.example .env.local   # اختیاری
 | `npm run preview` | بلڈ شدہ ایپ کا مقامی پریویو |
 | `npm run clean` | `dist` اور `server.js` ہٹانا |
 | `npm run lint` | `tsc --noEmit` ٹائپ چیک |
-| `npm run test:unit` | 17 یونٹ ٹیسٹ فائلیں (ledger، rollover، backup، sync، intelligence وغیرہ) |
+| `npm run test:unit` | 18 یونٹ ٹیسٹ فائلیں (ledger، rollover، backup، sync، intelligence، entry draft وغیرہ) |
 | `npm run test:e2e` | Playwright براؤزر ٹیسٹ (ممبر فلو، بیک اپ ریسٹور، اجازتیں اور رسائی کا خاتمہ) |
 | `npm run test:e2e:browserless` | Browserless managed browser پر Playwright (ٹوکن درکار) |
 | `npm run test:rules` | Firestore rules ٹیسٹ (emulator + JDK 21+) |
@@ -225,6 +240,19 @@ cp .env.example .env.local   # اختیاری
 - Node 24 پر `npm ci` بغیر `EBADENGINE` وارننگ کے مکمل ہوتا ہے۔
 - `npm run test:rules` PR CI میں شامل ہے؛ ریپو میں JDK نہ ہو تو یہ مقامی طور پر نہیں چلے گا، مگر CI میں ہر PR پر چلتا ہے۔
 - `.github/workflows/deploy-rules.yml` میں «Firestore rules tests» job ڈیپلو سے **پہلے** چلتا ہے؛ ناکام ہونے پر rules ڈیپلائے نہیں ہوتے۔
+
+### `main` پر branch protection (required status checks)
+
+`main` برانچ پر درج ذیل چیکس لازمی ہیں (GitHub branch protection):
+
+- **Lint, unit tests and build**
+- **Playwright (chromium)**
+- **Firestore rules tests**
+
+مزید: force push اور deletion بند ہیں، conversation resolution لازمی ہے، اور admins بھی ان rules کے پابند ہیں۔
+
+- E2E specs: `member-flow.spec.ts`، `member-permissions.spec.ts`، `backup-restore.spec.ts`، `pwa-draft.spec.ts` (PWA update کے دوران unsaved draft کی حفاظت)۔
+- Unit: `src/utils/entryDraft.test.ts` (entry draft کا localStorage round-trip)۔
 
 ---
 
@@ -284,6 +312,7 @@ invites/{inviteCode}                     # صرف exact-code get (list نہیں)
 | نیا ڈیٹا فیلڈ | `firestore.rules` + `firebase-blueprint.json` + validator |
 | ماہانہ رول اوور | `src/utils/rollover.ts` |
 | بیک اپ فارمیٹ | `src/utils/backup.ts` |
+| اندراج ڈرافٹ / PWA تحفظ | `src/hooks/useEntryForm.ts` + `src/utils/localStore.ts` |
 | نئی اسکرپٹ | `package.json` + README ٹیبل |
 
 **اصول:**

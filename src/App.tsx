@@ -42,6 +42,7 @@ import { useToast } from "./hooks/useToast";
 import { useCloudErrorNotice } from "./hooks/useCloudErrorNotice";
 import { useAuthSession } from "./hooks/useAuthSession";
 import { useLedgerStore } from "./hooks/useLedgerStore";
+import { readEntryDraft } from "./utils/localStore";
 import { useMemberSession } from "./hooks/useMemberSession";
 import { useAuditLog } from "./hooks/useAuditLog";
 import { useOfflineSyncQueue } from "./hooks/useOfflineSyncQueue";
@@ -816,13 +817,27 @@ export default function App() {
                 onExportJson={handleExportJson}
                 onImportJson={() => backupFileInputRef.current?.click()}
                 onOpenManualAdd={(defaultType) => {
-                  setEditingEntryId(null);
-                  setNewType(defaultType);
-                  setNewTitle("");
-                  setNewAmount("");
-                  setNewNote("");
-                  if (activeMemberSession) {
-                    setNewMember(activeMemberSession.memberName);
+                  const draft = readEntryDraft();
+                  if (draft && (draft.newTitle || draft.newAmount || draft.newNote)) {
+                    setEditingEntryId(draft.editingEntryId);
+                    setNewType(draft.newType || defaultType);
+                    setNewTitle(draft.newTitle);
+                    setNewAmount(draft.newAmount);
+                    setNewNote(draft.newNote);
+                    if (draft.newMember) {
+                      setNewMember(draft.newMember);
+                    } else if (activeMemberSession) {
+                      setNewMember(activeMemberSession.memberName);
+                    }
+                  } else {
+                    setEditingEntryId(null);
+                    setNewType(defaultType);
+                    setNewTitle("");
+                    setNewAmount("");
+                    setNewNote("");
+                    if (activeMemberSession) {
+                      setNewMember(activeMemberSession.memberName);
+                    }
                   }
                   setIsAddModalOpen(true);
                 }}
