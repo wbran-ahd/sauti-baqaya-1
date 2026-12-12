@@ -1,5 +1,6 @@
 import type { ActiveMemberSession } from "../hooks/useFamilyCloudSync";
 import { normalizePermissions } from "./ledger";
+import type { EntryType } from "./ledger";
 
 export const STORAGE_KEYS = {
   entries: "sb_local_entries_v1",
@@ -9,6 +10,7 @@ export const STORAGE_KEYS = {
   budget: "sb_local_budget_v1",
   memberSession: "sb_active_member_session_v1",
   revoked: "sb_member_revoked_v1",
+  entryDraft: "sb_entry_draft_v1",
 } as const;
 
 export const AUDIT_LOG_STORAGE_KEY = "sb_audit_log_v1";
@@ -124,6 +126,62 @@ export function removeLocalString(key: string): void {
   try {
     if (typeof window !== "undefined") {
       window.localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export interface EntryFormDraft {
+  editingEntryId: string | null;
+  newType: EntryType;
+  newMember: string;
+  newTitle: string;
+  newAmount: string;
+  newNote: string;
+}
+
+export function readEntryDraft(): EntryFormDraft | null {
+  try {
+    if (typeof window === "undefined") return null;
+    const raw = window.localStorage.getItem(STORAGE_KEYS.entryDraft);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<EntryFormDraft> | null;
+    if (!parsed || typeof parsed !== "object") return null;
+    const newType: EntryType =
+      parsed.newType === "jama" || parsed.newType === "kharcha"
+        ? parsed.newType
+        : "kharcha";
+    return {
+      editingEntryId:
+        typeof parsed.editingEntryId === "string" || parsed.editingEntryId === null
+          ? parsed.editingEntryId
+          : null,
+      newType,
+      newMember: typeof parsed.newMember === "string" ? parsed.newMember : "",
+      newTitle: typeof parsed.newTitle === "string" ? parsed.newTitle : "",
+      newAmount: typeof parsed.newAmount === "string" ? parsed.newAmount : "",
+      newNote: typeof parsed.newNote === "string" ? parsed.newNote : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writeEntryDraft(draft: EntryFormDraft): void {
+  try {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(STORAGE_KEYS.entryDraft, JSON.stringify(draft));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearEntryDraft(): void {
+  try {
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem(STORAGE_KEYS.entryDraft);
     }
   } catch {
     // ignore storage errors
