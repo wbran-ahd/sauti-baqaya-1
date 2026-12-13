@@ -117,9 +117,10 @@ export function QrScannerPanel({
               if (result && result.data) {
                 stopCamera();
                 const code = result.data.trim();
-                // Validate QR code format: must start with SB-FAM-
-                if (!/^SB-FAM-\w+$/.test(code)) {
-                  setGalleryError("Invalid QR format. Expected SB-FAM-XXXX");
+                // Invite-code format is defined in firestore.rules
+                // (isValidInviteCode): 4-32 chars of A-Z, 0-9 and '-'.
+                if (!/^[A-Z0-9-]{4,32}$/.test(code)) {
+                  setGalleryError("درست انوائٹ کوڈ نہیں ملا۔ براہِ کرم دوبارہ کوشش کریں۔");
                   return;
                 }
                 onDecoded(code);
@@ -218,13 +219,16 @@ export function QrScannerPanel({
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const val = manualCode.trim();
-    // Validate QR code format: must start with SB-FAM-
-    if (!/^SB-FAM-\w+$/.test(val)) {
-      setGalleryError("Invalid QR format. Expected SB-FAM-XXXX");
-      return;
-    }
     if (!val) {
       setGalleryError("براہِ کرم کوڈ درج کریں");
+      return;
+    }
+    // Same invite-code format as firestore.rules (isValidInviteCode):
+    // 4-32 chars of A-Z, 0-9 and '-'. Production codes start with
+    // SB-FAM-, but any code in this format must be allowed through so the
+    // member lookup can reject unknown codes with its own message.
+    if (!/^[A-Z0-9-]{4,32}$/.test(val)) {
+      setGalleryError("درست انوائٹ کوڈ درج کریں۔ مثلاً SB-FAM-4109");
       return;
     }
     stopCamera();
