@@ -42,8 +42,8 @@ declare module "firebase/firestore" {
   export function deleteDoc(r: any): Promise<void>;
   export function getDoc(r: any): Promise<DocumentSnapshot>;
   export function getDocs(q: unknown): Promise<QuerySnapshot>;
-  export function onSnapshot(r: any, obs: { next: (s: QuerySnapshot) => void; e?: (e: unknown) => void; c?: () => void }): Unsubscribe;
-  export function onSnapshot(r: any, onNext: (s: QuerySnapshot) => void, onErr?: (e: unknown) => void, onComp?: () => void): Unsubscribe;
+  export function onSnapshot(r: any, obs: { next: (s: any) => void; e?: (e: unknown) => void; c?: () => void }): Unsubscribe;
+  export function onSnapshot(r: any, onNext: (s: any) => void, onErr?: (e: unknown) => void, onComp?: () => void): Unsubscribe;
   export function serverTimestamp(): unknown;
   export function initializeFirestore(app: FirebaseApp, s: unknown, dbId?: string): Firestore;
 }

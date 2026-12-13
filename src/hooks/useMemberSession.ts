@@ -132,7 +132,7 @@ export function useMemberSession({
           // ignore rate limit write errors
         }
         if (inviteSnap.exists()) {
-          const inv = inviteSnap.data();
+          const inv = inviteSnap.data() as any;
           if (inv?.active !== true) {
             showToast("ایڈمن نے یہ QR کوڈ معطل یا ختم کر دیا ہے۔");
             return;

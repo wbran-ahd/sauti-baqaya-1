@@ -227,10 +227,10 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
           (snapshot) => {
             setIsCloudEntriesReady(true);
             const liveList = snapshot.docs.map(
-              (d) => ({ id: d.id, ...d.data() }) as LedgerEntry
+              (d: any) => ({ id: d.id, ...d.data() }) as LedgerEntry
             );
             liveList.sort(
-              (a, b) =>
+              (a: any, b: any) =>
                 (Number(b.createdAtMs) || 0) - (Number(a.createdAtMs) || 0)
             );
             setEntries(liveList);
@@ -254,7 +254,7 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
           onSnapshot(
             query(membersCol, where("ownerUid", "==", familyId)),
             (snapshot) => {
-              const liveMembers = snapshot.docs.map((d) => {
+              const liveMembers = snapshot.docs.map((d: any) => {
                 const raw = d.data() as FamilyMember;
                 return {
                   ...raw,
@@ -285,10 +285,10 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
           query(archivesCol, where("ownerUid", "==", familyId)),
           (snapshot) => {
             const list = snapshot.docs.map(
-              (d) => ({ id: d.id, ...d.data() }) as ArchivedMonth
+              (d: any) => ({ id: d.id, ...d.data() }) as ArchivedMonth
             );
             list.sort(
-              (a, b) =>
+              (a: any, b: any) =>
                 (Number(b.archivedAtMs) || 0) - (Number(a.archivedAtMs) || 0)
             );
             setArchivedMonths(list.slice(0, 12));
