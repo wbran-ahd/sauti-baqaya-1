@@ -121,6 +121,16 @@ export function useMemberSession({
     if (user && user.emailVerified) {
       try {
         const inviteSnap = await getDoc(doc(db, "invites", decoded.code));
+        // Rate limit tracker update karna taake brute-force invite scanning roka ja sake.
+        try {
+          await setDoc(
+            doc(db, "rate_limits", user.uid),
+            { lastRequest: serverTimestamp(), updatedAt: serverTimestamp() },
+            { merge: true }
+          );
+        } catch {
+          // ignore rate limit write errors
+        }
         if (inviteSnap.exists()) {
           const inv = inviteSnap.data();
           if (inv?.active !== true) {
