@@ -180,7 +180,11 @@ export function useEntryActions({
       (entryType === "jama" && !activePermissions.canAddJama) ||
       (entryType === "kharcha" && !activePermissions.canAddKharcha)
     ) {
-      showToast("آپ کو اس قسم کا اندراج شامل کرنے کی اجازت نہیں ہے۔");
+      showToast(
+        entryType === "jama"
+          ? "آپ کو جمع اندراج شامل کرنے کی اجازت نہیں ہے۔"
+          : "آپ کو خرچ اندراج شامل کرنے کی اجازت نہیں ہے۔"
+      );
       return;
     }
 
