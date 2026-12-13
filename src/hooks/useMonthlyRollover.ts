@@ -21,6 +21,11 @@ import {
   rolloverIdempotencyKey,
 } from "../utils/rollover";
 import type { AuditAction } from "../utils/auditLog";
+import {
+  CURRENT_PWA_VERSION,
+  readLocalPwaVersion,
+  writeLocalPwaVersion,
+} from "../utils/localStore";
 
 export interface UseMonthlyRolloverArgs {
   user: FirebaseUser | null;
@@ -187,10 +192,21 @@ export function useMonthlyRollover({
   // خودکار ماہانہ تبدیلی
   useEffect(() => {
     if (!isAdminMode) return;
-    // Firebase سیشن بحال ہونے اور کلاؤڈ مہینہ/اندراجات آنے سے پہلے رول اوور
+    // Firebase سیشنبحال ہونے اور کلاؤڈ مہینہ/اندراجات آنے سے پہلے رول اوور
     // نہ چلائیں، ورنہ صرف پرانا لوکل مہینہ آرکائیو ہو کر کلاؤڈ اپڈیٹ نہیں ہوگا۔
     if (!isAuthReady) return;
     if (user && (!isCloudFamilyReady || !isCloudEntriesReady)) return;
+
+    // Storage version guard: prevent rollover on stale data after PWA update.
+    // A missing stamp (first run, or installs that predate the stamp) is
+    // written now and rollover proceeds. A stale non-empty stamp is
+    // refreshed and this run is skipped once, instead of blocking forever.
+    const storedVersion = readLocalPwaVersion();
+    if (storedVersion !== CURRENT_PWA_VERSION) {
+      writeLocalPwaVersion(CURRENT_PWA_VERSION);
+      if (storedVersion) return;
+    }
+
     const sysMonth = getSystemCurrentMonthInfo();
     if (autoRolloverCheckedRef.current) return;
     if (!/^\d{4}-\d{2}$/.test(activeMonthKey)) return;

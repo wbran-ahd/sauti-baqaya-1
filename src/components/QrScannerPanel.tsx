@@ -116,7 +116,13 @@ export function QrScannerPanel({
               });
               if (result && result.data) {
                 stopCamera();
-                onDecoded(result.data);
+                const code = result.data.trim();
+                // Validate QR code format: must start with SB-FAM-
+                if (!/^SB-FAM-\w+$/.test(code)) {
+                  setGalleryError("Invalid QR format. Expected SB-FAM-XXXX");
+                  return;
+                }
+                onDecoded(code);
                 return;
               }
             }
@@ -212,6 +218,11 @@ export function QrScannerPanel({
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const val = manualCode.trim();
+    // Validate QR code format: must start with SB-FAM-
+    if (!/^SB-FAM-\w+$/.test(val)) {
+      setGalleryError("Invalid QR format. Expected SB-FAM-XXXX");
+      return;
+    }
     if (!val) {
       setGalleryError("براہِ کرم کوڈ درج کریں");
       return;

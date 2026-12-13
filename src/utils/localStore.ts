@@ -11,6 +11,7 @@ export const STORAGE_KEYS = {
   memberSession: "sb_active_member_session_v1",
   revoked: "sb_member_revoked_v1",
   entryDraft: "sb_entry_draft_v1",
+  pwaVersion: "sb_pwa_version",
 } as const;
 
 export const AUDIT_LOG_STORAGE_KEY = "sb_audit_log_v1";
@@ -182,6 +183,27 @@ export function clearEntryDraft(): void {
   try {
     if (typeof window !== "undefined") {
       window.localStorage.removeItem(STORAGE_KEYS.entryDraft);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export const CURRENT_PWA_VERSION = "v1";
+
+export function readLocalPwaVersion(): string {
+  try {
+    if (typeof window === "undefined") return "";
+    return window.localStorage.getItem(STORAGE_KEYS.pwaVersion) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function writeLocalPwaVersion(version: string): void {
+  try {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(STORAGE_KEYS.pwaVersion, version);
     }
   } catch {
     // ignore storage errors

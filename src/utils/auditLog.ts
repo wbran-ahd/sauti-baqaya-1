@@ -64,6 +64,8 @@ export function buildAuditDocumentId(payload: AuditRemotePayload): string {
 function safeText(raw: string | undefined, max: number): string | undefined {
   if (typeof raw !== "string") return undefined;
   const clean = raw.replace(/\s+/g, " ").trim().slice(0, max);
+  // Security: reject strings that are entirely numeric (potential injection)
+  if (/^\d+$/.test(clean)) return undefined;
   return clean || undefined;
 }
 

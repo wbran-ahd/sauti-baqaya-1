@@ -17,6 +17,7 @@ import {
   buildArchivedMonthReportText,
   buildLedgerBackupJson,
   buildReportText,
+  exportLedgerCsv,
 } from "../utils/ledger";
 import { MAX_BACKUP_FILE_BYTES, parseLedgerBackup, previewLedgerBackup } from "../utils/backup";
 import { clearSessionContext } from "../utils/sessionContext";
@@ -141,6 +142,25 @@ export function useBackupTransfer({
       showToast("مکمل ڈیٹا کا JSON بیک اپ ڈاؤن لوڈ ہو گیا!");
     } catch {
       showToast("JSON Export کرنے میں مسئلہ آیا۔");
+    }
+  };
+
+  const handleExportCsv = () => {
+    if (!activePermissions.canDownloadReport) {
+      showToast("آپ کو ڈیٹا Export کرنے کی اجازت نہیں ہے۔");
+      return;
+    }
+    try {
+      const csvData = exportLedgerCsv(entries, members);
+      const timestamp = new Date().toISOString().slice(0, 10);
+      downloadTextFile(
+        csvData,
+        `Sauti-Baqaya-Backup-${timestamp}.csv`,
+        "text/csv;charset=utf-8"
+      );
+      showToast("CSV بیک اپ ڈاؤن لوڈ ہو گیا!");
+    } catch {
+      showToast("CSV Export کرنے میں مسئلہaya۔");
     }
   };
 
