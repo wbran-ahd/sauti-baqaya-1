@@ -121,8 +121,18 @@ export function useMemberSession({
     if (user && user.emailVerified) {
       try {
         const inviteSnap = await getDoc(doc(db, "invites", decoded.code));
+        // Rate limit tracker update karna taake brute-force invite scanning roka ja sake.
+        try {
+          await setDoc(
+            doc(db, "rate_limits", user.uid),
+            { lastRequest: serverTimestamp(), updatedAt: serverTimestamp() },
+            { merge: true }
+          );
+        } catch {
+          // ignore rate limit write errors
+        }
         if (inviteSnap.exists()) {
-          const inv = inviteSnap.data();
+          const inv = inviteSnap.data() as any;
           if (inv?.active !== true) {
             showToast("ایڈمن نے یہ QR کوڈ معطل یا ختم کر دیا ہے۔");
             return;

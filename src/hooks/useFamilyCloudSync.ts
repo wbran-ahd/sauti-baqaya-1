@@ -4,14 +4,12 @@ import {
   collection,
   doc,
   setDoc,
-  deleteDoc,
   onSnapshot,
   getDocs,
   getDoc,
   query,
   where,
   serverTimestamp,
-  updateDoc,
 } from "firebase/firestore";
 import { db } from "../firebase";
 import {
@@ -23,12 +21,9 @@ import {
   LedgerEntry,
   ArchivedMonth,
   MemberPermissions,
-  INITIAL_MEMBERS,
   ADMIN_PERMISSIONS,
   DEFAULT_MEMBER_PERMISSIONS,
   normalizePermissions,
-  createInviteCode,
-  sanitizeText,
   getSystemCurrentMonthInfo,
 } from "../utils/ledger";
 
@@ -70,63 +65,6 @@ export interface UseFamilyCloudSyncArgs {
   >;
   setIsMicOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setIsAddModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
-}
-
-
-const LEGACY_DEMO_INVITE_CODES = new Set(
-  INITIAL_MEMBERS.map((m) => m.inviteCode.toUpperCase())
-);
-
-/**
- * Deactivates and then deletes a leaked demo invite.
- */
-async function retireLeakedInviteCode(
-  code: string,
-  notify: (message: string) => void
-): Promise<boolean> {
-  const inviteRef = doc(db, "invites", code);
-
-  const isRetired = async (): Promise<boolean> => {
-    const snap = await getDoc(inviteRef);
-    return !snap.exists() || snap.data()?.active !== true;
-  };
-
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      await updateDoc(inviteRef, {
-        active: false,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (deactivateError) {
-      console.warn(`Could not deactivate leaked invite ${code}:`, deactivateError);
-      try {
-        await deleteDoc(inviteRef);
-      } catch (deleteError) {
-        console.error(`Could not delete leaked invite ${code}:`, deleteError);
-      }
-    }
-
-    try {
-      if (await isRetired()) {
-        try {
-          await deleteDoc(inviteRef);
-        } catch (deleteError) {
-          console.warn(
-            `Leaked invite ${code} was deactivated but not deleted:`,
-            deleteError
-          );
-        }
-        return true;
-      }
-    } catch (verifyError) {
-      console.warn(`Could not verify leaked invite ${code}:`, verifyError);
-    }
-  }
-
-  notify(
-    "پرانا لیک شدہ انوائٹ کوڈ بند نہیں ہو سکا — اگلی بار لوڈ پر دوبارہ کوشش ہوگی۔"
-  );
-  return false;
 }
 
 export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
@@ -199,72 +137,11 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
           );
           if (cancelled) return;
           if (existingMembersSnap.empty) {
-            for (const mem of INITIAL_MEMBERS) {
-              const inviteCode =
-                mem.role === "ایڈمن" ? mem.inviteCode : createInviteCode();
-              await setDoc(doc(membersCol, mem.id), {
-                ...mem,
-                inviteCode,
-                ownerUid: familyId,
-                createdAt: serverTimestamp(),
-              });
-              if (mem.role !== "ایڈمن") {
-                await setDoc(doc(db, "invites", inviteCode), {
-                  inviteCode,
-                  familyId,
-                  ownerUid: familyId,
-                  memberId: mem.id,
-                  memberName: mem.name,
-                  permissions: mem.permissions,
-                  active: mem.active,
-                  createdAt: serverTimestamp(),
-                  updatedAt: serverTimestamp(),
-                });
-              }
-            }
+            // No auto-seeding of demo members — a new family starts empty.
+            // The admin adds members manually via the UI.
           } else {
-            for (const memberSnap of existingMembersSnap.docs) {
-              const memberData = memberSnap.data() as Partial<FamilyMember>;
-              if (memberData.role === "ایڈمن") continue;
-              const legacyCode = String(
-                memberData.inviteCode || ""
-              ).toUpperCase();
-              if (!LEGACY_DEMO_INVITE_CODES.has(legacyCode)) continue;
-
-              const retired = await retireLeakedInviteCode(
-                legacyCode,
-                showToast
-              );
-              if (!retired) {
-                console.error(
-                  `Leaked invite code ${legacyCode} is still redeemable; rotation retried on next load.`
-                );
-                continue;
-              }
-
-              const rotatedCode = createInviteCode();
-              try {
-                await setDoc(doc(db, "invites", rotatedCode), {
-                  inviteCode: rotatedCode,
-                  familyId,
-                  ownerUid: familyId,
-                  memberId: memberSnap.id,
-                  memberName: sanitizeText(memberData.name, 64) || "رکن",
-                  permissions: normalizePermissions(memberData.permissions),
-                  active: memberData.active !== false,
-                  createdAt: serverTimestamp(),
-                  updatedAt: serverTimestamp(),
-                });
-                await updateDoc(doc(membersCol, memberSnap.id), {
-                  inviteCode: rotatedCode,
-                });
-              } catch (error) {
-                console.error("Invite code rotation failed:", error);
-                showToast(
-                  "نیا انوائٹ کوڈ بنانے میں مسئلہ آیا — اگلی بار لوڈ پر دوبارہ کوشش ہوگی۔"
-                );
-              }
-            }
+            // Existing members already present — no legacy rotation needed
+            // since hardcoded demo invite codes have been removed.
           }
 
           seededUidRef.current = familyId;
@@ -350,10 +227,10 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
           (snapshot) => {
             setIsCloudEntriesReady(true);
             const liveList = snapshot.docs.map(
-              (d) => ({ id: d.id, ...d.data() }) as LedgerEntry
+              (d: any) => ({ id: d.id, ...d.data() }) as LedgerEntry
             );
             liveList.sort(
-              (a, b) =>
+              (a: any, b: any) =>
                 (Number(b.createdAtMs) || 0) - (Number(a.createdAtMs) || 0)
             );
             setEntries(liveList);
@@ -377,7 +254,7 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
           onSnapshot(
             query(membersCol, where("ownerUid", "==", familyId)),
             (snapshot) => {
-              const liveMembers = snapshot.docs.map((d) => {
+              const liveMembers = snapshot.docs.map((d: any) => {
                 const raw = d.data() as FamilyMember;
                 return {
                   ...raw,
@@ -408,10 +285,10 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
           query(archivesCol, where("ownerUid", "==", familyId)),
           (snapshot) => {
             const list = snapshot.docs.map(
-              (d) => ({ id: d.id, ...d.data() }) as ArchivedMonth
+              (d: any) => ({ id: d.id, ...d.data() }) as ArchivedMonth
             );
             list.sort(
-              (a, b) =>
+              (a: any, b: any) =>
                 (Number(b.archivedAtMs) || 0) - (Number(a.archivedAtMs) || 0)
             );
             setArchivedMonths(list.slice(0, 12));

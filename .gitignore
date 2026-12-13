@@ -6,6 +6,7 @@
 *.pem
 *.p12
 serviceAccount*.json
+firebase-applet-config.json
 
 # ---------- Dependencies ----------
 node_modules/
