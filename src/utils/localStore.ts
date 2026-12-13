@@ -14,6 +14,23 @@ export const STORAGE_KEYS = {
   pwaVersion: "sb_pwa_version",
 } as const;
 
+/**
+ * Check whether localStorage is available and writable.
+ * Returns false in private/incognito modes, when blocked by policy,
+ * or when quota is exceeded.
+ */
+export function localStorageAvailable(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const key = "__sb_localstorage_test__";
+    window.localStorage.setItem(key, "1");
+    window.localStorage.removeItem(key);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const AUDIT_LOG_STORAGE_KEY = "sb_audit_log_v1";
 export const SYNC_QUEUE_STORAGE_KEY = "sb_sync_queue_v1";
 
@@ -105,7 +122,7 @@ export function readLocalRevoked(): boolean {
 
 export function writeLocalJson(key: string, value: unknown): void {
   try {
-    if (typeof window !== "undefined") {
+    if (typeof window !== "undefined" && localStorageAvailable()) {
       window.localStorage.setItem(key, JSON.stringify(value));
     }
   } catch {
@@ -115,7 +132,7 @@ export function writeLocalJson(key: string, value: unknown): void {
 
 export function writeLocalString(key: string, value: string): void {
   try {
-    if (typeof window !== "undefined") {
+    if (typeof window !== "undefined" && localStorageAvailable()) {
       window.localStorage.setItem(key, value);
     }
   } catch {
@@ -125,7 +142,7 @@ export function writeLocalString(key: string, value: string): void {
 
 export function removeLocalString(key: string): void {
   try {
-    if (typeof window !== "undefined") {
+    if (typeof window !== "undefined" && localStorageAvailable()) {
       window.localStorage.removeItem(key);
     }
   } catch {
@@ -171,7 +188,7 @@ export function readEntryDraft(): EntryFormDraft | null {
 
 export function writeEntryDraft(draft: EntryFormDraft): void {
   try {
-    if (typeof window !== "undefined") {
+    if (typeof window !== "undefined" && localStorageAvailable()) {
       window.localStorage.setItem(STORAGE_KEYS.entryDraft, JSON.stringify(draft));
     }
   } catch {
@@ -181,7 +198,7 @@ export function writeEntryDraft(draft: EntryFormDraft): void {
 
 export function clearEntryDraft(): void {
   try {
-    if (typeof window !== "undefined") {
+    if (typeof window !== "undefined" && localStorageAvailable()) {
       window.localStorage.removeItem(STORAGE_KEYS.entryDraft);
     }
   } catch {

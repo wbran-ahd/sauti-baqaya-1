@@ -41,8 +41,8 @@
 
 ## 3. ٹیکنالوجی اسٹیک
 
-- **React 19** + **TypeScript 7** (`strict`)
-- **Vite 8** + `@vitejs/plugin-react`
+- **React 19** + **TypeScript 5.x** (`strict`)
+- **Vite 6.x** + `@vitejs/plugin-react`
 - **Tailwind CSS v4** (`@tailwindcss/vite`)
 - **Firebase 13** — Google Auth + Cloud Firestore (named database، persistent local cache)
 - **vite-plugin-pwa 2** — Workbox، autoUpdate، آف لائن شیلف

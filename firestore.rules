@@ -55,6 +55,22 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/families/$(familyId)/grants/$(request.auth.uid)).data;
     }
 
+    // Sade rate limit: 1 invite get fi 1 second fi user.
+    function isRateLimited() {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/rate_limits/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/rate_limits/$(request.auth.uid)).data.lastRequest >
+          request.time - duration.value(1, 's');
+    }
+
+    function isValidRateLimitDoc(data) {
+      return data.keys().hasAll(['lastRequest', 'updatedAt']) &&
+        data.keys().hasOnly(['lastRequest', 'updatedAt']) &&
+        data.lastRequest is number &&
+        data.lastRequest > 0 &&
+        data.updatedAt == request.time;
+    }
+
     function isValidPermissions(p) {
       return p is map &&
         p.keys().hasAll(['canViewJama', 'canViewKharcha', 'canViewBaqi', 'canAddJama', 'canAddKharcha', 'canEditEntries', 'canDeleteEntries', 'canUseVoice', 'canDownloadReport']) &&
@@ -231,7 +247,7 @@ service cloud.firestore {
 
     // QR Invite lookup (get-only by exact inviteCode; never allow list scraping)
     match /invites/{inviteCode} {
-      allow get: if isVerified() && isValidInviteCode(inviteCode);
+      allow get: if isVerified() && isValidInviteCode(inviteCode) && !isRateLimited();
       allow list: if false;
       allow create: if isVerified() &&
         isValidInviteCode(inviteCode) &&
@@ -251,6 +267,15 @@ service cloud.firestore {
       allow delete: if isVerified() &&
         isValidInviteCode(inviteCode) &&
         (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    // Rate limit tracker: user apne uid par last request time store kar sakta hai.
+    match /rate_limits/{uid} {
+      allow get: if isVerified() && request.auth.uid == uid;
+      allow create: if isVerified() && request.auth.uid == uid && isValidRateLimitDoc(incoming());
+      allow update: if isVerified() && request.auth.uid == uid && isValidRateLimitDoc(incoming());
+      allow delete: if false;
+      allow list: if false;
     }
 
     match /families/{familyId} {
@@ -328,7 +353,7 @@ service cloud.firestore {
 
       match /grants/{memberUid} {
         allow get: if isValidId(familyId) && isValidId(memberUid) && isVerified() && (request.auth.uid == memberUid || isParentFamilyOwner(familyId) || isAdmin());
-        allow list: if isValidId(familyId) && isVerified() && (existing().ownerUid == request.auth.uid || isAdmin());
+        allow list: if isValidId(familyId) && isVerified() && isParentFamilyOwner(familyId);
         allow create: if isValidId(familyId) &&
           isValidId(memberUid) &&
           isVerified() &&
@@ -361,7 +386,7 @@ service cloud.firestore {
 
       match /archives/{archiveId} {
         allow get: if isValidId(familyId) && isValidId(archiveId) && (isParentFamilyOwner(familyId) || isAdmin() || hasActiveGrant(familyId));
-        allow list: if isValidId(familyId) && isVerified() && (existing().ownerUid == request.auth.uid || isAdmin() || (hasActiveGrant(familyId) && existing().ownerUid == grantData(familyId).ownerUid));
+        allow list: if isValidId(familyId) && isVerified() && (isParentFamilyOwner(familyId) || hasActiveGrant(familyId));
         allow create: if isValidId(familyId) &&
           isValidId(archiveId) &&
           isVerified() &&

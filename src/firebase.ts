@@ -108,7 +108,13 @@ export function logFirestoreError(
     operationType,
     path,
   };
-  console.error("Firestore Error: ", JSON.stringify(errInfo));
+  // Console logging se sensitive auth info hata dein; sirf error details log hon.
+  const safeForConsole = {
+    error: errInfo.error,
+    operationType: errInfo.operationType,
+    path: errInfo.path,
+  };
+  console.error("Firestore Error: ", JSON.stringify(safeForConsole));
   return errInfo;
 }
 
@@ -202,14 +208,22 @@ export function classifyFirestoreError(
 
 export async function testConnection(): Promise<void> {
   try {
-    await getDocFromServer(doc(db, "test", "connection"));
+    // Lightweight connectivity check: read a document that may not exist.
+    // not-found means Firestore responded (connectivity OK).
+    // unavailable / network-request-failed means connectivity is broken.
+    await getDocFromServer(doc(db, "_health", "connection"));
   } catch (error) {
     if (
       error instanceof Error &&
-      error.message.includes("the client is offline")
+      (error.message.includes("the client is offline") ||
+        error.message.includes("network-request-failed") ||
+        error.message.includes("unavailable"))
     ) {
-      console.error("Please check your Firebase configuration.");
+      console.error(
+        "Firebase connectivity check failed — check internet and Firebase config."
+      );
     }
+    // not-found or permission-denied = connectivity is fine; ignore silently.
   }
 }
 
