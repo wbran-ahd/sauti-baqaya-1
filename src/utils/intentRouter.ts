@@ -301,7 +301,12 @@ export function parseUtterance(
   const timeframe = parseRelativeTimeframe(raw);
   const tabHint = detectTabHint(raw, lower);
   const action = classifyIntent(raw, lower, timeframe, tabHint);
-  const amount = options.entryParse?.extractedAmount ?? extractAmountFromUtterance(raw);
+  // صفر کا مطلب ہے «رقم نہیں سنی گئی» — پھر بھی کوئی فرضی رقم نہیں بنتی۔
+  const verifiedAmount = options.entryParse?.extractedAmount;
+  const amount =
+    typeof verifiedAmount === "number" && verifiedAmount > 0
+      ? verifiedAmount
+      : extractAmountFromUtterance(raw);
   const party = options.entryParse?.detectedMember ?? detectParty(raw, lower);
   const category = options.entryParse?.detectedCategory ?? detectCategoryHint(raw, lower);
   const traceId = createEntryId();

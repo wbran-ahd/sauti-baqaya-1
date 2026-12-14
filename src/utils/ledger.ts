@@ -540,13 +540,6 @@ export function parseUrduSpokenNumber(rawText: string): number | null {
   }
 
   return null;
-
-
-  if (matchedAny && finalAmount > 0 && finalAmount <= 100000000) {
-    return finalAmount;
-  }
-
-  return null;
 }
 
 export function extractSafeAmount(rawText: string, fallback = 2500): number {
@@ -873,7 +866,8 @@ export function parseVoiceCommand(rawText: string): {
   const cleanText = sanitizeText(rawText, 140);
   if (!cleanText) return null;
 
-  const extractedAmount = extractSafeAmount(cleanText, 2500);
+  // کوئی فرضی رقم نہیں: اگر جملے میں رقم نہ ہو تو 0، تاکہ من گھڑت اندراج نہ بنے۔
+  const extractedAmount = extractSafeAmount(cleanText, 0);
   const lower = cleanText.toLowerCase();
 
   const isJama =
