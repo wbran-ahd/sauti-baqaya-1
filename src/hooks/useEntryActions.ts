@@ -275,6 +275,12 @@ export function useEntryActions({
       return;
     }
 
+    // رقم نہ سنی گئی ہو تو کوئی اندراج نہیں بنتا (کوئی فرضی 2500 نہیں)۔
+    if (!Number.isFinite(parsed.extractedAmount) || parsed.extractedAmount <= 0) {
+      showToast("رقم واضح نہیں سنی گئی — براہِ کرم رقم کے ساتھ دوبارہ بولیں۔");
+      return;
+    }
+
     if (
       (parsed.detectedType === "jama" && !activePermissions.canAddJama) ||
       (parsed.detectedType === "kharcha" && !activePermissions.canAddKharcha)

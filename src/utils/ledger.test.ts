@@ -126,6 +126,13 @@ test("parseVoiceCommand detects type, amount, member, and category", () => {
   assert.equal(parseVoiceCommand("   "), null);
 });
 
+test("parseVoiceCommand never invents an amount (no phantom 2500)", () => {
+  const res = parseVoiceCommand("چھوٹے بھائی نے راشن پر خرچ کیے");
+  assert.ok(res);
+  assert.equal(res.extractedAmount, 0);
+  assert.equal(res.detectedType, "kharcha");
+});
+
 test("sanitizeText strips angle brackets and truncates cleanly", () => {
   assert.equal(
     sanitizeText("  <script>hello</script>  ", 50),

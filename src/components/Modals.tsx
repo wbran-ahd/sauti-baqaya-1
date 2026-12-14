@@ -177,7 +177,11 @@ export function VoiceInputModal({
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span>رقم:</span>
-                <span className="font-semibold">{formatPKR(parsed.extractedAmount)}</span>
+                <span className="font-semibold">
+                  {parsed.extractedAmount > 0
+                    ? formatPKR(parsed.extractedAmount)
+                    : "رقم واضح نہیں سنی گئی"}
+                </span>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span>فرد:</span>
