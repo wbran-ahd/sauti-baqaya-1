@@ -19,6 +19,7 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       VitePWA({
+        disable: process.env.DISABLE_PWA === 'true',
         registerType: 'autoUpdate',
         includeAssets: [
           'icon.svg',
