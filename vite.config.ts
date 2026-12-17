@@ -21,6 +21,7 @@ export default defineConfig(() => {
       VitePWA({
         disable: process.env.DISABLE_PWA === 'true',
         registerType: 'autoUpdate',
+        injectRegister: 'script-defer',
         includeAssets: [
           'icon.svg',
           'apple-touch-icon.png',

@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef, useCallback, useMemo, Suspense, lazy } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo, Suspense } from "react";
+import { lazyWithRetry } from "./utils/lazyWithRetry";
 import { Mic, ShieldAlert, WifiOff } from "lucide-react";
 import { db, testConnection, OperationType } from "./firebase";
 import { doc, serverTimestamp, updateDoc } from "firebase/firestore";
@@ -20,19 +21,23 @@ import {
 } from "./components/SketchIcons";
 import { LedgerDetailCard } from "./components/LedgerDetailCard";
 import {
-  FamilyMembersModal,
   ManualAddModal,
-  QrCodeModal,
   VoiceInputModal,
   ConfirmRolloverModal,
 } from "./components/Modals";
-const BackupPreviewModal = lazy(() =>
+const FamilyMembersModal = lazyWithRetry(() =>
+  import("./components/FamilyMembersModal").then((m) => ({ default: m.FamilyMembersModal }))
+);
+const QrCodeModal = lazyWithRetry(() =>
+  import("./components/QrCodeModal").then((m) => ({ default: m.QrCodeModal }))
+);
+const BackupPreviewModal = lazyWithRetry(() =>
   import("./components/BackupPreviewModal").then((m) => ({ default: m.BackupPreviewModal }))
 );
-const AuditLogModal = lazy(() =>
+const AuditLogModal = lazyWithRetry(() =>
   import("./components/AuditLogModal").then((m) => ({ default: m.AuditLogModal }))
 );
-const QrScannerPanel = lazy(() =>
+const QrScannerPanel = lazyWithRetry(() =>
   import("./components/QrScannerPanel").then((m) => ({ default: m.QrScannerPanel }))
 );
 import { useOnlineStatus, usePWAInstall } from "./hooks/usePWA";
@@ -373,6 +378,20 @@ export default function App() {
     } catch {
       // ignore
     }
+  }, []);
+
+  // پہلی پینٹ کے بعد فارغ وقت میں ممبرز / QR پینلز کے chunks پہلے سے لوڈ کر لیں
+  useEffect(() => {
+    const prefetch = () => {
+      void import("./components/FamilyMembersModal");
+      void import("./components/QrCodeModal");
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(prefetch, { timeout: 4000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const timer = window.setTimeout(prefetch, 2000);
+    return () => window.clearTimeout(timer);
   }, []);
 
   useEffect(() => {
@@ -1000,46 +1019,54 @@ export default function App() {
       )}
 
       {/* فیملی ممبران، اختیارات، QR کوڈ اور رسائی کنٹرول پینل */}
-      <FamilyMembersModal
-        isOpen={isMembersModalOpen}
-        members={members}
-        newMemberName={newMemberName}
-        newMemberPermissions={newMemberPermissions}
-        user={user}
-        activeMemberSession={activeMemberSession}
-        isInstallable={isInstallable}
-        isIOS={isIOS}
-        onChangeNewMemberName={setNewMemberName}
-        onChangeNewMemberPermissions={setNewMemberPermissions}
-        onAddFamilyMember={handleAddFamilyMember}
-        onUpdateMemberPermissions={handleUpdateMemberPermissions}
-        onToggleMemberActive={handleToggleMemberActive}
-        onSelectQrMember={setSelectedQrMember}
-        onDeleteMember={handleDeleteMember}
-        onQrDecoded={handleQrDecoded}
-        onExitMemberSession={handleExitMemberSession}
-        onLeaveFamily={handleLeaveFamily}
-        onCopyMemberLink={handleCopyMemberLink}
-        onInstallApp={async () => {
-          const accepted = await promptInstall();
-          if (accepted) showToast("صوتی بقیہ ایپ انسٹال ہو رہی ہے!");
-        }}
-        onGoogleSignIn={handleGoogleSignIn}
-        onGoogleSignOut={handleGoogleSignOut}
-        onClose={() => setIsMembersModalOpen(false)}
-      />
+      {isMembersModalOpen && (
+        <Suspense fallback={null}>
+          <FamilyMembersModal
+            isOpen={isMembersModalOpen}
+            members={members}
+            newMemberName={newMemberName}
+            newMemberPermissions={newMemberPermissions}
+            user={user}
+            activeMemberSession={activeMemberSession}
+            isInstallable={isInstallable}
+            isIOS={isIOS}
+            onChangeNewMemberName={setNewMemberName}
+            onChangeNewMemberPermissions={setNewMemberPermissions}
+            onAddFamilyMember={handleAddFamilyMember}
+            onUpdateMemberPermissions={handleUpdateMemberPermissions}
+            onToggleMemberActive={handleToggleMemberActive}
+            onSelectQrMember={setSelectedQrMember}
+            onDeleteMember={handleDeleteMember}
+            onQrDecoded={handleQrDecoded}
+            onExitMemberSession={handleExitMemberSession}
+            onLeaveFamily={handleLeaveFamily}
+            onCopyMemberLink={handleCopyMemberLink}
+            onInstallApp={async () => {
+              const accepted = await promptInstall();
+              if (accepted) showToast("صوتی بقیہ ایپ انسٹال ہو رہی ہے!");
+            }}
+            onGoogleSignIn={handleGoogleSignIn}
+            onGoogleSignOut={handleGoogleSignOut}
+            onClose={() => setIsMembersModalOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* منتخب ممبر کا بڑا حقیقی QR کوڈ کارڈ */}
-      <QrCodeModal
-        member={selectedQrMember}
-        familyId={user?.uid}
-        onClose={() => setSelectedQrMember(null)}
-        onCopyInviteCode={(code) =>
-          handleCopyText(code, `کوڈ ${code} کاپی ہو گیا`)
-        }
-        onCopyMemberLink={handleCopyMemberLink}
-        onDeleteMember={handleDeleteMember}
-      />
+      {selectedQrMember && (
+        <Suspense fallback={null}>
+          <QrCodeModal
+            member={selectedQrMember}
+            familyId={user?.uid}
+            onClose={() => setSelectedQrMember(null)}
+            onCopyInviteCode={(code) =>
+              handleCopyText(code, `کوڈ ${code} کاپی ہو گیا`)
+            }
+            onCopyMemberLink={handleCopyMemberLink}
+            onDeleteMember={handleDeleteMember}
+          />
+        </Suspense>
+      )}
 
       {isBackupPreviewOpen && (
         <Suspense fallback={null}>
