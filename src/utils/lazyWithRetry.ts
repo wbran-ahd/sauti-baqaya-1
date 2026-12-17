@@ -51,7 +51,7 @@ export function lazyWithRetry<T extends ComponentType<any>>(
       writeReloadFlag(false);
       return mod;
     } catch (err) {
-      if (typeof window !== "undefined" && !readReloadFlag()) {
+      if (typeof window !== "undefined" && window.navigator.onLine && !readReloadFlag()) {
         writeReloadFlag(true);
         window.location.reload();
         return new Promise<{ default: T }>(() => {});
