@@ -20,6 +20,7 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
+        injectRegister: 'script-defer',
         includeAssets: [
           'icon.svg',
           'apple-touch-icon.png',

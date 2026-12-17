@@ -1,0 +1,530 @@
+import React, { useEffect, useState, lazy, Suspense } from "react";
+import type { User as FirebaseUser } from "firebase/auth";
+import {
+  X,
+  Trash2,
+  QrCode,
+  Users,
+  UserPlus,
+  Cloud,
+  LogOut,
+  SlidersHorizontal,
+  PauseCircle,
+  PlayCircle,
+  Link2,
+  Smartphone,
+} from "lucide-react";
+import {
+  ADMIN_PERMISSIONS,
+  DEFAULT_MEMBER_PERMISSIONS,
+  FamilyMember,
+  MemberPermissions,
+  PERMISSION_KEYS,
+  normalizePermissions,
+} from "../utils/ledger";
+const QrScannerPanel = lazy(() =>
+  import("./QrScannerPanel").then((m) => ({ default: m.QrScannerPanel }))
+);
+
+interface FamilyMembersModalProps {
+  isOpen: boolean;
+  members: FamilyMember[];
+  newMemberName: string;
+  newMemberPermissions: MemberPermissions;
+  user: FirebaseUser | null;
+  activeMemberSession: {
+    memberName: string;
+    inviteCode: string;
+    permissions: MemberPermissions;
+    familyId?: string;
+  } | null;
+  isInstallable: boolean;
+  isIOS: boolean;
+  onChangeNewMemberName: (val: string) => void;
+  onChangeNewMemberPermissions: (perms: MemberPermissions) => void;
+  onAddFamilyMember: (e: React.FormEvent) => void;
+  onUpdateMemberPermissions: (
+    member: FamilyMember,
+    perms: MemberPermissions
+  ) => void;
+  onToggleMemberActive: (member: FamilyMember) => void;
+  onSelectQrMember: (member: FamilyMember) => void;
+  onDeleteMember: (member: FamilyMember) => void;
+  onQrDecoded: (rawText: string) => void;
+  onExitMemberSession: () => void;
+  onLeaveFamily: () => void;
+  onCopyMemberLink: () => void;
+  onInstallApp: () => void;
+  onGoogleSignIn: () => void;
+  onGoogleSignOut: () => void;
+  onClose: () => void;
+}
+
+export function FamilyMembersModal({
+  isOpen,
+  members,
+  newMemberName,
+  newMemberPermissions,
+  user,
+  activeMemberSession,
+  isInstallable,
+  isIOS,
+  onChangeNewMemberName,
+  onChangeNewMemberPermissions,
+  onAddFamilyMember,
+  onUpdateMemberPermissions,
+  onToggleMemberActive,
+  onSelectQrMember,
+  onDeleteMember,
+  onQrDecoded,
+  onExitMemberSession,
+  onLeaveFamily,
+  onCopyMemberLink,
+  onInstallApp,
+  onGoogleSignIn,
+  onGoogleSignOut,
+  onClose,
+}: FamilyMembersModalProps) {
+  const [modalTab, setModalTab] = useState<"admin" | "join">(
+    activeMemberSession ? "join" : "admin"
+  );
+  const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
+  const [showIosGuide, setShowIosGuide] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setModalTab(activeMemberSession ? "join" : "admin");
+      setEditingMemberId(null);
+    }
+  }, [isOpen, activeMemberSession]);
+
+  if (!isOpen) return null;
+
+  const isMemberMode = Boolean(activeMemberSession);
+
+  const applyPreset = (preset: "readonly" | "standard" | "full") => {
+    if (preset === "readonly") {
+      onChangeNewMemberPermissions({
+        canViewJama: true,
+        canViewKharcha: true,
+        canViewBaqi: true,
+        canAddJama: false,
+        canAddKharcha: false,
+        canEditEntries: false,
+        canDeleteEntries: false,
+        canUseVoice: false,
+        canDownloadReport: true,
+      });
+    } else if (preset === "standard") {
+      onChangeNewMemberPermissions({ ...DEFAULT_MEMBER_PERMISSIONS });
+    } else {
+      onChangeNewMemberPermissions({ ...ADMIN_PERMISSIONS });
+    }
+  };
+
+  return (
+    <div
+      onClick={(e) => e.stopPropagation()}
+      className="fixed inset-0 z-50 sb-modal-backdrop flex items-center justify-center p-4 overflow-y-auto"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="فیملی ممبران اور QR رسائی"
+        className="w-full max-w-lg sb-modal-panel p-5 sm:p-6 max-h-[90vh] overflow-y-auto"
+      >
+        <div className="flex items-center justify-between pb-3 border-b border-slate-200/70">
+          <div className="flex items-center gap-2">
+            <Users className="w-4 h-4 text-slate-700" />
+            <h3 className="text-base font-bold text-slate-900">
+              فیملی ممبران اور QR رسائی
+            </h3>
+          </div>
+          <button
+            type="button"
+            aria-label="ممبران پینل بند کریں"
+            onClick={onClose}
+            className="p-1.5 rounded-full text-slate-500 hover:text-slate-700 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Cloud Sync + PWA انسٹال */}
+        <div className="mt-3 space-y-2">
+          <div className="rounded-2xl bg-white border border-slate-200/80 px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Cloud className="w-4 h-4 text-emerald-700 shrink-0" />
+              <div className="text-[11px] text-slate-600 truncate">
+                {user
+                  ? `کلاؤڈ سنک فعال (${user.email || "Google Account"})`
+                  : "ریئل ٹائم کلاؤڈ سنک کے لیے Google سے منسلک ہوں"}
+              </div>
+            </div>
+            {user ? (
+              <button
+                type="button"
+                onClick={onGoogleSignOut}
+                className="px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+              >
+                <LogOut className="w-3 h-3" />
+                <span>لاگ آؤٹ</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onGoogleSignIn}
+                className="px-3 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+              >
+                Google سنک
+              </button>
+            )}
+          </div>
+
+          {(isInstallable || isIOS) && (
+            <div className="rounded-2xl bg-white border border-slate-200/80 px-3.5 py-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-[11px] text-slate-600">
+                <Smartphone className="w-4 h-4 text-slate-700 shrink-0" />
+                <span>موبائل میں ایپ (PWA) کے طور پر انسٹال کریں</span>
+              </div>
+              {isInstallable ? (
+                <button
+                  type="button"
+                  onClick={onInstallApp}
+                  className="px-3 py-1 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+                >
+                  انسٹال کریں
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowIosGuide((p) => !p)}
+                  className="px-3 py-1 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-semibold shrink-0 cursor-pointer"
+                >
+                  طریقہ دیکھیں
+                </button>
+              )}
+            </div>
+          )}
+
+          {showIosGuide && (
+            <div className="rounded-xl bg-slate-100 px-3 py-2 text-[11px] text-slate-700">
+              iPhone/iPad پر Safari کے نیچے Share بٹن دبائیں اور "Add to Home Screen" منتخب کریں۔
+            </div>
+          )}
+        </div>
+
+        {/* فعال رکن کی حالت اگر QR سے جڑے ہوں */}
+        {activeMemberSession && (
+          <div className="mt-3 rounded-2xl bg-emerald-50/90 border border-emerald-200 px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div className="text-[11px] text-emerald-900">
+              <span className="font-bold">فعال رکن سیشن:</span>{" "}
+              {activeMemberSession.memberName} ({activeMemberSession.inviteCode})
+            </div>
+            <button
+              type="button"
+              onClick={onExitMemberSession}
+              className="px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-emerald-800 text-[11px] font-semibold cursor-pointer"
+            >
+              ایڈمن موڈ
+            </button>
+            {onLeaveFamily && (
+              <button
+                type="button"
+                onClick={onLeaveFamily}
+                className="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-semibold cursor-pointer"
+                title="فیملی چھوڑیں"
+              >
+                فیملی چھوڑیں
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* 2 ٹیبز: ایڈمن کنٹرول vs QR سے جڑیں (اسکین / گیلری) */}
+        {!isMemberMode && (
+          <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-200/65 p-1">
+            <button
+              type="button"
+              onClick={() => setModalTab("admin")}
+              className={`py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                modalTab === "admin"
+                  ? "bg-white text-slate-900 shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              ایڈمن: QR اور اختیارات
+            </button>
+            <button
+              type="button"
+              onClick={() => setModalTab("join")}
+              className={`py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                modalTab === "join"
+                  ? "bg-white text-slate-900 shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              QR اسکین / گیلری (رکن)
+            </button>
+          </div>
+        )}
+
+        {modalTab === "join" ? (
+          <div className="mt-4">
+            <Suspense fallback={null}>
+              <QrScannerPanel
+                onDecoded={onQrDecoded}
+                title="فیملی QR کوڈ اسکین یا اپلوڈ کریں"
+                subtitle="ایڈمن کا بھیجا ہوا QR کوڈ استعمال کرنے کے لیے کیمرہ اسکین یا گیلری منتخب کریں:"
+                compact
+              />
+            </Suspense>
+          </div>
+        ) : (
+          <>
+            {/* نیا ممبر + اختیارات کا انتخاب */}
+            <form
+              onSubmit={onAddFamilyMember}
+              className="mt-4 rounded-2xl bg-white border border-slate-200/80 p-3.5 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-800">
+                  نیا ممبر بنائیں اور اختیارات منتخب کریں
+                </span>
+                <button
+                  type="button"
+                  onClick={onCopyMemberLink}
+                  className="inline-flex items-center gap-1 text-[11px] text-slate-600 hover:text-slate-900 bg-slate-100 px-2 py-1 rounded-lg cursor-pointer"
+                >
+                  <Link2 className="w-3 h-3" />
+                  <span>ممبر لنک کاپی</span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  aria-label="نئے فرد کا نام"
+                  value={newMemberName}
+                  onChange={(e) => onChangeNewMemberName(e.target.value)}
+                  placeholder="فرد کا نام لکھیں (مثلاً: سسٹر، بھائی)"
+                  className="flex-1 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:bg-white"
+                />
+                <button
+                  type="submit"
+                  className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>QR بنائیں</span>
+                </button>
+              </div>
+
+              <div className="pt-1">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="text-[11px] font-semibold text-slate-600">
+                    یہ رکن ایپ میں کون سی چیزیں استعمال کر سکے؟
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => applyPreset("readonly")}
+                      className="text-[10px] px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                    >
+                      صرف دیکھنا
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyPreset("standard")}
+                      className="text-[10px] px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                    >
+                      معیاری
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyPreset("full")}
+                      className="text-[10px] px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                    >
+                      مکمل
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                  {PERMISSION_KEYS.map((perm) => {
+                    const checked = Boolean(newMemberPermissions[perm.key]);
+                    return (
+                      <label
+                        key={perm.key}
+                        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] cursor-pointer transition-colors ${
+                          checked
+                            ? "bg-emerald-50/80 border-emerald-200 text-emerald-900 font-medium"
+                            : "bg-slate-50 border-slate-200/80 text-slate-500"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) =>
+                            onChangeNewMemberPermissions({
+                              ...newMemberPermissions,
+                              [perm.key]: e.target.checked,
+                            })
+                          }
+                          className="accent-emerald-700 rounded cursor-pointer"
+                        />
+                        <span className="truncate">{perm.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            </form>
+
+            {/* موجودہ فیملی ممبران کی فہرست */}
+            <div className="mt-4 space-y-2">
+              <div className="text-[11px] font-medium text-slate-500">
+                ممبران فہرست — کسی بھی وقت اختیارات بدلیں یا ممبر کو ختم کریں:
+              </div>
+
+              {members.map((member) => {
+                const perms = normalizePermissions(
+                  member.permissions,
+                  member.role === "ایڈمن"
+                    ? ADMIN_PERMISSIONS
+                    : DEFAULT_MEMBER_PERMISSIONS
+                );
+                const enabledCount = PERMISSION_KEYS.filter(
+                  (p) => perms[p.key]
+                ).length;
+                const isEditingPerms = editingMemberId === member.id;
+
+                return (
+                  <div
+                    key={member.id}
+                    className={`rounded-2xl border p-3 transition-colors ${
+                      member.active
+                        ? "bg-white border-slate-200/80"
+                        : "bg-rose-50/60 border-rose-200"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
+                            {member.name}
+                          </span>
+                          {!member.active && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-700 font-semibold">
+                              معطل
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {member.role} • {enabledCount}/9 اختیارات •{" "}
+                          <span className="font-mono text-slate-600">
+                            {member.inviteCode}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
+                        <button
+                          type="button"
+                          aria-label={`QR کوڈ ${member.name}`}
+                          onClick={() => onSelectQrMember(member)}
+                          className="px-2 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-800 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <QrCode className="w-3.5 h-3.5" />
+                          <span>QR</span>
+                        </button>
+
+                        {member.role !== "ایڈمن" && (
+                          <>
+                            <button
+                              type="button"
+                              aria-label={`اختیارات ${member.name}`}
+                              onClick={() =>
+                                setEditingMemberId(
+                                  isEditingPerms ? null : member.id
+                                )
+                              }
+                              title="اختیارات تبدیل کریں"
+                              className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                            >
+                              <SlidersHorizontal className="w-3.5 h-3.5" />
+                            </button>
+
+                            <button
+                              type="button"
+                              aria-label={
+                                member.active
+                                  ? `معطل کریں ${member.name}`
+                                  : `بحال کریں ${member.name}`
+                              }
+                              onClick={() => onToggleMemberActive(member)}
+                              title={
+                                member.active
+                                  ? "عارضی طور پر بند کریں"
+                                  : "دوبارہ فعال کریں"
+                              }
+                              className={`p-1.5 rounded-xl cursor-pointer ${
+                                member.active
+                                  ? "bg-amber-50 hover:bg-amber-100 text-amber-700"
+                                  : "bg-emerald-50 hover:bg-emerald-100 text-emerald-700"
+                              }`}
+                            >
+                              {member.active ? (
+                                <PauseCircle className="w-3.5 h-3.5" />
+                              ) : (
+                                <PlayCircle className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              aria-label={`ختم کریں ${member.name}`}
+                              onClick={() => onDeleteMember(member)}
+                              title="اس یوزر کو ہمیشہ کے لیے ختم کریں"
+                              className="px-2 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>ختم</span>
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {isEditingPerms && member.role !== "ایڈمن" && (
+                      <div className="mt-2.5 pt-2.5 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                        {PERMISSION_KEYS.map((perm) => (
+                          <label
+                            key={perm.key}
+                            className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-50 border border-slate-200/70 text-[11px] text-slate-700 cursor-pointer"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={Boolean(perms[perm.key])}
+                              onChange={(e) =>
+                                onUpdateMemberPermissions(member, {
+                                  ...perms,
+                                  [perm.key]: e.target.checked,
+                                })
+                              }
+                              className="accent-emerald-700 cursor-pointer"
+                            />
+                            <span className="truncate">{perm.label}</span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
