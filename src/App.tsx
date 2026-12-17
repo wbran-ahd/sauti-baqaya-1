@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef, useCallback, useMemo, Suspense, lazy } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo, Suspense } from "react";
+import { lazyWithRetry } from "./utils/lazyWithRetry";
 import { Mic, ShieldAlert, WifiOff } from "lucide-react";
 import { db, testConnection, OperationType } from "./firebase";
 import { doc, serverTimestamp, updateDoc } from "firebase/firestore";
@@ -24,19 +25,19 @@ import {
   VoiceInputModal,
   ConfirmRolloverModal,
 } from "./components/Modals";
-const FamilyMembersModal = lazy(() =>
+const FamilyMembersModal = lazyWithRetry(() =>
   import("./components/FamilyMembersModal").then((m) => ({ default: m.FamilyMembersModal }))
 );
-const QrCodeModal = lazy(() =>
+const QrCodeModal = lazyWithRetry(() =>
   import("./components/QrCodeModal").then((m) => ({ default: m.QrCodeModal }))
 );
-const BackupPreviewModal = lazy(() =>
+const BackupPreviewModal = lazyWithRetry(() =>
   import("./components/BackupPreviewModal").then((m) => ({ default: m.BackupPreviewModal }))
 );
-const AuditLogModal = lazy(() =>
+const AuditLogModal = lazyWithRetry(() =>
   import("./components/AuditLogModal").then((m) => ({ default: m.AuditLogModal }))
 );
-const QrScannerPanel = lazy(() =>
+const QrScannerPanel = lazyWithRetry(() =>
   import("./components/QrScannerPanel").then((m) => ({ default: m.QrScannerPanel }))
 );
 import { useOnlineStatus, usePWAInstall } from "./hooks/usePWA";

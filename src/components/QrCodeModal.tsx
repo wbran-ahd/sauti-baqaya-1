@@ -33,36 +33,43 @@ export function QrCodeModal({
   onDeleteMember,
 }: QrCodeModalProps) {
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
+  const [qrFailed, setQrFailed] = useState(false);
+  const [qrAttempt, setQrAttempt] = useState(0);
 
   const payload = member ? encodeQrPayload(member, familyId) : "";
 
   useEffect(() => {
     let active = true;
+    setQrFailed(false);
     if (!payload) {
       setQrDataUrl("");
       return;
     }
-    import("qrcode").then((QRCode) =>
-      QRCode.toDataURL(payload, {
-        width: 320,
-        margin: 2,
-        errorCorrectionLevel: "M",
-        color: {
-          dark: "#0f172a",
-          light: "#ffffff",
-        },
+    import("qrcode")
+      .then((QRCode) =>
+        QRCode.toDataURL(payload, {
+          width: 320,
+          margin: 2,
+          errorCorrectionLevel: "M",
+          color: {
+            dark: "#0f172a",
+            light: "#ffffff",
+          },
+        })
+      )
+      .then((url) => {
+        if (active) setQrDataUrl(url);
       })
-        .then((url) => {
-          if (active) setQrDataUrl(url);
-        })
-        .catch(() => {
-          if (active) setQrDataUrl("");
-        })
-    );
+      .catch(() => {
+        if (active) {
+          setQrDataUrl("");
+          setQrFailed(true);
+        }
+      });
     return () => {
       active = false;
     };
-  }, [payload]);
+  }, [payload, qrAttempt]);
 
   if (!member) return null;
 
@@ -125,6 +132,17 @@ export function QrCodeModal({
               alt={`QR Code for ${member.name}`}
               className="w-full h-full object-contain rounded-lg"
             />
+          ) : qrFailed ? (
+            <div className="flex flex-col items-center gap-2 text-xs text-slate-500">
+              <span>QR نہیں بن سکا</span>
+              <button
+                type="button"
+                onClick={() => setQrAttempt((n) => n + 1)}
+                className="px-3 py-1 rounded-lg bg-slate-100 text-slate-700 font-semibold cursor-pointer"
+              >
+                دوبارہ کوشش کریں
+              </button>
+            </div>
           ) : (
             <div className="text-xs text-slate-500">QR تیار ہو رہا ہے...</div>
           )}
