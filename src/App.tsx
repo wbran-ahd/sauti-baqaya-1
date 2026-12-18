@@ -975,7 +975,7 @@ export default function App() {
       )}
 
       {/* Firebase کنفیگ نامکمل ہو تو غیر مہلک اسٹارٹ اپ تشخیص */}
-      {showConfigNotice && !IS_FIREBASE_CONFIGURED && (
+      {showConfigNotice && !IS_FIREBASE_CONFIGURED && !showMemberLockScreen && (
         <div
           role="alert"
           className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[55] w-[min(92vw,26rem)] rounded-2xl bg-[#faf9f8] border border-amber-300 shadow-[0_18px_45px_-12px_rgba(15,23,42,0.35)] px-4 py-3 text-right space-y-2"
