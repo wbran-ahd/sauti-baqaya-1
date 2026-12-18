@@ -35,7 +35,9 @@ export interface MonthlyRolloverPlan {
   blockedReason?: string;
   /** If true, this plan was already applied for the same closing month in this session. */
   alreadyApplied: boolean;
-  /** Optional Urdu explanation for blocked or already-applied cases. */
+  /** If true, a write failed and the rollover was not fully applied. */
+  failed?: boolean;
+  /** Optional Urdu explanation for blocked, failed or already-applied cases. */
   outcomeNote?: string;
 }
 
@@ -105,10 +107,13 @@ export function buildMonthlyRolloverPlan(
 
   const oldIds = archiveEntries.map((item) => item.id);
 
+  // Deterministic id: retrying a failed rollover overwrites the same opening
+  // entry instead of creating duplicate carry-forward balances.
+  const openingEntryId = `${archiveId}-open`;
   const openingEntry: LedgerEntry | null =
     carryAmount !== 0
       ? {
-          id: createEntryId(),
+          id: openingEntryId,
           type: carryAmount > 0 ? "jama" : "kharcha",
           title: sanitizeText(
             `پچھلے مہینے (${safeClosingMonthLabel}) کا بقایا بیلنس`,
@@ -162,12 +167,29 @@ export function buildMonthlyRolloverPlan(
 }
 
 /** ذخیرے کے وہ کام جو rollover کے دوران درکار ہوتے ہیں (cloud یا local)۔ */
+export interface MonthlyRolloverAtomicOps {
+  archive: ArchivedMonth;
+  month: { monthKey: string; label: string };
+  previousMonth: { monthKey: string; label: string };
+  openingEntry: LedgerEntry | null;
+  deleteIds: string[];
+}
+
 export interface MonthlyRolloverIO {
   saveArchive(record: ArchivedMonth): Promise<void>;
   updateFamilyMonth(next: { monthKey: string; label: string }): Promise<void>;
   deleteEntry(entryId: string): Promise<void>;
   saveEntry(entry: LedgerEntry): Promise<void>;
+  /**
+   * Optional atomic commit (e.g. a Firestore write batch). When present and
+   * the plan fits within the backend write limit, the whole rollover is
+   * committed in one unit so a partial failure cannot lose data.
+   */
+  commitAtomic?(ops: MonthlyRolloverAtomicOps): Promise<void>;
 }
+
+/** Firestore allows at most 500 writes in one batch. */
+export const MAX_ATOMIC_ROLLOVER_WRITES = 500;
 
 /**
  *ロールوVeer کے لیے ایک یقینی شناخت (idempotency key)。
@@ -234,41 +256,98 @@ export async function performMonthlyArchiveAndRollover(
     };
   }
 
+  const previousMonth = {
+    monthKey: input.closingMonthKey,
+    label: input.closingMonthLabel,
+  };
+  const nextMonth = {
+    monthKey: plan.nextMonthKey,
+    label: plan.nextMonthLabel,
+  };
+
+  // Preferred path: one atomic commit (Firestore write batch). Nothing changes
+  // when any single write in the batch fails.
+  const writeCount = 2 + plan.oldIds.length + (plan.openingEntry ? 1 : 0);
+  if (io.commitAtomic && writeCount <= MAX_ATOMIC_ROLLOVER_WRITES) {
+    try {
+      await io.commitAtomic({
+        archive: plan.archiveRecord,
+        month: nextMonth,
+        previousMonth,
+        openingEntry: plan.openingEntry,
+        deleteIds: plan.oldIds,
+      });
+    } catch (error) {
+      return {
+        ...plan,
+        alreadyApplied: false,
+        failed: true,
+        blocked: false,
+        outcomeNote:
+          "ماہانہ رول اوور ایک ہی بار میں محفوظ نہیں ہو سکا — مہینہ تبدیل نہیں ہوا اور کوئی اندراج حذف نہیں ہوا۔ دوبارہ کوشش کریں۔",
+      };
+    }
+    appliedIdempotencyKeys.add(key);
+    return {
+      ...plan,
+      alreadyApplied: true,
+      failed: false,
+      blocked: false,
+    };
+  }
+
+  // Fallback for plans larger than one batch: safe ordered writes.
+  // 1) Archive the whole month first, so old entries are always recoverable.
   try {
     await io.saveArchive(plan.archiveRecord);
   } catch (error) {
     return {
       ...plan,
       alreadyApplied: false,
+      failed: true,
       outcomeNote:
         "پرانا مہینہ محفوظ کرنے میں مسئلہ آیا — مہینہ تبدیل نہیں ہوا اور کوئی اندراج حذف نہیں ہوئے۔",
     };
   }
 
+  // 2) Save the carry-forward entry before touching the month or old entries,
+  // so a later failure can never lose the opening balance.
+  if (plan.openingEntry) {
+    try {
+      await io.saveEntry(plan.openingEntry);
+    } catch (error) {
+      return {
+        ...plan,
+        alreadyApplied: false,
+        failed: true,
+        outcomeNote:
+          "نئے مہینے کا افتتاحی بیلنس محفوظ نہیں ہو سکا — مہینہ تبدیل نہیں کیا گیا اور کوئی اندراج حذف نہیں ہوا۔",
+        blocked: false,
+      };
+    }
+  }
+
+  // 3) Advance the month only after the archive and opening balance exist.
   try {
-    await io.updateFamilyMonth({
-      monthKey: plan.nextMonthKey,
-      label: plan.nextMonthLabel,
-    });
+    await io.updateFamilyMonth(nextMonth);
   } catch (error) {
     // Best-effort revert: try to set the old month back.
     try {
-      await io.updateFamilyMonth({
-        monthKey: input.closingMonthKey,
-        label: input.closingMonthLabel,
-      });
+      await io.updateFamilyMonth(previousMonth);
     } catch {
-      // revert anything
+      // revert ignored
     }
     return {
       ...plan,
       alreadyApplied: false,
+      failed: true,
       outcomeNote:
         "مہینہ آگے بڑھانے میں مسئلہ آیا — بچنے کی کوشش کی گئی، لیکن کوئی اندراج حذف نہیں ہوئے۔",
       blocked: false,
     };
   }
 
+  // 4) Delete old entries last; the archive is already durable.
   for (const oldId of plan.oldIds) {
     try {
       await io.deleteEntry(oldId);
@@ -276,34 +355,16 @@ export async function performMonthlyArchiveAndRollover(
       // Best-effort: if deletion fails mid-batch, stop deleting further entries
       // and revert the month so the month change does not stay half-done.
       try {
-        await io.updateFamilyMonth({
-          monthKey: input.closingMonthKey,
-          label: input.closingMonthLabel,
-        });
+        await io.updateFamilyMonth(previousMonth);
       } catch {
         // revert ignored
       }
       return {
         ...plan,
         alreadyApplied: false,
+        failed: true,
         outcomeNote:
           "کچھ پرانے اندراجات حذف نہیں ہوئے — بچنے کی کوشش کی گئی، مہینہ پچھلا کر دیا گیا۔",
-        blocked: false,
-      };
-    }
-  }
-
-  if (plan.openingEntry) {
-    try {
-      await io.saveEntry(plan.openingEntry);
-    } catch (error) {
-      // Opening entry failed; month is already advanced and old entries deleted.
-      // Best-effort: we cannot undo the deletion here safely. Return outcome note.
-      return {
-        ...plan,
-        alreadyApplied: true,
-        outcomeNote:
-          "نئے مہینے کے آغاز کے بیلنس ڈالنے میں مسئلہ آیا — مہینہ بدل گیا لیکن بیلنس ڈالنے میں اختلاف رہا۔",
         blocked: false,
       };
     }
@@ -314,6 +375,7 @@ export async function performMonthlyArchiveAndRollover(
   return {
     ...plan,
     alreadyApplied: true,
+    failed: false,
     blocked: false,
   };
 }

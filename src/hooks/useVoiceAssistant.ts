@@ -500,8 +500,54 @@ export function useVoiceAssistant({
     }
 
     if (parsed.action === "entry_draft") {
-      setVoiceFeedback(parsed.replyUrdu);
+      const rawDraft = buildEntryDraft(entryParse);
+      const draft = rawDraft
+        ? {
+            ...rawDraft,
+            memberName:
+              bestLabelMatch(rawDraft.memberName, memberOptionsList)?.value ||
+              rawDraft.memberName,
+            category:
+              bestLabelMatch(rawDraft.category, SMART_CATEGORIES)?.value ||
+              rawDraft.category,
+          }
+        : null;
+      if (!draft) {
+        setVoiceFeedback(parsed.replyUrdu);
+        setVoiceIntelligenceReply("");
+        return;
+      }
+      if (
+        (draft.type === "jama" && !activePermissions.canAddJama) ||
+        (draft.type === "kharcha" && !activePermissions.canAddKharcha)
+      ) {
+        const denied =
+          draft.type === "jama"
+            ? "آپ کو جمع اندراج شامل کرنے کی اجازت نہیں ہے۔"
+            : "آپ کو خرچ اندراج شامل کرنے کی اجازت نہیں ہے۔";
+        setVoiceFeedback(denied);
+        setVoiceIntelligenceReply("");
+        showToast(denied);
+        return;
+      }
+      // Connect the verified draft to the real entry form instead of a
+      // dead-end message. The user still reviews and saves it manually.
+      recordSessionTurn({
+        kind: "entry",
+        entryType: draft.type,
+        memberName: draft.memberName,
+        category: draft.category,
+        title: draft.title,
+      });
+      stopVoiceRecording();
+      setIsMicOpen(false);
+      setVoiceFeedback("");
       setVoiceIntelligenceReply("");
+      logAudit("agent.confirm", parsed.traceId, `${draft.type}:${draft.amount}`);
+      navigation.fillEntryForm(draft);
+      showToast(
+        "تفصیلات فارم میں بھر دی گئی ہیں۔ جانچ کر محفوظ کریں۔"
+      );
       return;
     }
 
@@ -549,36 +595,48 @@ export function useVoiceAssistant({
     }
 
     if (mutation.mutationType === "entry.delete") {
-      showToast("حذف کے لیے سب سے پہلے اندراج منتخب کریں۔");
+      showToast(
+        "آواز سے حذف کرنا ابھی دستیاب نہیں — براہِ کرم فہرست سے اندراج منتخب کر کے حذف کریں۔"
+      );
       return;
     }
 
     if (mutation.mutationType === "entry.update") {
-      showToast("تد سے پہلے اندراج منتخب کریں۔");
+      showToast(
+        "آواز سے ترمیم ابھی دستیاب نہیں — براہِ کرم اندراج منتخب کر کے ترمیم کریں۔"
+      );
       return;
     }
 
     if (mutation.mutationType === "member.add") {
-      showToast("ممبر شامل کرنے کے لیے آگے بڑھیں۔");
       navigation.openMembersModal();
+      showToast(
+        "آواز سے ممبر شامل کرنا ابھی دستیاب نہیں — ممبر پینل کھول دیا گیا ہے، وہاں سے شامل کریں۔"
+      );
       return;
     }
 
     if (mutation.mutationType === "member.update-permissions") {
-      showToast("اختیارات بدلنے کے لیے ممبر منتخب کریں۔");
       navigation.openMembersModal();
+      showToast(
+        "آواز سے اختیارات بدلنا ابھی دستیاب نہیں — ممبر پینل کھول دیا گیا ہے، وہاں سے بدلیں۔"
+      );
       return;
     }
 
     if (mutation.mutationType === "member.toggle-active") {
-      showToast("رکن کی رسائی بدلنے کے لیے ممبر منتخب کریں۔");
       navigation.openMembersModal();
+      showToast(
+        "آواز سے رسائی بدلنا ابھی دستیاب نہیں — ممبر پینل کھول دیا گیا ہے، وہاں سے بدلیں۔"
+      );
       return;
     }
 
     if (mutation.mutationType === "member.delete") {
-      showToast("ممبر حذف کرنے کے لیے مخاطب منتخب کریں۔");
       navigation.openMembersModal();
+      showToast(
+        "آواز سے ممبر حذف کرنا ابھی دستیاب نہیں — ممبر پینل کھول دیا گیا ہے، وہاں سے ختم کریں۔"
+      );
       return;
     }
 
@@ -593,7 +651,9 @@ export function useVoiceAssistant({
     }
 
     if (mutation.mutationType === "budget.update") {
-      showToast("بجٹ کی تبدیلی کے لیے صفحے پر جائیں۔");
+      showToast(
+        "آواز سے بجٹ بدلنا ابھی دستیاب نہیں — صفحے پر بجٹ کی حد سے بدلیں۔"
+      );
       return;
     }
 

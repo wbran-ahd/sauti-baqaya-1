@@ -58,6 +58,8 @@ interface LedgerDetailCardProps {
   onStartNewMonth: () => void;
   onDownloadArchive: (archive: ArchivedMonth) => void;
   onExportJson: () => void;
+  onExportCsv?: () => void;
+  onDeleteArchive?: (archiveId: string) => void;
   onImportJson?: () => void;
   onOpenManualAdd: (defaultType: EntryType) => void;
 }
@@ -105,6 +107,8 @@ export function LedgerDetailCard({
   onStartNewMonth,
   onDownloadArchive,
   onExportJson,
+  onExportCsv,
+  onDeleteArchive,
   onImportJson,
   onOpenManualAdd,
 }: LedgerDetailCardProps) {
@@ -218,6 +222,19 @@ export function LedgerDetailCard({
                     <Download className="w-3.5 h-3.5" />
                     <span>رپورٹ ڈاؤن لوڈ کریں</span>
                   </button>
+                  {onExportCsv && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onExportCsv();
+                        setIsHeaderMenuOpen(false);
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold border border-slate-200/80 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>CSV ایکسپورٹ</span>
+                    </button>
+                  )}
                   {isAdminMode && onImportJson && (
                     <button
                       type="button"
@@ -435,6 +452,7 @@ export function LedgerDetailCard({
                     <input
                       type="number"
                       min="0"
+                      max="100000000"
                       aria-label="ماہانہ بجٹ رقم"
                       value={budgetDraft}
                       onChange={(e) => setBudgetDraft(e.target.value)}
@@ -559,6 +577,17 @@ export function LedgerDetailCard({
                                   className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-semibold cursor-pointer"
                                 >
                                   فائل
+                                </button>
+                              )}
+                              {isAdminMode && onDeleteArchive && (
+                                <button
+                                  type="button"
+                                  onClick={() => onDeleteArchive(arc.id)}
+                                  title="محفوظ ریکارڈ حذف کریں"
+                                  aria-label={`حذف کریں ${arc.monthLabel}`}
+                                  className="opacity-70 hover:opacity-100 text-slate-400 hover:text-rose-600 p-1 rounded transition-colors cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
                                 </button>
                               )}
                             </div>

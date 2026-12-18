@@ -17,6 +17,7 @@ const ACTION_LABELS: Record<string, string> = {
   "member.toggle-active": "ممبر رسائی تبدیل کی",
   "member.delete": "ممبر ختم کیا",
   "archive.rollover": "ماہانہ رول اوور",
+  "archive.rollover.blocked": "ماہانہ رول اوور روکا گیا",
   "backup.import": "بیک اپ بحال کیا",
   "budget.update": "بجٹ اپ ڈیٹ",
   "agent.preview": "آواز سے تجویز",

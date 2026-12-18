@@ -21,7 +21,7 @@ import {
   normalizePermissions,
   sanitizeText,
 } from "../utils/ledger";
-import type { AuditAction } from "../utils/intelligence";
+import type { AuditAction } from "../utils/auditLog";
 
 export interface UseMemberActionsArgs {
   user: FirebaseUser | null;
@@ -237,6 +237,15 @@ export function useMemberActions({
 
   const handleDeleteMember = async (member: FamilyMember) => {
     if (!member || member.role === "ایڈمن") return;
+    if (
+      typeof window !== "undefined" &&
+      typeof window.confirm === "function" &&
+      !window.confirm(
+        `کیا آپ واقعی ${member.name} کو ہمیشہ کے لیے ختم کرنا چاہتے ہیں؟ یہ واپس نہیں آئے گا۔`
+      )
+    ) {
+      return;
+    }
 
     if (user && user.emailVerified) {
       const familyId = user.uid;

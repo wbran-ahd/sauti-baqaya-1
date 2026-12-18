@@ -14,6 +14,7 @@ import {
   createInviteCode,
   decodeQrPayload,
   encodeQrPayload,
+  exportLedgerCsv,
   extractSafeAmount,
   filterEntries,
   formatPKR,
@@ -102,6 +103,37 @@ test("parseUrduSpokenNumber handles fractional and compound Urdu numbers", () =>
   assert.equal(parseUrduSpokenNumber("پچیس ہزار"), 25000);
   assert.equal(parseUrduSpokenNumber("ڈھائی سو"), 250);
   assert.equal(parseUrduSpokenNumber("2.5 lakh"), 250000);
+});
+
+test("parseUrduSpokenNumber parses lakh and hazar compounds deterministically", () => {
+  assert.equal(parseUrduSpokenNumber("5 lakh 52 hazar"), 552000);
+  assert.equal(parseUrduSpokenNumber("پانچ لاکھ باون ہزار"), 552000);
+  assert.equal(parseUrduSpokenNumber("دو لاکھ پانچ ہزار"), 205000);
+  assert.equal(parseUrduSpokenNumber("5 hazar 500"), 5500);
+  assert.equal(extractSafeAmount("پانچ لاکھ باون ہزار روپے جمع"), 552000);
+});
+
+test("exportLedgerCsv fixes the header order and escapes formula-like cells", () => {
+  const csv = exportLedgerCsv(
+    [
+      {
+        id: "e1",
+        type: "kharcha",
+        title: "=SUM(A1)",
+        amount: 1000,
+        memberName: 'نبیل "خاص"',
+        dateTime: "20 نومبر",
+        note: "a,b",
+      },
+    ],
+    []
+  );
+  const lines = csv.split("\n");
+  assert.equal(lines[0], "\uFEFFType,Amount (PKR),Member,Title,Date,Note");
+  assert.ok(!csv.includes("тим"));
+  assert.ok(lines[1].includes("'=SUM(A1)"));
+  assert.ok(lines[1].includes('"نبیل ""خاص"""'));
+  assert.ok(lines[1].includes('"a,b"'));
 });
 
 test("parseVoiceCommand detects type, amount, member, and category", () => {

@@ -7,6 +7,7 @@
  * joins with the demo invite code that is committed in src/utils/ledger.ts.
  */
 import { after, before, beforeEach, describe, test } from "node:test";
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,6 +47,13 @@ const OTHER_OWNER_UID = "owner-uid-900";
 const MEMBER_UID = "member-uid-002";
 // Invited member holding an active grant with every permission enabled.
 const FULL_MEMBER_UID = "member-full-uid-003";
+// View-gated members (canViewBaqi stays true to prove it does not bypass type rules).
+const JAMA_ONLY_UID = "member-jama-only-uid-007";
+const KHARCHA_ONLY_UID = "member-kharcha-only-uid-008";
+// Can edit entries, but cannot add jama or kharcha.
+const EDIT_ONLY_UID = "member-edit-only-uid-009";
+// No view permissions at all.
+const NO_VIEW_UID = "member-no-view-uid-010";
 // Signed in, but their grant was revoked (active: false).
 const REVOKED_UID = "member-revoked-uid-004";
 // Verified user with no relationship to either family.
@@ -80,6 +88,33 @@ const FULL_PERMISSIONS = {
   canDeleteEntries: true,
   canUseVoice: true,
   canDownloadReport: true,
+};
+
+const JAMA_ONLY_PERMISSIONS = {
+  ...RESTRICTED_PERMISSIONS,
+  canViewJama: true,
+  canViewKharcha: false,
+  canViewBaqi: true,
+};
+
+const KHARCHA_ONLY_PERMISSIONS = {
+  ...RESTRICTED_PERMISSIONS,
+  canViewJama: false,
+  canViewKharcha: true,
+  canViewBaqi: true,
+};
+
+const EDIT_ONLY_PERMISSIONS = {
+  ...FULL_PERMISSIONS,
+  canAddJama: false,
+  canAddKharcha: false,
+};
+
+const NO_VIEW_PERMISSIONS = {
+  ...FULL_PERMISSIONS,
+  canViewJama: false,
+  canViewKharcha: false,
+  canViewBaqi: false,
 };
 
 const familyDoc = (ownerUid: string) => ({
@@ -244,6 +279,68 @@ async function seed() {
       doc(db, "families", OWNER_UID, "grants", REVOKED_UID),
       seededGrant(REVOKED_UID, { active: false })
     );
+    await setDoc(
+      doc(db, "families", OWNER_UID, "grants", JAMA_ONLY_UID),
+      seededGrant(JAMA_ONLY_UID, {
+        memberId: "mem-jama-only",
+        memberName: "صرف جمع دیکھنے والا",
+        permissions: JAMA_ONLY_PERMISSIONS,
+      })
+    );
+    await setDoc(
+      doc(db, "families", OWNER_UID, "grants", KHARCHA_ONLY_UID),
+      seededGrant(KHARCHA_ONLY_UID, {
+        memberId: "mem-kharcha-only",
+        memberName: "صرف خرچ دیکھنے والا",
+        permissions: KHARCHA_ONLY_PERMISSIONS,
+      })
+    );
+    await setDoc(
+      doc(db, "families", OWNER_UID, "grants", EDIT_ONLY_UID),
+      seededGrant(EDIT_ONLY_UID, {
+        memberId: "mem-edit-only",
+        memberName: "صرف ترمیم کرنے والا",
+        permissions: EDIT_ONLY_PERMISSIONS,
+      })
+    );
+    await setDoc(
+      doc(db, "families", OWNER_UID, "grants", NO_VIEW_UID),
+      seededGrant(NO_VIEW_UID, {
+        memberId: "mem-no-view",
+        memberName: "بغیر دیکھنے والا",
+        permissions: NO_VIEW_PERMISSIONS,
+      })
+    );
+
+    // One archive and one audit record so view-gating reads can be tested.
+    await setDoc(
+      doc(db, "families", OWNER_UID, "archives", "2026-10-seed"),
+      {
+        id: "2026-10-seed",
+        ownerUid: OWNER_UID,
+        monthKey: "2026-10",
+        monthLabel: "اکتوبر 2026",
+        totalJama: 0,
+        totalKharcha: 0,
+        closingBaqi: 0,
+        entriesCount: 0,
+        entries: [],
+        archivedAtMs: 1700000000000,
+        archivedDateText: "2026-10-31",
+        createdAt: Timestamp.now(),
+      }
+    );
+    await setDoc(
+      doc(db, "families", OWNER_UID, "audit", "a-seed"),
+      {
+        action: "entry.create",
+        actor: OWNER_UID,
+        target: "e-jama-001",
+        details: "seed",
+        clientTimestamp: 1700000000000,
+        createdAt: Timestamp.now(),
+      }
+    );
   });
 }
 
@@ -267,6 +364,10 @@ const unverifiedDb = () =>
 const ownerDb = () => authed(OWNER_UID).firestore();
 const memberDb = () => authed(MEMBER_UID).firestore();
 const fullMemberDb = () => authed(FULL_MEMBER_UID).firestore();
+const jamaOnlyDb = () => authed(JAMA_ONLY_UID).firestore();
+const kharchaOnlyDb = () => authed(KHARCHA_ONLY_UID).firestore();
+const editOnlyDb = () => authed(EDIT_ONLY_UID).firestore();
+const noViewDb = () => authed(NO_VIEW_UID).firestore();
 const revokedDb = () => authed(REVOKED_UID).firestore();
 const strangerDb = () => authed(STRANGER_UID).firestore();
 
@@ -315,11 +416,23 @@ describe("positive controls (so the denials below are meaningful)", () => {
     await assertSucceeds(
       getDoc(doc(db, "families", OWNER_UID, "entries", "e-jama-001"))
     );
+    // Grant list queries must be scoped to the entry type being viewed
+    // (Firestore list rules evaluate the query's constrained fields).
     await assertSucceeds(
       getDocs(
         query(
           collection(db, "families", OWNER_UID, "entries"),
-          where("ownerUid", "==", OWNER_UID)
+          where("ownerUid", "==", OWNER_UID),
+          where("type", "==", "jama")
+        )
+      )
+    );
+    await assertSucceeds(
+      getDocs(
+        query(
+          collection(db, "families", OWNER_UID, "entries"),
+          where("ownerUid", "==", OWNER_UID),
+          where("type", "==", "kharcha")
         )
       )
     );
@@ -961,6 +1074,15 @@ describe("append-only audit log (families/{id}/audit)", () => {
     );
   });
 
+  test("the blocked rollover audit action is allowed", async () => {
+    await assertSucceeds(
+      setDoc(
+        doc(ownerDb(), "families", OWNER_UID, "audit", "a11"),
+        auditPayload(OWNER_UID, { action: "archive.rollover.blocked" })
+      )
+    );
+  });
+
   test("audit records cannot be updated or deleted", async () => {
     const db = ownerDb();
     await assertSucceeds(
@@ -1035,6 +1157,205 @@ describe("append-only audit log (families/{id}/audit)", () => {
         doc(unverifiedDb(), "families", OWNER_UID, "audit", "a8"),
         auditPayload(UNVERIFIED_UID)
       )
+    );
+  });
+});
+
+describe("P0-4 hardening — view permissions, type changes and rate limits", () => {
+  test("canViewJama member reads jama entries and gets denied kharcha entries", async () => {
+    const db = jamaOnlyDb();
+    const entries = collection(db, "families", OWNER_UID, "entries");
+    await assertSucceeds(
+      getDoc(doc(db, "families", OWNER_UID, "entries", "e-jama-001"))
+    );
+    await assertFails(
+      getDoc(doc(db, "families", OWNER_UID, "entries", "e-kharcha-001"))
+    );
+    await assertSucceeds(
+      getDocs(
+        query(
+          entries,
+          where("ownerUid", "==", OWNER_UID),
+          where("type", "==", "jama")
+        )
+      )
+    );
+    await assertFails(
+      getDocs(
+        query(
+          entries,
+          where("ownerUid", "==", OWNER_UID),
+          where("type", "==", "kharcha")
+        )
+      )
+    );
+    // An unfiltered list cannot bypass the per-type view rule.
+    await assertFails(
+      getDocs(query(entries, where("ownerUid", "==", OWNER_UID)))
+    );
+  });
+
+  test("canViewKharcha member reads kharcha entries and gets denied jama entries", async () => {
+    const db = kharchaOnlyDb();
+    const entries = collection(db, "families", OWNER_UID, "entries");
+    await assertSucceeds(
+      getDoc(doc(db, "families", OWNER_UID, "entries", "e-kharcha-001"))
+    );
+    await assertFails(
+      getDoc(doc(db, "families", OWNER_UID, "entries", "e-jama-001"))
+    );
+    await assertSucceeds(
+      getDocs(
+        query(
+          entries,
+          where("ownerUid", "==", OWNER_UID),
+          where("type", "==", "kharcha")
+        )
+      )
+    );
+    await assertFails(
+      getDocs(
+        query(
+          entries,
+          where("ownerUid", "==", OWNER_UID),
+          where("type", "==", "jama")
+        )
+      )
+    );
+  });
+
+  test("canEditEntries without add permission cannot change an entry's type", async () => {
+    const db = editOnlyDb();
+    const jamaRef = doc(db, "families", OWNER_UID, "entries", "e-jama-001");
+    const kharchaRef = doc(
+      db,
+      "families",
+      OWNER_UID,
+      "entries",
+      "e-kharcha-001"
+    );
+
+    // A normal edit is still allowed.
+    await assertSucceeds(updateDoc(jamaRef, { title: "ترمیم شدہ عنوان" }));
+    // Type changes require the matching add permission.
+    await assertFails(updateDoc(jamaRef, { type: "kharcha" }));
+    await assertFails(
+      updateDoc(jamaRef, { type: "kharcha", title: "تبدیل شدہ" })
+    );
+    await assertFails(updateDoc(kharchaRef, { type: "jama" }));
+  });
+
+  test("member with matching add permission can change type and createdAt stays unchanged", async () => {
+    const db = fullMemberDb();
+    const ref = doc(db, "families", OWNER_UID, "entries", "e-jama-001");
+    const before = await getDoc(ref);
+    const beforeMs = (before.data()?.createdAt as Timestamp).toMillis();
+
+    await assertSucceeds(
+      updateDoc(ref, { type: "kharcha", title: "تبدیل شدہ اندراج" })
+    );
+    const after = await getDoc(ref);
+    assert.equal(after.data()?.type, "kharcha");
+    assert.equal((after.data()?.createdAt as Timestamp).toMillis(), beforeMs);
+
+    // Resending or forging createdAt is still rejected on update.
+    await assertFails(updateDoc(ref, { createdAt: Timestamp.now() }));
+  });
+
+  test("authorized owner update succeeds and keeps createdAt unchanged", async () => {
+    const db = ownerDb();
+    const ref = doc(db, "families", OWNER_UID, "entries", "e-jama-001");
+    const before = await getDoc(ref);
+    const beforeMs = (before.data()?.createdAt as Timestamp).toMillis();
+
+    await assertSucceeds(updateDoc(ref, { title: "مالک کی ترمیم" }));
+    const after = await getDoc(ref);
+    assert.equal(after.data()?.title, "مالک کی ترمیم");
+    assert.equal((after.data()?.createdAt as Timestamp).toMillis(), beforeMs);
+  });
+
+  test("rate_limits rejects non-server and numeric timestamps, accepts server timestamps", async () => {
+    const db = memberDb();
+    const ref = doc(db, "rate_limits", MEMBER_UID);
+
+    await assertFails(
+      setDoc(ref, {
+        lastRequest: Timestamp.fromMillis(Date.now() - 60000),
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertFails(
+      setDoc(ref, {
+        lastRequest: 1700000000000,
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertFails(
+      setDoc(ref, {
+        lastRequest: serverTimestamp(),
+        updatedAt: Timestamp.fromMillis(Date.now() - 60000),
+      })
+    );
+    await assertSucceeds(
+      setDoc(ref, {
+        lastRequest: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+  });
+
+  test("rate-limited invite lookup is denied within one second, then works again", async () => {
+    const db = memberDb();
+    const ref = doc(db, "rate_limits", MEMBER_UID);
+    await assertSucceeds(
+      setDoc(ref, {
+        lastRequest: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // Immediate second lookup is blocked by isRateLimited().
+    await assertFails(getDoc(doc(db, "invites", LEAKED_INVITE_CODE)));
+    // The client cannot rewrite the stamp inside the window to bypass it.
+    await assertFails(
+      updateDoc(ref, {
+        lastRequest: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    // Use a fresh client: the Firestore JS SDK keeps an earlier
+    // permission-denied read cached for that document instance.
+    const freshDb = memberDb();
+    await assertSucceeds(
+      getDoc(doc(freshDb, "invites", LEAKED_INVITE_CODE))
+    );
+  });
+
+  test("member without view permissions cannot read entries, archives or audit", async () => {
+    const db = noViewDb();
+    await assertFails(
+      getDoc(doc(db, "families", OWNER_UID, "entries", "e-jama-001"))
+    );
+    await assertFails(
+      getDoc(doc(db, "families", OWNER_UID, "entries", "e-kharcha-001"))
+    );
+    await assertFails(
+      getDoc(doc(db, "families", OWNER_UID, "archives", "2026-10-seed"))
+    );
+    await assertFails(
+      getDoc(doc(db, "families", OWNER_UID, "audit", "a-seed"))
+    );
+  });
+
+  test("member with view permissions can read archives and audit", async () => {
+    const db = memberDb();
+    await assertSucceeds(
+      getDoc(doc(db, "families", OWNER_UID, "archives", "2026-10-seed"))
+    );
+    await assertSucceeds(
+      getDoc(doc(db, "families", OWNER_UID, "audit", "a-seed"))
     );
   });
 });

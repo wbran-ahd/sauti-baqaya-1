@@ -55,19 +55,39 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/families/$(familyId)/grants/$(request.auth.uid)).data;
     }
 
+    // Entry read permission for a granted member is checked per entry type.
+    // "baqi" is derived from jama/kharcha, so it does not grant raw entry reads.
+    function grantCanViewEntry(familyId, entryType) {
+      return (entryType == 'jama' && grantData(familyId).permissions.canViewJama == true) ||
+        (entryType == 'kharcha' && grantData(familyId).permissions.canViewKharcha == true);
+    }
+
+    function grantHasAnyViewPermission(familyId) {
+      return grantData(familyId).permissions.canViewJama == true ||
+        grantData(familyId).permissions.canViewKharcha == true ||
+        grantData(familyId).permissions.canViewBaqi == true;
+    }
+
+    // Read lastRequest through a helper. Emulator rules raise an evaluation
+    // error when get(...).data.field is used inline inside a timed comparison.
+    function rateLimitLastRequest() {
+      return get(/databases/$(database)/documents/rate_limits/$(request.auth.uid)).data.lastRequest;
+    }
+
     // Sade rate limit: 1 invite get fi 1 second fi user.
     function isRateLimited() {
       return isVerified() &&
         exists(/databases/$(database)/documents/rate_limits/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/rate_limits/$(request.auth.uid)).data.lastRequest >
-          request.time - duration.value(1, 's');
+        request.time < rateLimitLastRequest() + duration.value(1, 's');
     }
 
+    // Rate-limit stamps must be server time. The client writes serverTimestamp()
+    // for both fields, so clients cannot backdate or forge the window.
     function isValidRateLimitDoc(data) {
       return data.keys().hasAll(['lastRequest', 'updatedAt']) &&
         data.keys().hasOnly(['lastRequest', 'updatedAt']) &&
-        data.lastRequest is number &&
-        data.lastRequest > 0 &&
+        data.lastRequest is timestamp &&
+        data.lastRequest == request.time &&
         data.updatedAt == request.time;
     }
 
@@ -234,7 +254,7 @@ service cloud.firestore {
       return isValidId(auditId) &&
         data.keys().hasAll(['action', 'actor', 'clientTimestamp', 'createdAt']) &&
         data.keys().hasOnly(['action', 'actor', 'target', 'details', 'clientTimestamp', 'createdAt']) &&
-        data.action in ['entry.create', 'entry.update', 'entry.delete', 'member.add', 'member.update-permissions', 'member.toggle-active', 'member.delete', 'archive.rollover', 'backup.import', 'budget.update', 'agent.preview', 'agent.confirm'] &&
+        data.action in ['entry.create', 'entry.update', 'entry.delete', 'member.add', 'member.update-permissions', 'member.toggle-active', 'member.delete', 'archive.rollover', 'archive.rollover.blocked', 'backup.import', 'budget.update', 'agent.preview', 'agent.confirm'] &&
         // actor لازماً اپنا uid ہو: کوئی دوسرے کا نام یا جعلی actor نہیں لکھ سکتا۔
         data.actor is string &&
         data.actor == request.auth.uid &&
@@ -272,8 +292,8 @@ service cloud.firestore {
     // Rate limit tracker: user apne uid par last request time store kar sakta hai.
     match /rate_limits/{uid} {
       allow get: if isVerified() && request.auth.uid == uid;
-      allow create: if isVerified() && request.auth.uid == uid && isValidRateLimitDoc(incoming());
-      allow update: if isVerified() && request.auth.uid == uid && isValidRateLimitDoc(incoming());
+      allow create: if isVerified() && request.auth.uid == uid && !isRateLimited() && isValidRateLimitDoc(incoming());
+      allow update: if isVerified() && request.auth.uid == uid && !isRateLimited() && isValidRateLimitDoc(incoming());
       allow delete: if false;
       allow list: if false;
     }
@@ -290,8 +310,20 @@ service cloud.firestore {
       allow delete: if isValidId(familyId) && ((isFamilyOwner(familyId) && existing().ownerUid == request.auth.uid) || isAdmin());
 
       match /entries/{entryId} {
-        allow get: if isValidId(familyId) && isValidId(entryId) && (isParentFamilyOwner(familyId) || isAdmin() || hasActiveGrant(familyId));
-        allow list: if isValidId(familyId) && isVerified() && (existing().ownerUid == request.auth.uid || isAdmin() || (hasActiveGrant(familyId) && existing().ownerUid == grantData(familyId).ownerUid));
+        allow get: if isValidId(familyId) && isValidId(entryId) && (
+          isParentFamilyOwner(familyId) ||
+          isAdmin() ||
+          (hasActiveGrant(familyId) &&
+            existing().ownerUid == grantData(familyId).ownerUid &&
+            grantCanViewEntry(familyId, existing().type))
+        );
+        allow list: if isValidId(familyId) && isVerified() && (
+          existing().ownerUid == request.auth.uid ||
+          isAdmin() ||
+          (hasActiveGrant(familyId) &&
+            existing().ownerUid == grantData(familyId).ownerUid &&
+            grantCanViewEntry(familyId, existing().type))
+        );
         allow create: if isValidId(familyId) &&
           isValidId(entryId) &&
           isVerified() &&
@@ -318,7 +350,12 @@ service cloud.firestore {
             (hasActiveGrant(familyId) &&
               grantData(familyId).permissions.canEditEntries == true &&
               isValidFamilyEntryFields(incoming(), entryId, grantData(familyId).ownerUid) &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['type', 'title', 'amount', 'memberName', 'note']))
+              incoming().diff(existing()).affectedKeys().hasOnly(['type', 'title', 'amount', 'memberName', 'note']) &&
+              (
+                incoming().type == existing().type ||
+                (incoming().type == 'jama' && grantData(familyId).permissions.canAddJama == true) ||
+                (incoming().type == 'kharcha' && grantData(familyId).permissions.canAddKharcha == true)
+              ))
           );
         allow delete: if isValidId(familyId) &&
           isValidId(entryId) &&
@@ -385,8 +422,8 @@ service cloud.firestore {
       }
 
       match /archives/{archiveId} {
-        allow get: if isValidId(familyId) && isValidId(archiveId) && (isParentFamilyOwner(familyId) || isAdmin() || hasActiveGrant(familyId));
-        allow list: if isValidId(familyId) && isVerified() && (isParentFamilyOwner(familyId) || hasActiveGrant(familyId));
+        allow get: if isValidId(familyId) && isValidId(archiveId) && (isParentFamilyOwner(familyId) || isAdmin() || (hasActiveGrant(familyId) && grantHasAnyViewPermission(familyId)));
+        allow list: if isValidId(familyId) && isVerified() && (isParentFamilyOwner(familyId) || (hasActiveGrant(familyId) && grantHasAnyViewPermission(familyId)));
         allow create: if isValidId(familyId) &&
           isValidId(archiveId) &&
           isVerified() &&
@@ -398,8 +435,8 @@ service cloud.firestore {
 
       // Append-only آڈٹ لاگ۔
       match /audit/{auditId} {
-        allow get: if isValidId(familyId) && isValidId(auditId) && isVerified() && (isParentFamilyOwner(familyId) || hasActiveGrant(familyId));
-        allow list: if isValidId(familyId) && isVerified() && (isParentFamilyOwner(familyId) || hasActiveGrant(familyId));
+        allow get: if isValidId(familyId) && isValidId(auditId) && isVerified() && (isParentFamilyOwner(familyId) || (hasActiveGrant(familyId) && grantHasAnyViewPermission(familyId)));
+        allow list: if isValidId(familyId) && isVerified() && (isParentFamilyOwner(familyId) || (hasActiveGrant(familyId) && grantHasAnyViewPermission(familyId)));
         allow create: if isValidId(familyId) &&
           isVerified() &&
           (isParentFamilyOwner(familyId) || hasActiveGrant(familyId)) &&

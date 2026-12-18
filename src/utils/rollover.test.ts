@@ -201,13 +201,15 @@ test("performMonthlyArchiveAndRollover applies the plan through the injected sto
     io
   );
 
-  assert.deepEqual(calls, ["archive", "month", "delete:e1", "delete:e2", "entry"]);
+  assert.deepEqual(calls, ["archive", "entry", "month", "delete:e1", "delete:e2"]);
   assert.equal(savedArchives.length, 1);
   assert.equal(savedArchives[0].id, plan.archiveId);
   assert.deepEqual(deleted, ["e1", "e2"]);
   assert.deepEqual(monthUpdate, { monthKey: "2026-12", label: "دسمبر 2026" });
   assert.equal(savedEntries.length, 1);
   assert.equal(savedEntries[0].amount, 3000);
+  // Deterministic opening-entry id makes a retry idempotent.
+  assert.equal(savedEntries[0].id, `${plan.archiveId}-open`);
 });
 
 test("performMonthlyArchiveAndRollover without a store only builds the plan", async () => {
@@ -347,6 +349,7 @@ test("batch safety: saveArchive failure stops before touching month or entries",
   assert.deepEqual(deleted, []);
   assert.deepEqual(savedEntries, []);
   assert.equal(plan.alreadyApplied, false);
+  assert.equal(plan.failed, true);
   assert.ok(plan.outcomeNote);
   assert.equal(plan.blocked, false);
 });
@@ -391,13 +394,16 @@ test("batch safety: month update failure reverts the old month", async () => {
     io
   );
 
-  assert.deepEqual(calls, ["archive", "month", "month"]);
+  assert.deepEqual(calls, ["archive", "entry", "month", "month"]);
   assert.equal(monthUpdates.length, 2);
   assert.equal(monthUpdates[0].monthKey, "2026-12");
   assert.equal(monthUpdates[1].monthKey, "2026-11");
   assert.deepEqual(deleted, []);
-  assert.deepEqual(savedEntries, []);
+  // Opening balance is saved before the month update, so a later failure
+  // cannot lose the carry-forward.
+  assert.equal(savedEntries.length, 1);
   assert.equal(plan.alreadyApplied, false);
+  assert.equal(plan.failed, true);
   assert.ok(plan.outcomeNote);
   assert.equal(plan.blocked, false);
 });
@@ -443,18 +449,26 @@ test("batch safety: deleteEntry failure stops after revert and leaves opening en
     io
   );
 
-  assert.deepEqual(calls, ["archive", "month", "delete:e1", "delete:e2", "month"]);
+  assert.deepEqual(calls, [
+    "archive",
+    "entry",
+    "month",
+    "delete:e1",
+    "delete:e2",
+    "month",
+  ]);
   assert.equal(monthUpdates.length, 2);
   assert.equal(monthUpdates[0].monthKey, "2026-12");
   assert.equal(monthUpdates[1].monthKey, "2026-11");
   assert.deepEqual(deleted, ["e1", "e2"]);
-  assert.deepEqual(savedEntries, []);
+  assert.equal(savedEntries.length, 1);
   assert.equal(plan.alreadyApplied, false);
+  assert.equal(plan.failed, true);
   assert.ok(plan.outcomeNote);
   assert.equal(plan.blocked, false);
 });
 
-test("batch safety: opening entry failure reports already-applied state", async () => {
+test("batch safety: opening entry failure stops before month change and keeps old entries", async () => {
   resetAppliedIdempotencyKeys();
   const calls: string[] = [];
   const monthUpdates: Array<{ monthKey: string; label: string }> = [];
@@ -491,12 +505,100 @@ test("batch safety: opening entry failure reports already-applied state", async 
     io
   );
 
-  assert.deepEqual(calls, ["archive", "month", "delete:e1", "delete:e2", "entry"]);
-  assert.equal(monthUpdates.length, 1);
-  assert.equal(monthUpdates[0].monthKey, "2026-12");
-  assert.deepEqual(deleted, ["e1", "e2"]);
+  // Opening entry is saved before the month changes: its failure leaves the
+  // month untouched and deletes no entries (no lost carry-forward balance).
+  assert.deepEqual(calls, ["archive", "entry"]);
+  assert.equal(monthUpdates.length, 0);
+  assert.deepEqual(deleted, []);
   assert.deepEqual(savedEntries, []);
+  assert.equal(plan.alreadyApplied, false);
+  assert.equal(plan.failed, true);
+  assert.ok(plan.outcomeNote);
+  assert.equal(plan.blocked, false);
+});
+
+test("atomic commit applies the whole rollover in one call", async () => {
+  resetAppliedIdempotencyKeys();
+  let atomicOps:
+    | {
+        archiveId: string;
+        monthKey: string;
+        openingAmount: number | null;
+        deleteIds: string[];
+      }
+    | null = null;
+
+  const io: MonthlyRolloverIO = {
+    saveArchive: async () => {
+      throw new Error("sequential path must not be used");
+    },
+    updateFamilyMonth: async () => {
+      throw new Error("sequential path must not be used");
+    },
+    deleteEntry: async () => {
+      throw new Error("sequential path must not be used");
+    },
+    saveEntry: async () => {
+      throw new Error("sequential path must not be used");
+    },
+    commitAtomic: async (ops) => {
+      atomicOps = {
+        archiveId: ops.archive.id,
+        monthKey: ops.month.monthKey,
+        openingAmount: ops.openingEntry?.amount ?? null,
+        deleteIds: ops.deleteIds,
+      };
+    },
+  };
+
+  const plan = await performMonthlyArchiveAndRollover(
+    {
+      entries: sampleEntries,
+      closingMonthKey: "2026-11",
+      closingMonthLabel: "نومبر 2026",
+      nextMonthKey: "2026-12",
+      nextMonthLabel: "دسمبر 2026",
+      now: NOW,
+    },
+    io
+  );
+
+  assert.deepEqual(atomicOps, {
+    archiveId: plan.archiveId,
+    monthKey: "2026-12",
+    openingAmount: 3000,
+    deleteIds: ["e1", "e2"],
+  });
   assert.equal(plan.alreadyApplied, true);
+  assert.equal(plan.failed, false);
+});
+
+test("atomic commit failure leaves month unchanged and marks the plan failed", async () => {
+  resetAppliedIdempotencyKeys();
+  const io: MonthlyRolloverIO = {
+    saveArchive: async () => {},
+    updateFamilyMonth: async () => {},
+    deleteEntry: async () => {},
+    saveEntry: async () => {},
+    commitAtomic: async () => {
+      throw new Error("batch rejected");
+    },
+  };
+
+  const plan = await performMonthlyArchiveAndRollover(
+    {
+      entries: sampleEntries,
+      closingMonthKey: "2026-11",
+      closingMonthLabel: "نومبر 2026",
+      nextMonthKey: "2026-12",
+      nextMonthLabel: "دسمبر 2026",
+      now: NOW,
+    },
+    io
+  );
+
+  assert.equal(plan.alreadyApplied, false);
+  assert.equal(plan.failed, true);
   assert.ok(plan.outcomeNote);
   assert.equal(plan.blocked, false);
 });

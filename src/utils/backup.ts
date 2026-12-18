@@ -4,6 +4,7 @@ import {
   LedgerEntry,
   computeTotals,
   createEntryId,
+  createInviteCode,
   extractSafeAmount,
   getSystemCurrentMonthInfo,
   normalizePermissions,
@@ -36,8 +37,19 @@ export const MAX_BACKUP_ARCHIVES = 24;
 export const MAX_ARCHIVE_RESTORE_ENTRIES = 500;
 
 const MAX_AMOUNT = 100000000;
+const SAFE_DOC_ID = /^[a-zA-Z0-9_-]{1,128}$/;
+const SAFE_INVITE_CODE = /^[A-Z0-9-]{4,32}$/;
+
+function utf8ByteLength(text: string): number {
+  if (typeof TextEncoder !== "undefined") {
+    return new TextEncoder().encode(text).length;
+  }
+  // Fallback: count multi-byte code units conservatively.
+  return unescape(encodeURIComponent(text)).length;
+}
 
 export interface RestoredLedgerBackup {
+  schemaVersion: string;
   monthKey: string;
   monthLabel: string;
   monthlyBudget: number;
@@ -86,8 +98,9 @@ function restoreEntry(raw: unknown): LedgerEntry | null {
   const title = sanitizeText(src.title, 140);
   if (!title) return null;
 
+  const rawId = sanitizeText(src.id, 64);
   return {
-    id: sanitizeText(src.id, 64) || createEntryId(),
+    id: SAFE_DOC_ID.test(rawId) ? rawId : createEntryId(),
     type: src.type,
     title,
     amount,
@@ -103,12 +116,16 @@ function restoreMember(raw: unknown): FamilyMember | null {
   const src = raw as Record<string, unknown>;
   const name = sanitizeText(src.name, 40);
   if (!name) return null;
+  const rawId = sanitizeText(src.id, 64);
+  const rawInviteCode = sanitizeText(src.inviteCode, 32).toUpperCase();
   return {
-    id: sanitizeText(src.id, 64) || createEntryId(),
+    id: SAFE_DOC_ID.test(rawId) ? rawId : createEntryId(),
     name,
     role: src.role === "ایڈمن" ? "ایڈمن" : "رکن",
     joinedAt: sanitizeText(src.joinedAt, 64),
-    inviteCode: sanitizeText(src.inviteCode, 32).toUpperCase(),
+    inviteCode: SAFE_INVITE_CODE.test(rawInviteCode)
+      ? rawInviteCode
+      : createInviteCode(),
     active: src.active !== false,
     permissions: normalizePermissions(
       (src.permissions ?? null) as Parameters<typeof normalizePermissions>[0]
@@ -129,8 +146,9 @@ function restoreArchive(raw: unknown): ArchivedMonth | null {
         .slice(0, MAX_ARCHIVE_RESTORE_ENTRIES)
     : [];
 
+  const rawArchiveId = sanitizeText(src.id, 64);
   return {
-    id: sanitizeText(src.id, 64) || createEntryId(),
+    id: SAFE_DOC_ID.test(rawArchiveId) ? rawArchiveId : createEntryId(),
     monthKey: sanitizeText(src.monthKey, 32) || "month",
     monthLabel,
     totalJama: toSafeSignedAmount(src.totalJama),
@@ -152,7 +170,7 @@ export function parseLedgerBackup(rawText: string): BackupParseResult {
   if (!raw.trim()) {
     return { ok: false, error: "JSON فائل خالی ہے۔" };
   }
-  if (raw.length > MAX_BACKUP_FILE_BYTES) {
+  if (utf8ByteLength(raw) > MAX_BACKUP_FILE_BYTES) {
     return { ok: false, error: "بیک اپ فائل بہت بڑی ہے (حد 5 MB)۔" };
   }
 
@@ -231,6 +249,7 @@ export function parseLedgerBackup(rawText: string): BackupParseResult {
   return {
     ok: true,
     data: {
+      schemaVersion: version || "unversioned",
       monthKey,
       monthLabel,
       monthlyBudget,
@@ -276,7 +295,7 @@ export function previewLedgerBackup(
 
   return {
     ok: true,
-    version: BACKUP_SCHEMA_VERSION,
+    version: data.schemaVersion || BACKUP_SCHEMA_VERSION,
     counts: {
       entries: data.entries.length,
       members: data.members.length,

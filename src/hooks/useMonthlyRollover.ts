@@ -7,6 +7,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  writeBatch,
 } from "firebase/firestore";
 import { db, OperationType } from "../firebase";
 import {
@@ -79,6 +80,57 @@ export function useMonthlyRollover({
   const [pendingRolloverClosingLabel, setPendingRolloverClosingLabel] = useState("");
   const [pendingRolloverNextLabel, setPendingRolloverNextLabel] = useState("");
 
+  // If the closing month is already archived, do not archive it again. Just
+  // advance the active month (and cloud metadata) to the next month.
+  const advancePastArchivedMonth = useCallback(
+    async (
+      closingMonthLabel: string,
+      next: { monthKey: string; label: string }
+    ): Promise<boolean> => {
+      if (!isAdminMode) return false;
+      const canWriteCloud = Boolean(user && user.emailVerified);
+      if (canWriteCloud) {
+        try {
+          await updateDoc(doc(db, "families", user!.uid), {
+            activeMonthKey: next.monthKey,
+            activeMonthLabel: next.label,
+            updatedAt: serverTimestamp(),
+          });
+        } catch (error) {
+          reportFirestoreError(
+            error,
+            OperationType.UPDATE,
+            `families/${user!.uid}`
+          );
+          showToast("مہینہ آگے بڑھانے میں مسئلہ آیا — دوبارہ کوشش کریں۔");
+          return false;
+        }
+      }
+      logAudit(
+        "archive.rollover",
+        next.monthKey,
+        `${closingMonthLabel} (already archived)`
+      );
+      setActiveMonthKey(next.monthKey);
+      setCurrentMonthLabel(next.label);
+      setCardKey((prev) => prev + 1);
+      showToast(
+        `${closingMonthLabel} کا ریکارڈ پہلے سے محفوظ ہے — اب ${next.label} فعال کر دیا گیا ہے۔`
+      );
+      return true;
+    },
+    [
+      isAdminMode,
+      user,
+      showToast,
+      reportFirestoreError,
+      logAudit,
+      setActiveMonthKey,
+      setCurrentMonthLabel,
+      setCardKey,
+    ]
+  );
+
   const performMonthlyArchiveAndRollover = useCallback(
     async (
       input: {
@@ -139,9 +191,44 @@ export function useMonthlyRollover({
                     }
                   );
                 },
+                commitAtomic: async (ops) => {
+                  const batch = writeBatch(db);
+                  batch.set(doc(db, "families", familyId, "archives", ops.archive.id), {
+                    ...ops.archive,
+                    ownerUid: familyId,
+                    createdAt: serverTimestamp(),
+                  });
+                  if (ops.openingEntry) {
+                    batch.set(
+                      doc(
+                        db,
+                        "families",
+                        familyId,
+                        "entries",
+                        ops.openingEntry.id
+                      ),
+                      {
+                        ...ops.openingEntry,
+                        ownerUid: familyId,
+                        createdAt: serverTimestamp(),
+                      }
+                    );
+                  }
+                  for (const entryId of ops.deleteIds) {
+                    batch.delete(
+                      doc(db, "families", familyId, "entries", entryId)
+                    );
+                  }
+                  batch.update(doc(db, "families", familyId), {
+                    activeMonthKey: ops.month.monthKey,
+                    activeMonthLabel: ops.month.label,
+                    updatedAt: serverTimestamp(),
+                  });
+                  await batch.commit();
+                },
               }
             : null,
-          io ? idempotencyKey : undefined
+          idempotencyKey
         );
       } catch (error) {
         reportFirestoreError(
@@ -161,6 +248,24 @@ export function useMonthlyRollover({
           plan.nextMonthKey,
           plan.blockedReason || " entries over cap"
         );
+        return;
+      }
+
+      // Any write failure or partial outcome must not advance the month,
+      // refresh the card or show a success toast.
+      const isFailure =
+        plan.failed === true || (canWriteCloud && !plan.alreadyApplied);
+      if (isFailure) {
+        showToast(
+          plan.outcomeNote ||
+            "ماہانہ رول اوور مکمل نہیں ہو سکا — مہینہ تبدیل نہیں کیا گیا۔"
+        );
+        return;
+      }
+
+      // Duplicate request: already applied earlier in this session.
+      if (plan.outcomeNote && plan.alreadyApplied) {
+        showToast(plan.outcomeNote);
         return;
       }
 
@@ -217,7 +322,14 @@ export function useMonthlyRollover({
     const alreadyArchived = archivedMonths.some(
       (a) => a.monthKey === activeMonthKey
     );
-    if (alreadyArchived) return;
+    if (alreadyArchived) {
+      autoRolloverCheckedRef.current = true;
+      void advancePastArchivedMonth(currentMonthLabel, {
+        monthKey: sysMonth.monthKey,
+        label: sysMonth.label,
+      });
+      return;
+    }
 
     autoRolloverCheckedRef.current = true;
     void performMonthlyArchiveAndRollover({
@@ -237,6 +349,7 @@ export function useMonthlyRollover({
     currentMonthLabel,
     archivedMonths,
     performMonthlyArchiveAndRollover,
+    advancePastArchivedMonth,
   ]);
 
   const handleStartNewMonthCarryForward = () => {
@@ -261,9 +374,7 @@ export function useMonthlyRollover({
       (a) => a.monthKey === activeMonthKey
     );
     if (alreadyArchived) {
-      showToast(
-        `${closingMonth} کا ریکارڈ پہلے سے محفوظ ہے — مہینہ بدلنے کی ضرورت نہیں۔`
-      );
+      await advancePastArchivedMonth(closingMonth, next);
       return;
     }
 
