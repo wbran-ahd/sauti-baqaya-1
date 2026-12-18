@@ -5,10 +5,6 @@
 // replace parseVoiceCommand; it sits above the voice flow for intelligent
 // routing, query answering, filter/report cue detection, and guarded
 // agent-action preview only.
-//
-// مصبیہ: spoken Urdu (`ur`) کو center keep کرتے ہوئے financial signals
-// (وصولی / جمع / خرچہ / خرچ / بقایا) اور relative timeframes کو معیاری
-// intent categories میں رٹ디어 کیا جاتا ہے۔
 
 import { createEntryId } from "./ledger";
 
@@ -46,12 +42,12 @@ function todayBounds(): TimeframeBounds {
   };
 }
 
-/** "پچھلے آٹھ / کل" → previous day window. */
+/** "کل" (گزشتہ روز) → previous day window. */
 function yesterdayBounds(): TimeframeBounds {
   const now = Date.now();
   const start = midnightUtc(now) - DAY_MS;
   return {
-    labelUrdu: "پچھلے کل / آنے والے کے بعد کی موفق",
+    labelUrdu: "پچھلے کل",
     startMs: start,
     endMs: start + DAY_MS - 1,
   };
@@ -85,35 +81,67 @@ function lastMonthBounds(): TimeframeBounds {
   };
 }
 
+// Words that follow "کل" when it means "total" (کل رقم = total amount),
+// not "yesterday". This prevents "کل" from being read as a timeframe cue.
+const TOTAL_AFTER_KAL = new Set([
+  "رقم",
+  "خرچ",
+  "خرچہ",
+  "جمع",
+  "وصولی",
+  "بقایا",
+  "بچت",
+  "تعداد",
+  "بجٹ",
+  "ریکارڈ",
+  "پیسے",
+  "کھاتہ",
+  "اندراج",
+  "حساب",
+  "فہرست",
+  "تفصیل",
+  "خلاصہ",
+  "آمدنی",
+  "ٹوٹل",
+]);
+
+function isKalYesterdayCue(tokens: string[]): boolean {
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i] !== "کل") continue;
+    const next = tokens[i + 1];
+    // "کل رقم" / "کل خرچ" = total; "کل" alone or "کل کا خرچ" = yesterday.
+    if (next && TOTAL_AFTER_KAL.has(next)) continue;
+    return true;
+  }
+  return false;
+}
+
 function parseRelativeTimeframe(raw: string): TimeframeBounds | null {
   const t = normalizeUrduWhitespace(raw).toLowerCase();
   if (!t) return null;
+  const tokens = t.split(/[\s،,۔؟?!.]+/).filter(Boolean);
 
-  // "آج" and "today"-style cues.
-  if (
-    /آج|today|today's/i.test(t) &&
-    !/(پچھلے|گزشتہ|برános|مالے|ابدا|کل|امرو| Pardus)/.test(t)
-  ) {
+  const hasYesterdayCue =
+    /(پچھلے\s+کل|گزشتہ\s+کل|yesterday)/i.test(t) || isKalYesterdayCue(tokens);
+  const hasTodayCue =
+    tokens.includes("آج") || tokens.includes("today") || /today's/i.test(t);
+
+  if (hasTodayCue && !hasYesterdayCue) {
     return todayBounds();
   }
-
-  // "کل" / "yesterday" cues (precedence over "today" when combined).
-  if (/کل|yesterday|برگذشتہ آٹھ|پچھلے آٹھ| calibr"/.test(t)) {
+  if (hasYesterdayCue) {
     return yesterdayBounds();
   }
 
-  // "اس مہینے"
-  if (/اس مہینے|مہینے کے اندر|ہیں| this month|is maahine/.test(t)) {
+  if (/اس\s+مہینے|اس\s+ماہ|مہینے\s+کے\s+اند|this\s+month|is\s+maah?ine/i.test(t)) {
     return thisMonthBounds();
   }
 
-  // "پچھلے مہینے"
-  if (/پچھلے مہینے|گزشتہ مہینے|برگذشتہ مہینہ| last month|pichlay maahine/.test(t)) {
+  if (/پچھلے\s+مہینے|پچھلے\s+ماہ|گزشتہ\s+مہینے|last\s+month|pichlay\s+maah?ine/i.test(t)) {
     return lastMonthBounds();
   }
 
-  // Specific "ایک مہینے پہلے" / "Month ago" style is mapped to last month too.
-  if (/ایک مہینے پہلے|یک مہینہ پہلے|month ago|پہلے کے|moon/.test(t)) {
+  if (/ایک\s+مہینے\s+پہلے|ایک\s+ماہ\s+پہلے|month\s+ago/i.test(t)) {
     return lastMonthBounds();
   }
 
@@ -131,7 +159,6 @@ const TOTAL_KEYWORDS = [
   "خرچ",
   "بقایا",
   "بچت",
-  "خال",
   "کھاتہ",
 ];
 
@@ -144,7 +171,7 @@ function hasTotalKeyword(t: string): boolean {
 
 function isJamaPhrase(t: string, lower: string): boolean {
   return (
-    /جمع|آئے|ملے|بھیجے|تنخواہ|سعودیہ|جما|jama|salary|bheje|آئے ہوئے/i.test(t) ||
+    /جمع|آئے|ملے|بھیجے|تنخواہ|سعودیہ|جما|jama|salary|bheje/i.test(t) ||
     lower.includes("jama") ||
     lower.includes("salary") ||
     lower.includes("bheje")
@@ -153,7 +180,7 @@ function isJamaPhrase(t: string, lower: string): boolean {
 
 function isKharchaPhrase(t: string, lower: string): boolean {
   return (
-    /خرچہ|خرچ|kharcha|کھایا|khaya|چھوٹا|exp/i.test(t) ||
+    /خرچہ|خرچ|kharcha|کھایا|khaya|kharch|expense/i.test(t) ||
     lower.includes("kharcha") ||
     lower.includes("khaya")
   );
@@ -174,11 +201,11 @@ const FAMILY_MEMBERS = [
 
 function detectParty(raw: string, lower: string): string {
   if (/والد|ابو|walid|abbu|دادی|dadi/i.test(raw)) return "والد صاحب";
-  if (/بڑے بھائی|سعودیہ|saudia|بھائی بزرگ/i.test(raw)) return "بڑے بھائی (سعودیہ)";
-  if (/چھوٹے بھائی|چھوٹا|chota|bھائی چھوٹا/i.test(raw)) return "چھوٹا بھائی";
-  if (/وائف|بیگم|wife|/i.test(raw)) return "وائف";
-  if (/امی|ammi|میں/i.test(raw)) return "امی جان";
-  if (/نبیل|nabeel|بنی|/i.test(raw)) return "نبیل";
+  if (/بڑے بھائی|سعودیہ|saudia|saudi|بھائی بزرگ/i.test(raw)) return "بڑے بھائی (سعودیہ)";
+  if (/چھوٹے بھائی|چھوٹا|chota|chhota/i.test(raw)) return "چھوٹا بھائی";
+  if (/وائف|بیگم|wife/i.test(raw)) return "وائف";
+  if (/امی|ammi/i.test(raw)) return "امی جان";
+  if (/نبیل|nabeel/i.test(raw)) return "نبیل";
   // fallback: match from known family member list if present.
   for (const m of FAMILY_MEMBERS) {
     if (lower.includes(m.toLowerCase())) return m;
@@ -186,7 +213,7 @@ function detectParty(raw: string, lower: string): string {
   return "";
 }
 
-function detectCategoryHint(raw: string, lower: string): string {
+function detectCategoryHint(raw: string, _lower: string): string {
   if (/راشن|گروسری|سبزی|پھل|آٹا|چاول|گھی|دودھ|چینی|گوشت|کچن|sabzi|rashan|grocery|doodh/i.test(raw))
     return "راشن و کچن";
   if (/بل|بجلی|گیس|پانی|انٹرنیٹ|وائی فائی|bijli|gas|bill|wifi/i.test(raw))
@@ -224,6 +251,27 @@ function detectTabHint(raw: string, lower: string): "jama" | "kharcha" | "baqi" 
 // Intent classification
 // ---------------------------------------------------------------------------
 
+const AGENT_TARGETS =
+  /حذف|ڈیلیٹ|delete|ترمیم|edit|update|بیک\s?اپ|بیکاپ|backup|restore|import|بحال|رول\s?اوور|rollover|بجٹ|budget|ممبر|member|معطل|toggle|تجدید|نئی|نیا|new|شامل|add/i;
+
+const AGENT_COMMAND_TOKENS = new Set([
+  "کر",
+  "کرو",
+  "کریں",
+  "دو",
+  "دے",
+  "دیں",
+  "بدل",
+  "بدلو",
+  "بدلی",
+  "karo",
+  "kar",
+  "karein",
+  "do",
+  "dein",
+  "badal",
+]);
+
 function classifyIntent(
   raw: string,
   lower: string,
@@ -234,33 +282,34 @@ function classifyIntent(
   const hasJama = isJamaPhrase(raw, lower);
   const hasKharcha = isKharchaPhrase(raw, lower);
 
-  // Agent-action cues: create/edit/delete/member/budget/rollover/backup verbs.
-  const agentVerbs = /import|restore|حذف|حذف کرو|ter|حذف کریں|ترمیم|ترمیم کرو|بدلی|بدل|نئی|نیا|entry|اندراج|شامل|کرو|کریں|محفوظ|ڈاؤن لوڈ|ڈاؤن|download|download|bھیک اپ|بیکاپ|بک اپ|بیک اپ|مہینہ|ماہانہ|ماہ|رجوع|رو لو ور|ہٹا|ختم|معطل|تجدید|تبدیلی|تبدیل|قیمت|بجٹ|budget|ماہانہ بجٹ|میمر|cancel/i.test(raw);
-
-  // Query cues: how much / what / why / how / today/last/period references.
-  const queryCues = /(کتن|کتنے|کم|کیا|کیوں|کیسے|ھے|ہو|ابھی|رجوع|متعلق|کیا ہے|کیا ہوا|تعداد|آج کیا|پچھلے کیا|اس مہینے کیا|raj|aaj|kal|pichlay)/i.test(raw);
-
-  // Filter/report cues: download/report/filter/preferences/details/month cues.
-  const reportCues = /(ڈاؤن|ڈاؤن لوڈ|download|رپورٹ|report|فلٹر|فیلٹر|تفصیل|مرکزی|list|فہرست|آج|کل|مہینہ|ماہانہ|ماہ|آئندہ|کھلی|کھولی)/i.test(raw);
-
-  if (agentVerbs) return "agent_action";
-
   // Clear question phrasing (how much / what / why / happened / is) with a
   // total keyword, timeframe, or tab-hint is a ledger query, not an entry.
   const isQuestion =
-    /(کتن|کتنی|کم|کیا|کیوں|کیسے|ہوئی|ہوا|ھے|ہو|؟|how much|what|why|how)/i.test(raw);
+    /(کتن|کتنی|کیا|کیوں|کیسے|ہوئی|ہوا|ہوئے|ہے|ہیں|ھے|؟|how much|what|why|how)/i.test(raw);
+
+  // Query cues: how much / what / counts / explicit time references.
+  const queryCues = /(کتن|کتنی|کیا|کیوں|کیسے|ابھی|رجوع|متعلق|تعداد|aaj|kal|pichlay|is\s+maah?ine|total)/i.test(raw);
+
+  // Filter/report cues: download/report/filter/preferences/details/month cues.
+  const reportCues = /(ڈاؤن\s?لوڈ|download|رپورٹ|report|فلٹر|فیلٹر|تفصیل|مرکزی|list|فہرست|آج|کل|مہینہ|ماہانہ|ماہ|آئندہ|کھلی|کھولی)/i.test(raw);
+
+  // Read/query intents win first, so "کتنا خرچ ہوا" never becomes an action.
   if (isQuestion && (hasTotal || timeframe || tabHint)) {
     return "query_answer";
   }
 
-  // Entry-draft cues: a jama/kharcha/entry keyword with an amount and no
+  // Agent-action: an explicit mutation target plus an imperative command token.
+  const tokens = raw.split(/[\s،,۔؟?!.]+/).filter(Boolean);
+  const hasCommandToken = tokens.some((tok) =>
+    AGENT_COMMAND_TOKENS.has(tok.toLowerCase())
+  );
+  if (AGENT_TARGETS.test(raw) && hasCommandToken) {
+    return "agent_action";
+  }
+
+  // Entry-draft cues: a jama/kharcha keyword with an amount and no
   // question phrasing is a voice entry, not a ledger query.
-  if (
-    (hasJama || hasKharcha ||
-     /نئی|نیا|entry|اندراج|شامل|کرو|کریں|محفوظ|karo/i.test(raw)) &&
-    amountText(raw) &&
-    !isQuestion
-  ) {
+  if ((hasJama || hasKharcha) && amountText(raw) && !isQuestion) {
     return "entry_draft";
   }
   if (queryCues && (hasTotal || timeframe || tabHint)) {
@@ -367,7 +416,7 @@ function subKindFor(
   if (action === "query_answer") {
     if (timeframe) {
       if (timeframe.labelUrdu.includes("آج")) return "query_today";
-      if (timeframe.labelUrdu.includes("پچھلے")) return "query_last_period";
+      if (timeframe.labelUrdu.includes("کل") || timeframe.labelUrdu.includes("پچھلے")) return "query_last_period";
       return "query_period";
     }
     if (tabHint) return "query_" + tabHint;
@@ -380,12 +429,12 @@ function subKindFor(
     return "report_general";
   }
   if (action === "agent_action") {
-    if (/حذف|ڈیلیٹ|delete|ختم|hata|ہٹا/i.test(raw)) return "agent_delete";
-    if (/ترمیم|بدلی|ترمیم|edit|update|بدلی/i.test(raw)) return "agent_edit";
-    if (/نئی|نیا|new|entry|اندراج|شامل|کرو|کریں|add/i.test(raw)) return "agent_create";
-    if (/بیک|import|restore|بیک اپ|بیکاپ|backup|ڈاؤن|download/i.test(raw)) return "agent_backup";
-    if (/مہینہ|ماہانہ|rollover|ماہ|رجوع|بجٹ|budget|ماہانہ بجٹ/i.test(raw)) return "agent_budget_or_rollover";
-    if (/member|میمر|toggle|معطل|تجدید|تبدیلی|قیمت|بجٹ|budget/i.test(raw)) return "agent_member_or_budget";
+    if (/حذف|ڈیلیٹ|delete|ہٹا/i.test(raw)) return "agent_delete";
+    if (/ترمیم|بدلی|edit|update/i.test(raw)) return "agent_edit";
+    if (/بیک\s?اپ|بیکاپ|backup|import|restore|بحال|ڈاؤن\s?لوڈ|download/i.test(raw)) return "agent_backup";
+    if (/مہینہ|ماہانہ|rollover|ماہ|رول\s?اوور|بجٹ|budget/i.test(raw)) return "agent_budget_or_rollover";
+    if (/member|ممبر|میمر|toggle|معطل|تجدید|تبدیلی|قیمت/i.test(raw)) return "agent_member_or_budget";
+    if (/نئی|نیا|new|entry|اندراج|شامل|add/i.test(raw)) return "agent_create";
     return "agent_generic";
   }
   return "unknown";
@@ -408,10 +457,10 @@ function buildReply(
     return `فلٹر یا رپورٹ کی طرف اشارہ ملا — میں دیکھ سکتا ہوں۔`;
   }
   if (action === "agent_action") {
-    return `کماز میں کوئی-action کا اشارہ ملا۔ صریح تأکید کے بعد ہی کام کروں گا۔`;
+    return `کمانڈ کا اشارہ ملا۔ تصدیق کے بعد ہی کام کروں گا۔`;
   }
   if (action === "entry_draft") {
-    return `اندراج کا اشارہ ملا — entry ذخیرہ کرنے کی کوشش کروں گا۔`;
+    return `اندراج کا اشارہ ملا — تفصیلات فارم میں بھرنے کی کوشش کروں گا۔`;
   }
   return "میں درست نہیں سمجھ سکا، دوبارہ کوشش کریں۔";
 }

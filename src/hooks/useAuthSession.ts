@@ -1,6 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { User as FirebaseUser, onAuthStateChanged } from "firebase/auth";
-import { auth, signInWithGoogle, signOutUser } from "../firebase";
+import {
+  FIREBASE_CONFIG_DIAGNOSTIC,
+  IS_FIREBASE_CONFIGURED,
+  auth,
+  signInWithGoogle,
+  signOutUser,
+} from "../firebase";
+import { purgeCloudDerivedLocalState } from "../utils/localStore";
 
 /**
  * Firebase Auth state plus the Google sign-in / sign-out handlers and the
@@ -18,11 +25,22 @@ export function useAuthSession(
   // Google سائن اِن کے لیے Firebase میں شامل کرنے والا ہوسٹ (خرابی کی صورت میں)
   const [googleDomainHint, setGoogleDomainHint] = useState("");
 
+  const lastUidRef = useRef<string | null>(null);
+
   // Firebase Auth listener
   useEffect(() => {
+    if (!IS_FIREBASE_CONFIGURED) {
+      setIsAuthReady(true);
+      return;
+    }
     const unsubscribe = onAuthStateChanged(
       auth,
       (currentUser) => {
+        const previousUid = lastUidRef.current;
+        lastUidRef.current = currentUser?.uid ?? null;
+        if (previousUid && !currentUser) {
+          purgeCloudDerivedLocalState();
+        }
         setUser(currentUser);
         setIsAuthReady(true);
       },
@@ -34,6 +52,10 @@ export function useAuthSession(
   }, []);
 
   const handleGoogleSignIn = async () => {
+    if (!IS_FIREBASE_CONFIGURED) {
+      showToast(FIREBASE_CONFIG_DIAGNOSTIC);
+      return;
+    }
     try {
       await signInWithGoogle();
       setGoogleDomainHint("");
@@ -62,6 +84,8 @@ export function useAuthSession(
     try {
       await signOutUser();
       seededUidRef.current = null;
+      lastUidRef.current = null;
+      purgeCloudDerivedLocalState();
       showToast("Cloud Sync سے لاگ آؤٹ ہو گئے۔");
     } catch {
       showToast("لاگ آؤٹ کرنے میں مسئلہ آیا۔");

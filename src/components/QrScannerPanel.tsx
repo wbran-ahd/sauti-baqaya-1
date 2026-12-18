@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import jsQR from "jsqr";
 import { Camera, Image as ImageIcon, KeyRound, X } from "lucide-react";
 import { logMicFailure, mapMediaStreamError } from "../utils/microphone";
+import { decodeQrPayload } from "../utils/ledger";
 
 interface QrScannerPanelProps {
   onDecoded: (rawText: string) => void;
@@ -27,7 +28,6 @@ export function QrScannerPanel({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
-  const [surfaceFocused, setSurfaceFocused] = useState(true);
 
   const stopCamera = () => {
     if (rafRef.current !== null) {
@@ -46,13 +46,6 @@ export function QrScannerPanel({
     }
     setIsCameraOpen(false);
   };
-
-  // کیمرہ اپنے آپ ایک بار کھلتے ہی کھوئیں گے — وہ استعمال نہیں ہو رہے ہیں۔
-  useEffect(() => {
-    if (!isCameraOpen || surfaceFocused) return;
-    stopCamera();
-    setCameraError("");
-  }, [isCameraOpen, surfaceFocused]);
 
   useEffect(() => {
     return () => {
@@ -117,9 +110,10 @@ export function QrScannerPanel({
               if (result && result.data) {
                 stopCamera();
                 const code = result.data.trim();
-                // Invite-code format is defined in firestore.rules
-                // (isValidInviteCode): 4-32 chars of A-Z, 0-9 and '-'.
-                if (!/^[A-Z0-9-]{4,32}$/.test(code)) {
+                // Accept both plain invite codes (4-32 chars of A-Z, 0-9, -)
+                // and valid SBQR1|... / JSON payloads. Malformed or oversized
+                // payloads are rejected by decodeQrPayload before handoff.
+                if (!decodeQrPayload(code)) {
                   setGalleryError("درست انوائٹ کوڈ نہیں ملا۔ براہِ کرم دوبارہ کوشش کریں۔");
                   return;
                 }
@@ -203,7 +197,14 @@ export function QrScannerPanel({
       });
 
       if (result && result.data) {
-        onDecoded(result.data);
+        const rawPayload = result.data.trim();
+        if (!decodeQrPayload(rawPayload)) {
+          setGalleryError(
+            "اس تصویر میں درست QR کوڈ نہیں ملا۔ براہِ کرم واضح QR تصویر منتخب کریں۔"
+          );
+          return;
+        }
+        onDecoded(rawPayload);
       } else {
         setGalleryError(
           "اس تصویر میں درست QR کوڈ نہیں ملا۔ براہِ کرم واضح QR تصویر منتخب کریں۔"
@@ -223,11 +224,10 @@ export function QrScannerPanel({
       setGalleryError("براہِ کرم کوڈ درج کریں");
       return;
     }
-    // Same invite-code format as firestore.rules (isValidInviteCode):
-    // 4-32 chars of A-Z, 0-9 and '-'. Production codes start with
-    // SB-FAM-, but any code in this format must be allowed through so the
-    // member lookup can reject unknown codes with its own message.
-    if (!/^[A-Z0-9-]{4,32}$/.test(val)) {
+    // Accept a plain invite code or a full SBQR1|... / JSON QR payload.
+    // decodeQrPayload enforces the same code format as firestore.rules
+    // (isValidInviteCode) and rejects malformed or oversized input.
+    if (!decodeQrPayload(val)) {
       setGalleryError("درست انوائٹ کوڈ درج کریں۔ مثلاً SB-FAM-4109");
       return;
     }
@@ -247,14 +247,6 @@ export function QrScannerPanel({
 
   return (
     <div
-      onFocus={() => setSurfaceFocused(true)}
-      onBlur={() => {
-        setSurfaceFocused(false);
-        if (isCameraOpen) {
-          stopCamera();
-          setCameraError("");
-        }
-      }}
       className={compact ? "max-w-[380px] w-full" : "max-w-[520px] w-full"}
     >
       <input

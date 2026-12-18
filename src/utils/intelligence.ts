@@ -77,17 +77,3 @@ export interface TimeframeBounds {
 export type SortingPreference = "newest-first" | "oldest-first" | "highest-first" | "lowest-first";
 
 export type ViewPreference = "all" | "jama" | "kharcha" | "baqi" | "members" | "archives" | "budget";
-
-export type AuditAction =
-  | "entry.create"
-  | "entry.update"
-  | "entry.delete"
-  | "member.add"
-  | "member.update-permissions"
-  | "member.toggle-active"
-  | "member.delete"
-  | "archive.rollover"
-  | "backup.import"
-  | "budget.update"
-  | "agent.preview"
-  | "agent.confirm";

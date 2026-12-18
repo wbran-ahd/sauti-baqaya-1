@@ -40,6 +40,7 @@ export interface UseBackupTransferArgs {
   setCurrentMonthLabel: Dispatch<SetStateAction<string>>;
   monthlyBudget: number;
   setMonthlyBudget: Dispatch<SetStateAction<number>>;
+  selectedArchiveId: string | null;
   setSelectedArchiveId: Dispatch<SetStateAction<string | null>>;
   setCardKey: Dispatch<SetStateAction<number>>;
   backupFileInputRef: RefObject<HTMLInputElement | null>;
@@ -73,6 +74,7 @@ export function useBackupTransfer({
   setCurrentMonthLabel,
   monthlyBudget,
   setMonthlyBudget,
+  selectedArchiveId,
   setSelectedArchiveId,
   setCardKey,
   backupFileInputRef,
@@ -160,7 +162,7 @@ export function useBackupTransfer({
       );
       showToast("CSV بیک اپ ڈاؤن لوڈ ہو گیا!");
     } catch {
-      showToast("CSV Export کرنے میں مسئلہaya۔");
+      showToast("CSV Export کرنے میں مسئلہ آیا۔");
     }
   };
 
@@ -210,6 +212,27 @@ export function useBackupTransfer({
       return;
     }
     const restored = parsed.data;
+    // Snapshot the current local state so a failed cloud import rolls back
+    // completely instead of leaving cloud and local data out of sync.
+    const previousState = {
+      entries,
+      members,
+      archivedMonths,
+      activeMonthKey,
+      currentMonthLabel,
+      monthlyBudget,
+      selectedArchiveId,
+    };
+    const rollbackLocalState = () => {
+      setEntries(previousState.entries);
+      setMembers(previousState.members);
+      setArchivedMonths(previousState.archivedMonths);
+      setActiveMonthKey(previousState.activeMonthKey);
+      setCurrentMonthLabel(previousState.currentMonthLabel);
+      setMonthlyBudget(previousState.monthlyBudget);
+      setSelectedArchiveId(previousState.selectedArchiveId);
+      setCardKey((prev) => prev + 1);
+    };
 
     setEntries(restored.entries);
     clearSessionContext();
@@ -281,13 +304,14 @@ export function useBackupTransfer({
           await archiveBatch.commit();
         }
       } catch (error) {
+        rollbackLocalState();
         reportFirestoreError(
           error,
           OperationType.WRITE,
           `families/${familyId}`
         );
         showToast(
-          `بیک اپ کا کلاؤڈ سنک مکمل نہیں ہو سکا — تمام معلومات مقامی طور پر موجود ہیں، آپ دوبارہ کوشش کر سکتے ہیں۔`
+          `بیک اپ کا کلاؤڈ سنک مکمل نہیں ہو سکا — کوئی تبدیلی محفوظ نہیں کی گئی، دوبارہ کوشش کریں۔`
         );
         return;
       }
@@ -308,10 +332,21 @@ export function useBackupTransfer({
       showToast("آپ کو محفوظ ریکارڈ حذف کرنے کی اجازت نہیں ہے۔");
       return;
     }
+    if (
+      typeof window !== "undefined" &&
+      typeof window.confirm === "function" &&
+      !window.confirm("کیا آپ واقعی یہ محفوظ ریکارڈ حذف کرنا چاہتے ہیں؟ یہ واپس نہیں آئے گا۔")
+    ) {
+      return;
+    }
+    const removeLocalArchive = () => {
+      setArchivedMonths((prev) => prev.filter((a) => a.id !== archiveId));
+      setSelectedArchiveId((prev) => (prev === archiveId ? null : prev));
+    };
     if (user && user.emailVerified) {
       try {
         await deleteDoc(doc(db, "families", user.uid, "archives", archiveId));
-        setArchivedMonths((prev) => prev.filter((a) => a.id !== archiveId));
+        removeLocalArchive();
         showToast("محفوظ ریکارڈ ختم کر دیا گیا۔");
       } catch (error) {
         reportFirestoreError(
@@ -321,6 +356,10 @@ export function useBackupTransfer({
         );
         return;
       }
+    } else {
+      // Signed-out (local) mode: delete the archive from local state.
+      removeLocalArchive();
+      showToast("محفوظ ریکارڈ ختم کر دیا گیا۔");
     }
   };
 
@@ -335,6 +374,7 @@ export function useBackupTransfer({
     handleDownloadReport,
     handleDownloadArchivedMonth,
     handleExportJson,
+    handleExportCsv,
     handleImportJsonFile,
     handleConfirmBackupImport,
     handleDeleteArchive,

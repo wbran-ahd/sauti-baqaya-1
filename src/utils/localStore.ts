@@ -150,6 +150,17 @@ export function removeLocalString(key: string): void {
   }
 }
 
+/**
+ * Remove all cloud-derived ledger state from localStorage. Called on sign-out
+ * so a shared device cannot expose the previous account's data.
+ */
+export function purgeCloudDerivedLocalState(): void {
+  removeLocalString(STORAGE_KEYS.entries);
+  removeLocalString(STORAGE_KEYS.members);
+  removeLocalString(STORAGE_KEYS.archives);
+  removeLocalString(STORAGE_KEYS.budget);
+}
+
 export interface EntryFormDraft {
   editingEntryId: string | null;
   newType: EntryType;

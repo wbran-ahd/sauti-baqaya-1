@@ -11,7 +11,7 @@ import {
   where,
   serverTimestamp,
 } from "firebase/firestore";
-import { db } from "../firebase";
+import { db, IS_FIREBASE_CONFIGURED } from "../firebase";
 import {
   OperationType,
   classifyFirestoreError,
@@ -91,6 +91,7 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
   } = args;
 
   useEffect(() => {
+    if (!IS_FIREBASE_CONFIGURED) return;
     if (!user || !user.emailVerified) return;
 
     const isCrossFamilyMember = Boolean(
@@ -149,7 +150,8 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
           if (!cancelled) {
             reportFirestoreError(error, OperationType.WRITE, `families/${familyId}`);
           }
-          return;
+          // Do not abort subscription setup on an initial getDoc failure:
+          // listeners must still attach and can recover when connectivity returns.
         }
       }
 
@@ -206,9 +208,13 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
               if (data?.activeMonthKey) setActiveMonthKey(data.activeMonthKey);
               if (data?.activeMonthLabel)
                 setCurrentMonthLabel(data.activeMonthLabel);
-              if (typeof data?.monthlyBudget === "number") {
-                setMonthlyBudget(data.monthlyBudget);
-              }
+              // Missing budget on the family doc is an explicit 0, never a
+              // stale value left over from another account or local mode.
+              setMonthlyBudget(
+                typeof data?.monthlyBudget === "number" ? data.monthlyBudget : 0
+              );
+            } else {
+              setMonthlyBudget(0);
             }
           },
           (error) => {
@@ -221,33 +227,81 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
         )
       );
 
-      unsubscribers.push(
-        onSnapshot(
-          query(entriesCol, where("ownerUid", "==", familyId)),
-          (snapshot) => {
-            setIsCloudEntriesReady(true);
-            const liveList = snapshot.docs.map(
-              (d: any) => ({ id: d.id, ...d.data() }) as LedgerEntry
-            );
-            liveList.sort(
-              (a: any, b: any) =>
-                (Number(b.createdAtMs) || 0) - (Number(a.createdAtMs) || 0)
-            );
-            setEntries(liveList);
-          },
-          (error) => {
-            if (isCrossFamilyMember) {
-              setIsCurrentUserRevoked(true);
-              return;
+      const sortEntries = (list: LedgerEntry[]) => {
+        list.sort(
+          (a: any, b: any) =>
+            (Number(b.createdAtMs) || 0) - (Number(a.createdAtMs) || 0)
+        );
+        return list;
+      };
+
+      if (isCrossFamilyMember) {
+        // Rules enforce view permission per entry type, and Firestore list
+        // rules only see fields constrained by the query. So subscribe only to
+        // the entry types this grant is allowed to view, one query per type.
+        const allowedTypes: Array<"jama" | "kharcha"> = [];
+        if (activeMemberSession?.permissions?.canViewJama === true) {
+          allowedTypes.push("jama");
+        }
+        if (activeMemberSession?.permissions?.canViewKharcha === true) {
+          allowedTypes.push("kharcha");
+        }
+        const entriesByType: Partial<
+          Record<"jama" | "kharcha", LedgerEntry[]>
+        > = {};
+        const publishEntries = () => {
+          const merged = [
+            ...(entriesByType.jama || []),
+            ...(entriesByType.kharcha || []),
+          ];
+          setEntries(sortEntries(merged));
+          setIsCloudEntriesReady(true);
+        };
+        if (allowedTypes.length === 0) {
+          setEntries([]);
+          setIsCloudEntriesReady(true);
+        }
+        for (const entryType of allowedTypes) {
+          unsubscribers.push(
+            onSnapshot(
+              query(
+                entriesCol,
+                where("ownerUid", "==", familyId),
+                where("type", "==", entryType)
+              ),
+              (snapshot) => {
+                entriesByType[entryType] = snapshot.docs.map(
+                  (d: any) => ({ id: d.id, ...d.data() }) as LedgerEntry
+                );
+                publishEntries();
+              },
+              () => {
+                setIsCurrentUserRevoked(true);
+              }
+            )
+          );
+        }
+      } else {
+        unsubscribers.push(
+          onSnapshot(
+            query(entriesCol, where("ownerUid", "==", familyId)),
+            (snapshot) => {
+              setIsCloudEntriesReady(true);
+              const liveList = snapshot.docs.map(
+                (d: any) => ({ id: d.id, ...d.data() }) as LedgerEntry
+              );
+              setEntries(sortEntries(liveList));
+            },
+            (error) => {
+              reportFirestoreError(
+                error,
+                OperationType.LIST,
+                `families/${familyId}/entries`
+              );
             }
-            reportFirestoreError(
-              error,
-              OperationType.LIST,
-              `families/${familyId}/entries`
-            );
-          }
-        )
-      );
+          )
+        );
+      }
 
       if (!isCrossFamilyMember) {
         unsubscribers.push(
@@ -315,6 +369,8 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
   }, [
     user,
     activeMemberSession?.familyId,
+    activeMemberSession?.permissions?.canViewJama,
+    activeMemberSession?.permissions?.canViewKharcha,
     reportFirestoreError,
     showToast,
     cloudSyncNonce,

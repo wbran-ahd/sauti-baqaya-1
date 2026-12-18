@@ -1,7 +1,13 @@
 import { useState, useEffect, useRef, useCallback, useMemo, Suspense } from "react";
 import { lazyWithRetry } from "./utils/lazyWithRetry";
 import { Mic, ShieldAlert, WifiOff } from "lucide-react";
-import { db, testConnection, OperationType } from "./firebase";
+import {
+  db,
+  testConnection,
+  OperationType,
+  FIREBASE_CONFIG_DIAGNOSTIC,
+  IS_FIREBASE_CONFIGURED,
+} from "./firebase";
 import { doc, serverTimestamp, updateDoc } from "firebase/firestore";
 import {
   ADMIN_PERMISSIONS,
@@ -156,6 +162,9 @@ export default function App() {
   const [newMemberPermissions, setNewMemberPermissions] =
     useState<MemberPermissions>({ ...DEFAULT_MEMBER_PERMISSIONS });
   const [isAuditLogOpen, setIsAuditLogOpen] = useState(false);
+  const [showConfigNotice, setShowConfigNotice] = useState(
+    !IS_FIREBASE_CONFIGURED
+  );
   const [currentDateText, setCurrentDateText] = useState("");
 
   const isAdminMode = !activeMemberSession;
@@ -309,6 +318,7 @@ export default function App() {
     handleDownloadReport,
     handleDownloadArchivedMonth,
     handleExportJson,
+    handleExportCsv,
     handleImportJsonFile,
     handleConfirmBackupImport,
     handleDeleteArchive,
@@ -328,6 +338,7 @@ export default function App() {
     setCurrentMonthLabel,
     monthlyBudget,
     setMonthlyBudget,
+    selectedArchiveId,
     setSelectedArchiveId,
     setCardKey,
     backupFileInputRef,
@@ -371,6 +382,15 @@ export default function App() {
         : [],
     [activeTab, entries, searchQuery, memberFilter]
   );
+
+  // Only queued items bound to the signed-in cloud family count as cloud sync
+  // pending work. Local-only signed-out items stay local and are excluded.
+  const cloudSyncQueueCount = useMemo(() => {
+    if (!user || !user.emailVerified || !targetFamilyId) return 0;
+    return syncQueue.filter(
+      (item) => item.familyId === targetFamilyId && item.status !== "done"
+    ).length;
+  }, [syncQueue, user, targetFamilyId]);
 
   useEffect(() => {
     try {
@@ -530,28 +550,36 @@ export default function App() {
 
   const handleSaveMonthlyBudget = async (budget: number) => {
     if (!isAdminMode) return;
-    setMonthlyBudget(budget);
-    logAudit("budget.update", "monthlyBudget", String(budget));
+    if (!Number.isFinite(budget) || budget < 0 || budget > 100000000) {
+      showToast("ماہانہ بجٹ 0 سے 10 کروڑ کے درمیان ہونا چاہیے۔");
+      return;
+    }
+    const safeBudget = Math.round(budget);
+    const previousBudget = monthlyBudget;
+    setMonthlyBudget(safeBudget);
+    logAudit("budget.update", "monthlyBudget", String(safeBudget));
     if (user && user.emailVerified) {
       try {
         await updateDoc(doc(db, "families", user.uid), {
-          monthlyBudget: budget,
+          monthlyBudget: safeBudget,
           updatedAt: serverTimestamp(),
         });
       } catch (error) {
+        setMonthlyBudget(previousBudget);
         reportFirestoreError(
           error,
           OperationType.UPDATE,
           `families/${user.uid}`
         );
+        showToast("بجٹ محفوظ نہیں ہو سکا — پرانی حد بحال کر دی گئی۔");
         return;
       }
     } else {
-      enqueueSync("update", "budget", "monthlyBudget", { monthlyBudget: budget });
+      enqueueSync("update", "budget", "monthlyBudget", { monthlyBudget: safeBudget });
     }
     showToast(
-      budget > 0
-        ? `ماہانہ خرچ حد ${formatPKR(budget)} مقرر ہو گئی!`
+      safeBudget > 0
+        ? `ماہانہ خرچ حد ${formatPKR(safeBudget)} مقرر ہو گئی!`
         : "ماہانہ بجٹ کی حد ختم کر دی گئی۔"
     );
   };
@@ -642,9 +670,9 @@ export default function App() {
               <span>آف لائن</span>
             </span>
           )}
-          {isFeatureEnabled("offlineSyncQueue") && syncQueue.length > 0 && (
+          {isFeatureEnabled("offlineSyncQueue") && cloudSyncQueueCount > 0 && (
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-100/90 text-sky-900 border border-sky-200 text-[11px] font-semibold">
-              <span>سنک قطار: {syncQueue.length}</span>
+              <span>سنک قطار: {cloudSyncQueueCount}</span>
             </span>
           )}
           {monthlyBudget > 0 && totalKharcha >= Math.round(monthlyBudget * 0.9) && (
@@ -834,6 +862,8 @@ export default function App() {
                 onStartNewMonth={handleStartNewMonthCarryForward}
                 onDownloadArchive={handleDownloadArchivedMonth}
                 onExportJson={handleExportJson}
+                onExportCsv={handleExportCsv}
+                onDeleteArchive={handleDeleteArchive}
                 onImportJson={() => backupFileInputRef.current?.click()}
                 onOpenManualAdd={(defaultType) => {
                   const draft = readEntryDraft();
@@ -941,6 +971,28 @@ export default function App() {
           className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-slate-900 text-white text-xs font-medium shadow-xl"
         >
           {toastMessage}
+        </div>
+      )}
+
+      {/* Firebase کنفیگ نامکمل ہو تو غیر مہلک اسٹارٹ اپ تشخیص */}
+      {showConfigNotice && !IS_FIREBASE_CONFIGURED && !showMemberLockScreen && (
+        <div
+          role="alert"
+          className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[55] w-[min(92vw,26rem)] rounded-2xl bg-[#faf9f8] border border-amber-300 shadow-[0_18px_45px_-12px_rgba(15,23,42,0.35)] px-4 py-3 text-right space-y-2"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <p className="text-xs text-slate-800 leading-6">
+              {FIREBASE_CONFIG_DIAGNOSTIC}
+            </p>
+            <button
+              type="button"
+              aria-label="نوٹس بند کریں"
+              onClick={() => setShowConfigNotice(false)}
+              className="text-slate-500 hover:text-slate-800 text-sm leading-none px-1 cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
         </div>
       )}
 

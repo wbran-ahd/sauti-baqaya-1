@@ -6,7 +6,11 @@ import {
   ArchivedMonth,
   buildLedgerBackupJson,
 } from "./ledger";
-import { parseLedgerBackup } from "./backup";
+import {
+  MAX_BACKUP_FILE_BYTES,
+  parseLedgerBackup,
+  previewLedgerBackup,
+} from "./backup";
 
 const DEMO_ENTRIES = [
   {
@@ -211,6 +215,42 @@ test("restored entries are sanitized and unsafe fields are dropped", () => {
 
   assert.equal(result.data.archivedMonths.length, 1);
   assert.equal(result.data.archivedMonths[0].closingBaqi, 4000);
+});
+
+test("unsafe ids and invite codes are replaced with rule-valid values", () => {
+  const raw = JSON.stringify({
+    version: "1.2.3",
+    entries: [
+      { id: "../evil/id", type: "jama", title: "جمع", amount: 100 },
+    ],
+    members: [
+      { id: "bad id!", name: "والد صاحب", inviteCode: "bad code!" },
+    ],
+    archivedMonths: [
+      { id: "bad/archive", monthLabel: "اکتوبر 2026", entries: [] },
+    ],
+  });
+
+  const result = parseLedgerBackup(raw);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.data.schemaVersion, "1.2.3");
+  assert.match(result.data.entries[0].id, /^[a-zA-Z0-9_-]{1,128}$/);
+  assert.match(result.data.members[0].id, /^[a-zA-Z0-9_-]{1,128}$/);
+  assert.match(result.data.members[0].inviteCode, /^[A-Z0-9-]{4,32}$/);
+  assert.match(result.data.archivedMonths[0].id, /^[a-zA-Z0-9_-]{1,128}$/);
+
+  const preview = previewLedgerBackup(raw);
+  assert.equal(preview.ok, true);
+  assert.equal(preview.version, "1.2.3");
+});
+
+test("the backup size limit counts UTF-8 bytes, not characters", () => {
+  const multibyte = "é".repeat(Math.ceil(MAX_BACKUP_FILE_BYTES / 2) + 16);
+  assert.ok(multibyte.length < MAX_BACKUP_FILE_BYTES);
+  const result = parseLedgerBackup(multibyte);
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.match(result.error, /5 MB/);
 });
 
 test("an invalid month key falls back to the current month and totals follow entries", () => {
