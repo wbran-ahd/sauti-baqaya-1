@@ -115,7 +115,7 @@ export function useEntryActions({
 
     const safeMember = sanitizeText(newMember, 64) || FAMILY_MEMBERS[0];
     const safeNote =
-      sanitizeText(newNote, 200) || "گھر کے مشترکہ کھاتے میں درج کیا گیا";
+      sanitizeText(newNote, 240) || "گھر کے مشترکہ کھاتے میں درج کیا گیا";
     const entryType: EntryType = newType === "jama" ? "jama" : "kharcha";
 
     if (editingEntryId) {
@@ -242,6 +242,13 @@ export function useEntryActions({
   const handleDeleteEntry = async (id: string) => {
     if (!activePermissions.canDeleteEntries) {
       showToast("آپ کو اندراج حذف کرنے کی اجازت نہیں ہے۔");
+      return;
+    }
+    if (
+      typeof window !== "undefined" &&
+      typeof window.confirm === "function" &&
+      !window.confirm("کیا آپ واقعی یہ اندراج حذف کرنا چاہتے ہیں؟ یہ واپس نہیں آئے گا۔")
+    ) {
       return;
     }
     if (user && user.emailVerified && targetFamilyId) {

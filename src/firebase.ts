@@ -16,6 +16,50 @@ import {
 } from "firebase/firestore";
 import firebaseConfig from "../firebase-applet-config.json";
 
+interface FirebaseWebConfig {
+  apiKey?: string;
+  authDomain?: string;
+  projectId?: string;
+  appId?: string;
+  storageBucket?: string;
+  messagingSenderId?: string;
+  firestoreDatabaseId?: string;
+}
+
+function isPlaceholderConfigValue(value: unknown): boolean {
+  if (typeof value !== "string") return true;
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  if (/YOUR_/i.test(trimmed)) return true;
+  if (/^(your|changeme|replace|placeholder|xxx)/i.test(trimmed)) return true;
+  return false;
+}
+
+const configRecord = firebaseConfig as FirebaseWebConfig;
+const REQUIRED_FIREBASE_CONFIG_KEYS: Array<keyof FirebaseWebConfig> = [
+  "apiKey",
+  "projectId",
+  "appId",
+  "authDomain",
+];
+
+/** Keys whose values are missing or still placeholder text. */
+export const MISSING_FIREBASE_CONFIG_KEYS: string[] =
+  REQUIRED_FIREBASE_CONFIG_KEYS.filter((key) =>
+    isPlaceholderConfigValue(configRecord[key])
+  );
+
+/** True only when every required Firebase web config key has a real value. */
+export const IS_FIREBASE_CONFIGURED: boolean =
+  MISSING_FIREBASE_CONFIG_KEYS.length === 0;
+
+/** Clear, non-fatal startup diagnostic shown when Firebase is unconfigured. */
+export const FIREBASE_CONFIG_DIAGNOSTIC: string = IS_FIREBASE_CONFIGURED
+  ? ""
+  : `Firebase ترتیب نامکمل ہے (${MISSING_FIREBASE_CONFIG_KEYS.join(
+      ", "
+    )}) — firebase-applet-config.json میں اصل project keys درج کریں۔ کلاؤڈ سنک بند رہے گا اور ایپ لوکل محفوظ موڈ میں چلے گی۔`;
+
 const app = initializeApp(firebaseConfig);
 
 // خالی (یا غیر موجود) ID کا مطلب ہے پروجیکٹ کا ڈیفالٹ ڈیٹا بیس «(default)»۔
@@ -207,6 +251,7 @@ export function classifyFirestoreError(
 }
 
 export async function testConnection(): Promise<void> {
+  if (!IS_FIREBASE_CONFIGURED) return;
   try {
     // Lightweight connectivity check: read a document that may not exist.
     // not-found means Firestore responded (connectivity OK).

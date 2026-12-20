@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { User as FirebaseUser } from "firebase/auth";
 import {
   ADMIN_PERMISSIONS,
@@ -11,6 +11,7 @@ import {
 } from "../utils/ledger";
 import {
   STORAGE_KEYS,
+  purgeCloudDerivedLocalState,
   readLocalArray,
   readLocalBudget,
   readLocalMonthMeta,
@@ -67,7 +68,27 @@ export function useLedgerStore({ user }: UseLedgerStoreArgs) {
     readLocalBudget()
   );
 
-  // لوکل اسٹیٹ محفوظ رکھیں
+  // Sign-out guard: cloud snapshots own the state while signed in. When the
+  // user signs out, purge cloud-derived localStorage and clear in-memory state
+  // so it cannot be written back as "local" data for the next person.
+  const previousUidRef = useRef<string | null>(null);
+  useEffect(() => {
+    const uid = user?.uid ?? null;
+    if (previousUidRef.current && !uid) {
+      purgeCloudDerivedLocalState();
+      const systemMonth = getSystemCurrentMonthInfo();
+      setEntries([]);
+      setMembers([]);
+      setArchivedMonths([]);
+      setSelectedArchiveId(null);
+      setMonthlyBudget(0);
+      setActiveMonthKey(systemMonth.monthKey);
+      setCurrentMonthLabel(systemMonth.label);
+    }
+    previousUidRef.current = uid;
+  }, [user]);
+
+  // لوکل اسٹیٹ محفوظ رکھیں (صرف سائن آؤٹ/لوکل موڈ میں)
   useEffect(() => {
     if (!user) writeLocalJson(STORAGE_KEYS.entries, entries);
   }, [entries, user]);
@@ -90,8 +111,8 @@ export function useLedgerStore({ user }: UseLedgerStoreArgs) {
   }, [activeMonthKey, currentMonthLabel, user]);
 
   useEffect(() => {
-    writeLocalString(STORAGE_KEYS.budget, String(monthlyBudget));
-  }, [monthlyBudget]);
+    if (!user) writeLocalString(STORAGE_KEYS.budget, String(monthlyBudget));
+  }, [monthlyBudget, user]);
 
   return {
     entries,

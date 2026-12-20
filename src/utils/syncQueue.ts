@@ -18,7 +18,12 @@ export interface SyncQueueItem<TPayload = unknown> {
   lastError?: string;
   /** payload کا deterministic ہیش — چھیڑ چھاڑ پکڑنے کے لیے۔ */
   payloadHash?: string;
+  /** The family this item belongs to; items never flush to another family. */
+  familyId?: string;
 }
+
+/** Maximum automatic attempts for a failed item before it is parked. */
+export const MAX_SYNC_ATTEMPTS = 5;
 
 /** پرانے آئٹم جو ہیش کے بغیر محفوظ ہوئے تھے۔ */
 export const PAYLOAD_MISMATCH_ERROR = "payload hash mismatch";
@@ -86,7 +91,9 @@ export function enqueueSyncMutation<TPayload>(
       ...next[existingIndex],
       payload: item.payload,
       payloadHash: hashPayload(item.payload),
+      familyId: item.familyId ?? next[existingIndex].familyId,
       status: "pending",
+      attempts: 0,
       lastError: undefined,
     };
     return next;
@@ -94,18 +101,60 @@ export function enqueueSyncMutation<TPayload>(
   return [...queue, item];
 }
 
+function belongsToFamily<TPayload>(
+  item: SyncQueueItem<TPayload>,
+  familyId?: string
+): boolean {
+  if (!familyId) return true;
+  return item.familyId === familyId;
+}
+
 export function getNextPendingItem<TPayload>(
-  queue: SyncQueueItem<TPayload>[]
+  queue: SyncQueueItem<TPayload>[],
+  familyId?: string
 ): SyncQueueItem<TPayload> | undefined {
   // ترتیب وقت سے ہے، اس لیے سب سے پرانا آئٹم پہلے جاتا ہے۔
   // اسی دستاویز کا نیا آئٹم پرانے سے آگے نہیں نکل سکتا۔
   return queue
     .filter(
       (q) =>
-        (q.status === "pending" || q.status === "failed") &&
+        belongsToFamily(q, familyId) &&
+        (q.status === "pending" ||
+          (q.status === "failed" && q.attempts < MAX_SYNC_ATTEMPTS)) &&
         q.lastError !== PAYLOAD_MISMATCH_ERROR
     )
     .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))[0];
+}
+
+/**
+ * Recover items left in "syncing" by an interrupted previous session (page
+ * reload/crash) so they can be retried instead of being stranded forever.
+ */
+export function recoverStaleSyncing<TPayload>(
+  queue: SyncQueueItem<TPayload>[]
+): SyncQueueItem<TPayload>[] {
+  let changed = false;
+  const next = queue.map((q) => {
+    if (q.status !== "syncing") return q;
+    changed = true;
+    return q.attempts >= MAX_SYNC_ATTEMPTS
+      ? { ...q, status: "failed" as const, lastError: q.lastError || "interrupted" }
+      : { ...q, status: "pending" as const, lastError: undefined };
+  });
+  return changed ? next : queue;
+}
+
+/** Allow one fresh retry round after connectivity returns. */
+export function resetFailedAttempts<TPayload>(
+  queue: SyncQueueItem<TPayload>[]
+): SyncQueueItem<TPayload>[] {
+  let changed = false;
+  const next = queue.map((q) => {
+    if (q.status !== "failed" || q.lastError === PAYLOAD_MISMATCH_ERROR) return q;
+    changed = true;
+    return { ...q, status: "pending" as const, attempts: 0, lastError: undefined };
+  });
+  return changed ? next : queue;
 }
 
 export function markSyncItemStatus<TPayload>(
@@ -133,9 +182,14 @@ export function pruneCompleted<TPayload>(
 }
 
 export function hasPendingWork<TPayload>(
-  queue: SyncQueueItem<TPayload>[]
+  queue: SyncQueueItem<TPayload>[],
+  familyId?: string
 ): boolean {
-  return queue.some((q) => q.status === "pending" || q.status === "failed" || q.status === "syncing");
+  return queue.some(
+    (q) =>
+      belongsToFamily(q, familyId) &&
+      (q.status === "pending" || q.status === "failed" || q.status === "syncing")
+  );
 }
 
 

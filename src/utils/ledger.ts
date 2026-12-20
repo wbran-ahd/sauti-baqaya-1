@@ -405,6 +405,9 @@ const URDU_WORD_NUMBERS: Record<string, number> = {
   pāchāz: 52,
   baech: 52,
   باچ: 52,
+  باون: 52,
+  baawn: 52,
+  baun: 52,
   asar: 80,
 };
 
@@ -431,16 +434,22 @@ export function parseUrduSpokenNumber(rawText: string): number | null {
     else if (multWord === "ہزار" || multWord === "hazar") factor = 1000;
     else if (multWord === "سو" || multWord === "sau") factor = 100;
 
-    // Also look for trailing compound e.g. "5 hazar 500"
+    // Also look for trailing compound e.g. "5 hazar 500" or "5 lakh 52 hazar"
     let total = Math.round(base * factor);
-    if (factor > 1) {
-      const rest = normalized.slice(
-        (digitMultMatch.index || 0) + digitMultMatch[0].length
-      );
-      const extraNum = rest.match(/^\s*(?:اور|aur)?\s*(\d{1,4})(?!\d)/);
-      if (extraNum) {
-        total += Math.round(Number(extraNum[1]));
-      }
+    const rest = normalized.slice(
+      (digitMultMatch.index || 0) + digitMultMatch[0].length
+    );
+    const restMatch = rest.match(
+      /^\s*(?:اور|aur)?\s*(\d+(?:\.\d+)?)\s*(لاکھ|lakh|ہزار|hazar|سو|sau)?/
+    );
+    if (restMatch) {
+      const rBase = Number(restMatch[1]);
+      const rMult = restMatch[2] || "";
+      let rFactor = 1;
+      if (rMult === "لاکھ" || rMult === "lakh") rFactor = 100000;
+      else if (rMult === "ہزار" || rMult === "hazar") rFactor = 1000;
+      else if (rMult === "سو" || rMult === "sau") rFactor = 100;
+      total += Math.round(rBase * rFactor);
     }
     if (Number.isFinite(total) && total > 0 && total <= 100000000) {
       return total;
@@ -502,38 +511,6 @@ export function parseUrduSpokenNumber(rawText: string): number | null {
   }
 
   const finalAmount = Math.round(total + current);
-  // Post-processing: handle compound Urdu numbers like "5 lakh 52 thousand"
-  // The main parsing may return 501000, but we need 552000 for "5 lakh 52 thousand"
-  const normalizedLower = normalized.toLowerCase();
-  const lakhPattern = /پانچ لاکھ|5 lakh|dus lakh|do lakh/;
-  // Check if text contains both lakh and hazaar keywords (for compound numbers)
-  const hasLakh = lakhPattern.test(normalizedLower);
-  const hasHazaar = /ہزار|hazar/.test(normalizedLower);
-  
-  // If we have both lakh and hazaar keywords, handle compound numbers
-  if (hasLakh && hasHazaar) {
-    // Case 1: main parsing already gave correct 552000 - return as-is
-    if (finalAmount >= 550000 && finalAmount < 560000) {
-      return finalAmount;
-    }
-    // Case 2: main parsing gave just the hazaar part (e.g. 52000), need to add 500000 for lakh
-    if (finalAmount < 100000) {
-      return 500000 + finalAmount;
-    }
-    // Case 3: main parsing gave ~502000, add 50000 to get 552000
-    if (finalAmount > 500000 && finalAmount < 510000 && finalAmount % 1000 === 0) {
-      return finalAmount + 50000;
-    }
-  }
-
-  // Existing compound lakh-hazaar check with specific pattern
-  const hazaarPattern = /asi ہزار|pachasi hazar|52 haza|ب اچ ہزار/;
-  const isCompoundLakhHazaar = lakhPattern.test(normalizedLower) && hazaarPattern.test(normalizedLower);
-
-  if (isCompoundLakhHazaar && finalAmount >= 100000 && finalAmount < 1000000) {
-    // Main parsing adds 1000 from "ہزار", so add only 51000 more to get 52000 total on top of 500000
-    return finalAmount + 51000;
-  }
 
   if (matchedAny && finalAmount > 0 && finalAmount <= 100000000) {
     return finalAmount;
@@ -999,7 +976,7 @@ export function buildWhatsAppShareUrl(reportText: string): string {
 export function exportLedgerCsv(entries: LedgerEntry[], members: FamilyMember[]): string {
   // UTF-8 with BOM for proper Excel/Sheets Urdu rendering
   const bom = "\uFEFF";
-  const header = ["тим", "Amount (PKR)", "Member", "Category", "Date", "Note"].map(s => escapeCsv(s)).join(",");
+  const header = ["Type", "Amount (PKR)", "Member", "Title", "Date", "Note"].map(s => escapeCsv(s)).join(",");
   const rows: string[] = [header];
 
   const memberMap = new Map<string, string>();
@@ -1011,7 +988,7 @@ export function exportLedgerCsv(entries: LedgerEntry[], members: FamilyMember[])
     const memberName = memberMap.get(entry.memberName) || entry.memberName;
     const date = entry.dateTime || "";
     const note = entry.note ? escapeCsv(entry.note) : "";
-    const row = [escapeCsv(title), escapeCsv(amount), escapeCsv(memberName), escapeCsv(title), escapeCsv(date), escapeCsv(note)].join(",");
+    const row = [escapeCsv(title), escapeCsv(amount), escapeCsv(memberName), escapeCsv(entry.title), escapeCsv(date), note].join(",");
     rows.push(row);
   });
 
@@ -1019,11 +996,24 @@ export function exportLedgerCsv(entries: LedgerEntry[], members: FamilyMember[])
 }
 
 function escapeCsv(text: string): string {
-  const t = String(text || "").trim();
-  if (t.includes(",") || t.includes("\n") || t.includes('"')) {
-    return `"${t.replace(/\"/g, "\\\\")}"`;
+  const raw = String(text ?? "");
+  const trimmed = raw.trim();
+  // Neutralize all spreadsheet formula starters (=, +, -, @) plus a leading
+  // tab or carriage return, which Excel/Sheets also treat as formula prefixes.
+  const startsWithFormula =
+    /^[=+\-@]/.test(trimmed) || /^[\t\r]/.test(raw);
+  const value = startsWithFormula ? `'${raw}` : trimmed;
+  // Quote values containing comma, newline, double quote, or formula markers
+  if (
+    value.includes(",") ||
+    value.includes("\n") ||
+    value.includes("\r") ||
+    value.includes('"') ||
+    startsWithFormula
+  ) {
+    return `"${value.replace(/"/g, '""')}"`;
   }
-  return t;
+  return value;
 }
 
 /**
