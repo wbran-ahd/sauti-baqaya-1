@@ -54,6 +54,8 @@ const KHARCHA_ONLY_UID = "member-kharcha-only-uid-008";
 const EDIT_ONLY_UID = "member-edit-only-uid-009";
 // No view permissions at all.
 const NO_VIEW_UID = "member-no-view-uid-010";
+// Balance-only member: canViewBaqi is true but raw entry types are hidden.
+const BAQI_ONLY_UID = "member-baqi-only-uid-011";
 // Signed in, but their grant was revoked (active: false).
 const REVOKED_UID = "member-revoked-uid-004";
 // Verified user with no relationship to either family.
@@ -115,6 +117,13 @@ const NO_VIEW_PERMISSIONS = {
   canViewJama: false,
   canViewKharcha: false,
   canViewBaqi: false,
+};
+
+const BAQI_ONLY_PERMISSIONS = {
+  ...FULL_PERMISSIONS,
+  canViewJama: false,
+  canViewKharcha: false,
+  canViewBaqi: true,
 };
 
 const familyDoc = (ownerUid: string) => ({
@@ -311,6 +320,14 @@ async function seed() {
         permissions: NO_VIEW_PERMISSIONS,
       })
     );
+    await setDoc(
+      doc(db, "families", OWNER_UID, "grants", BAQI_ONLY_UID),
+      seededGrant(BAQI_ONLY_UID, {
+        memberId: "mem-baqi-only",
+        memberName: "صرف بقایا دیکھنے والا",
+        permissions: BAQI_ONLY_PERMISSIONS,
+      })
+    );
 
     // One archive and one audit record so view-gating reads can be tested.
     await setDoc(
@@ -368,6 +385,7 @@ const jamaOnlyDb = () => authed(JAMA_ONLY_UID).firestore();
 const kharchaOnlyDb = () => authed(KHARCHA_ONLY_UID).firestore();
 const editOnlyDb = () => authed(EDIT_ONLY_UID).firestore();
 const noViewDb = () => authed(NO_VIEW_UID).firestore();
+const baqiOnlyDb = () => authed(BAQI_ONLY_UID).firestore();
 const revokedDb = () => authed(REVOKED_UID).firestore();
 const strangerDb = () => authed(STRANGER_UID).firestore();
 
@@ -1355,6 +1373,24 @@ describe("P0-4 hardening — view permissions, type changes and rate limits", ()
       getDoc(doc(db, "families", OWNER_UID, "archives", "2026-10-seed"))
     );
     await assertSucceeds(
+      getDoc(doc(db, "families", OWNER_UID, "audit", "a-seed"))
+    );
+  });
+
+  test("baqi-only member cannot read archives or audit", async () => {
+    const db = baqiOnlyDb();
+    await assertFails(
+      getDoc(doc(db, "families", OWNER_UID, "archives", "2026-10-seed"))
+    );
+    await assertFails(
+      getDocs(
+        query(
+          collection(db, "families", OWNER_UID, "archives"),
+          where("ownerUid", "==", OWNER_UID)
+        )
+      )
+    );
+    await assertFails(
       getDoc(doc(db, "families", OWNER_UID, "audit", "a-seed"))
     );
   });

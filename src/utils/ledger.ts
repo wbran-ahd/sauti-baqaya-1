@@ -996,14 +996,21 @@ export function exportLedgerCsv(entries: LedgerEntry[], members: FamilyMember[])
 }
 
 function escapeCsv(text: string): string {
-  const t = String(text || "").trim();
-  // Neutralize formula-like cells by prefixing with a single quote (Excel/Sheets text marker)
-  let value = t;
-  if (/^=/.test(t)) {
-    value = `'${t}`;
-  }
-  // Quote values containing comma, newline, double quote, or starting with =
-  if (value.includes(",") || value.includes("\n") || value.includes('"') || /^=/.test(t)) {
+  const raw = String(text ?? "");
+  const trimmed = raw.trim();
+  // Neutralize all spreadsheet formula starters (=, +, -, @) plus a leading
+  // tab or carriage return, which Excel/Sheets also treat as formula prefixes.
+  const startsWithFormula =
+    /^[=+\-@]/.test(trimmed) || /^[\t\r]/.test(raw);
+  const value = startsWithFormula ? `'${raw}` : trimmed;
+  // Quote values containing comma, newline, double quote, or formula markers
+  if (
+    value.includes(",") ||
+    value.includes("\n") ||
+    value.includes("\r") ||
+    value.includes('"') ||
+    startsWithFormula
+  ) {
     return `"${value.replace(/"/g, '""')}"`;
   }
   return value;

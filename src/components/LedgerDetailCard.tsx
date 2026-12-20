@@ -44,6 +44,8 @@ interface LedgerDetailCardProps {
   monthlyBudget: number;
   isAdminMode: boolean;
   permissions: MemberPermissions;
+  /** Complete baqi needs both jama and kharcha visibility. */
+  canViewCompleteBalance: boolean;
   archivedMonths: ArchivedMonth[];
   selectedArchiveId: string | null;
   onSearchChange: (q: string) => void;
@@ -93,6 +95,7 @@ export function LedgerDetailCard({
   monthlyBudget,
   isAdminMode,
   permissions,
+  canViewCompleteBalance,
   archivedMonths,
   selectedArchiveId,
   onSearchChange,
@@ -380,39 +383,48 @@ export function LedgerDetailCard({
 
           {activeTab === "baqi" ? (
             <div className="mt-5 space-y-2.5">
-              <div className="rounded-2xl bg-slate-100/80 p-3.5 flex items-center justify-between">
-                <span className="text-xs sm:text-sm text-slate-600">
-                  ٹوٹل جمع پیسے
-                </span>
-                <span className="text-sm font-semibold text-emerald-700">
-                  {formatPKR(totalJama)}
-                </span>
-              </div>
-
-              <div className="rounded-2xl bg-slate-100/80 p-3.5 flex items-center justify-between">
-                <span className="text-xs sm:text-sm text-slate-600">
-                  ٹوٹل خرچ پیسے
-                </span>
-                <span className="text-sm font-semibold text-rose-700">
-                  {formatPKR(totalKharcha)}
-                </span>
-              </div>
-
-              <div className="rounded-2xl bg-slate-900 text-white p-4 flex items-center justify-between shadow-md">
-                <div>
-                  <div className="text-xs text-slate-300">
-                    بقایا بچے ہوئے پیسے
+              {canViewCompleteBalance ? (
+                <>
+                  <div className="rounded-2xl bg-slate-100/80 p-3.5 flex items-center justify-between">
+                    <span className="text-xs sm:text-sm text-slate-600">
+                      ٹوٹل جمع پیسے
+                    </span>
+                    <span className="text-sm font-semibold text-emerald-700">
+                      {formatPKR(totalJama)}
+                    </span>
                   </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    جمع پیسے منفی خرچ پیسے
+
+                  <div className="rounded-2xl bg-slate-100/80 p-3.5 flex items-center justify-between">
+                    <span className="text-xs sm:text-sm text-slate-600">
+                      ٹوٹل خرچ پیسے
+                    </span>
+                    <span className="text-sm font-semibold text-rose-700">
+                      {formatPKR(totalKharcha)}
+                    </span>
                   </div>
+
+                  <div className="rounded-2xl bg-slate-900 text-white p-4 flex items-center justify-between shadow-md">
+                    <div>
+                      <div className="text-xs text-slate-300">
+                        بقایا بچے ہوئے پیسے
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        جمع پیسے منفی خرچ پیسے
+                      </div>
+                    </div>
+                    <div className="text-lg sm:text-xl font-semibold tracking-tight">
+                      {formatPKR(totalBaqi)}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 p-3.5 text-xs leading-relaxed">
+                  مکمل بقایا (جمع منفی خرچ) صرف اسی صورت میں دکھایا جا سکتا ہے جب آپ کو جمع اور خرچ دونوں دیکھنے کی اجازت ہو۔
                 </div>
-                <div className="text-lg sm:text-xl font-semibold tracking-tight">
-                  {formatPKR(totalBaqi)}
-                </div>
-              </div>
+              )}
 
               {/* ماہانہ خرچ بجٹ کی حد */}
+              {canViewCompleteBalance && (
               <div className="rounded-2xl bg-white border border-slate-200/80 px-3.5 py-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-[11px] text-slate-600">
@@ -468,9 +480,10 @@ export function LedgerDetailCard({
                   </form>
                 )}
               </div>
+              )}
 
               {/* فرد کے حساب سے خلاصہ */}
-              {memberBreakdown.length > 0 && (
+              {canViewCompleteBalance && memberBreakdown.length > 0 && (
                 <div className="rounded-2xl bg-white border border-slate-200/80 p-3.5 space-y-2">
                   <div className="text-[11px] font-semibold text-slate-700">
                     فرد کے حساب سے ماہانہ خلاصہ

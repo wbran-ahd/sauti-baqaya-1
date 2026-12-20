@@ -4,6 +4,7 @@ import { User as FirebaseUser } from "firebase/auth";
 import {
   deleteDoc,
   doc,
+  getDoc,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -158,16 +159,25 @@ export function useMonthlyRollover({
             nextMonthLabel: input.nextMonthLabel,
           },
           canWriteCloud
-            ? {
+            ?               {
                 saveArchive: async (record) => {
-                  await setDoc(
-                    doc(db, "families", familyId, "archives", record.id),
-                    {
-                      ...record,
-                      ownerUid: familyId,
-                      createdAt: serverTimestamp(),
-                    }
+                  const archiveRef = doc(
+                    db,
+                    "families",
+                    familyId,
+                    "archives",
+                    record.id
                   );
+                  // Archive ids are deterministic per month and archives are
+                  // immutable. On a retry of an interrupted rollover, keep the
+                  // already saved archive instead of overwriting it.
+                  const existing = await getDoc(archiveRef);
+                  if (existing.exists()) return;
+                  await setDoc(archiveRef, {
+                    ...record,
+                    ownerUid: familyId,
+                    createdAt: serverTimestamp(),
+                  });
                 },
                 updateFamilyMonth: async (next) => {
                   await updateDoc(doc(db, "families", familyId), {
@@ -182,37 +192,59 @@ export function useMonthlyRollover({
                   );
                 },
                 saveEntry: async (entry) => {
-                  await setDoc(
-                    doc(db, "families", familyId, "entries", entry.id),
-                    {
-                      ...entry,
-                      ownerUid: familyId,
-                      createdAt: serverTimestamp(),
-                    }
+                  const entryRef = doc(
+                    db,
+                    "families",
+                    familyId,
+                    "entries",
+                    entry.id
                   );
-                },
-                commitAtomic: async (ops) => {
-                  const batch = writeBatch(db);
-                  batch.set(doc(db, "families", familyId, "archives", ops.archive.id), {
-                    ...ops.archive,
+                  // The opening entry id is deterministic, so a retry after a
+                  // partial failure keeps the already saved carry-forward
+                  // entry instead of duplicating or overwriting it.
+                  const existing = await getDoc(entryRef);
+                  if (existing.exists()) return;
+                  await setDoc(entryRef, {
+                    ...entry,
                     ownerUid: familyId,
                     createdAt: serverTimestamp(),
                   });
-                  if (ops.openingEntry) {
-                    batch.set(
-                      doc(
+                },
+                commitAtomic: async (ops) => {
+                  const archiveRef = doc(
+                    db,
+                    "families",
+                    familyId,
+                    "archives",
+                    ops.archive.id
+                  );
+                  const archiveSnap = await getDoc(archiveRef);
+                  const openingRef = ops.openingEntry
+                    ? doc(
                         db,
                         "families",
                         familyId,
                         "entries",
                         ops.openingEntry.id
-                      ),
-                      {
-                        ...ops.openingEntry,
-                        ownerUid: familyId,
-                        createdAt: serverTimestamp(),
-                      }
-                    );
+                      )
+                    : null;
+                  const openingSnap = openingRef
+                    ? await getDoc(openingRef)
+                    : null;
+                  const batch = writeBatch(db);
+                  if (!archiveSnap.exists()) {
+                    batch.set(archiveRef, {
+                      ...ops.archive,
+                      ownerUid: familyId,
+                      createdAt: serverTimestamp(),
+                    });
+                  }
+                  if (ops.openingEntry && openingRef && !openingSnap?.exists()) {
+                    batch.set(openingRef, {
+                      ...ops.openingEntry,
+                      ownerUid: familyId,
+                      createdAt: serverTimestamp(),
+                    });
                   }
                   for (const entryId of ops.deleteIds) {
                     batch.delete(
@@ -294,6 +326,18 @@ export function useMonthlyRollover({
     ]
   );
 
+  // An archive alone does not prove the rollover finished. If any archived
+  // entry is still in the active ledger, the previous sequential rollover
+  // stopped early and must be finished instead of only advancing the month.
+  const hasPendingArchivedEntries = (archive: ArchivedMonth): boolean => {
+    const idSet = new Set(
+      (Array.isArray(archive.entries) ? archive.entries : []).map(
+        (e) => e.id
+      )
+    );
+    return entries.some((e) => idSet.has(e.id));
+  };
+
   // خودکار ماہانہ تبدیلی
   useEffect(() => {
     if (!isAdminMode) return;
@@ -317,12 +361,14 @@ export function useMonthlyRollover({
     if (!/^\d{4}-\d{2}$/.test(activeMonthKey)) return;
     if (activeMonthKey >= sysMonth.monthKey) return;
 
-    // Already-archived check: if this closing month was already archived,
-    // do not run the rollover again.
-    const alreadyArchived = archivedMonths.some(
+    // Already-archived check: if this closing month was already archived AND
+    // its entries are no longer in the active ledger, only advance the month.
+    // If archived entries are still present, a previous rollover stopped early
+    // and must be re-run to reconcile instead of being skipped.
+    const existingArchive = archivedMonths.find(
       (a) => a.monthKey === activeMonthKey
     );
-    if (alreadyArchived) {
+    if (existingArchive && !hasPendingArchivedEntries(existingArchive)) {
       autoRolloverCheckedRef.current = true;
       void advancePastArchivedMonth(currentMonthLabel, {
         monthKey: sysMonth.monthKey,
@@ -348,6 +394,7 @@ export function useMonthlyRollover({
     activeMonthKey,
     currentMonthLabel,
     archivedMonths,
+    entries,
     performMonthlyArchiveAndRollover,
     advancePastArchivedMonth,
   ]);
@@ -368,12 +415,12 @@ export function useMonthlyRollover({
     const nextLabel = pendingRolloverNextLabel;
     const next = getNextMonthKeyAndLabel(activeMonthKey, closingMonth);
 
-    // Already-archived check: if this closing month was already archived,
-    // do not run the rollover again.
-    const alreadyArchived = archivedMonths.some(
+    // Same rule as the automatic check: only skip the rollover when the
+    // archive exists and no archived entries remain in the active ledger.
+    const existingArchive = archivedMonths.find(
       (a) => a.monthKey === activeMonthKey
     );
-    if (alreadyArchived) {
+    if (existingArchive && !hasPendingArchivedEntries(existingArchive)) {
       await advancePastArchivedMonth(closingMonth, next);
       return;
     }

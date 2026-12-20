@@ -334,30 +334,40 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
         );
       }
 
-      unsubscribers.push(
-        onSnapshot(
-          query(archivesCol, where("ownerUid", "==", familyId)),
-          (snapshot) => {
-            const list = snapshot.docs.map(
-              (d: any) => ({ id: d.id, ...d.data() }) as ArchivedMonth
-            );
-            list.sort(
-              (a: any, b: any) =>
-                (Number(b.archivedAtMs) || 0) - (Number(a.archivedAtMs) || 0)
-            );
-            setArchivedMonths(list.slice(0, 12));
-          },
-          (error) => {
-            if (!isCrossFamilyMember) {
-              reportFirestoreError(
-                error,
-                OperationType.LIST,
-                `families/${familyId}/archives`
+      // Archives embed raw entries, so rules only allow members with a raw
+      // entry view permission (jama or kharcha) to read them.
+      const canReadArchives =
+        !isCrossFamilyMember ||
+        activeMemberSession?.permissions?.canViewJama === true ||
+        activeMemberSession?.permissions?.canViewKharcha === true;
+      if (canReadArchives) {
+        unsubscribers.push(
+          onSnapshot(
+            query(archivesCol, where("ownerUid", "==", familyId)),
+            (snapshot) => {
+              const list = snapshot.docs.map(
+                (d: any) => ({ id: d.id, ...d.data() }) as ArchivedMonth
               );
+              list.sort(
+                (a: any, b: any) =>
+                  (Number(b.archivedAtMs) || 0) - (Number(a.archivedAtMs) || 0)
+              );
+              setArchivedMonths(list.slice(0, 12));
+            },
+            (error) => {
+              if (!isCrossFamilyMember) {
+                reportFirestoreError(
+                  error,
+                  OperationType.LIST,
+                  `families/${familyId}/archives`
+                );
+              }
             }
-          }
-        )
-      );
+          )
+        );
+      } else {
+        setArchivedMonths([]);
+      }
     };
 
     void initAndSubscribe();

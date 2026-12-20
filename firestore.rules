@@ -62,10 +62,11 @@ service cloud.firestore {
         (entryType == 'kharcha' && grantData(familyId).permissions.canViewKharcha == true);
     }
 
+    // Archives embed raw jama/kharcha entries, so a baqi-only grant must not
+    // read them. Require at least one raw-entry view permission instead.
     function grantHasAnyViewPermission(familyId) {
       return grantData(familyId).permissions.canViewJama == true ||
-        grantData(familyId).permissions.canViewKharcha == true ||
-        grantData(familyId).permissions.canViewBaqi == true;
+        grantData(familyId).permissions.canViewKharcha == true;
     }
 
     // Read lastRequest through a helper. Emulator rules raise an evaluation

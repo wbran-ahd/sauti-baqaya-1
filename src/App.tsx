@@ -342,6 +342,7 @@ export default function App() {
     setSelectedArchiveId,
     setCardKey,
     backupFileInputRef,
+    canViewCompleteBalance: activePermissions.canViewJama && activePermissions.canViewKharcha,
     showToast,
     reportFirestoreError,
     logAudit,
@@ -848,6 +849,10 @@ export default function App() {
                 monthlyBudget={monthlyBudget}
                 isAdminMode={isAdminMode}
                 permissions={activePermissions}
+                canViewCompleteBalance={
+                  activePermissions.canViewJama &&
+                  activePermissions.canViewKharcha
+                }
                 archivedMonths={archivedMonths}
                 selectedArchiveId={selectedArchiveId}
                 onSearchChange={setSearchQuery}

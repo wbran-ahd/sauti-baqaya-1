@@ -136,6 +136,64 @@ test("exportLedgerCsv fixes the header order and escapes formula-like cells", ()
   assert.ok(lines[1].includes('"a,b"'));
 });
 
+test("exportLedgerCsv neutralizes +, -, @, tab and CR formula starters", () => {
+  const csv = exportLedgerCsv(
+    [
+      {
+        id: "e1",
+        type: "kharcha",
+        title: "+SUM(1,1)",
+        amount: 10,
+        memberName: "A",
+        dateTime: "d",
+        note: "",
+      },
+      {
+        id: "e2",
+        type: "kharcha",
+        title: "-1+1",
+        amount: 10,
+        memberName: "A",
+        dateTime: "d",
+        note: "",
+      },
+      {
+        id: "e3",
+        type: "kharcha",
+        title: "@cmd",
+        amount: 10,
+        memberName: "A",
+        dateTime: "d",
+        note: "",
+      },
+      {
+        id: "e4",
+        type: "kharcha",
+        title: "\t=1",
+        amount: 10,
+        memberName: "A",
+        dateTime: "d",
+        note: "",
+      },
+      {
+        id: "e5",
+        type: "kharcha",
+        title: "\r=1",
+        amount: 10,
+        memberName: "A",
+        dateTime: "d",
+        note: "",
+      },
+    ],
+    []
+  );
+  assert.ok(csv.includes("\"'+SUM(1,1)\""));
+  assert.ok(csv.includes("\"'-1+1\""));
+  assert.ok(csv.includes("\"'@cmd\""));
+  assert.ok(csv.includes("\"'\t=1\""));
+  assert.ok(csv.includes("\"'\r=1\""));
+});
+
 test("parseVoiceCommand detects type, amount, member, and category", () => {
   const jamaRes = parseVoiceCommand(
     "بڑے بھائی نے سعودیہ سے 50000 روپے جمع کروائے"

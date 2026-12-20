@@ -2,7 +2,6 @@ import {
   ArchivedMonth,
   LedgerEntry,
   computeTotals,
-  createEntryId,
   formatEntryTimestamp,
   sanitizeText,
 } from "./ledger";
@@ -61,12 +60,23 @@ export function buildMonthlyRolloverPlan(
       ? input.now
       : Date.now();
 
-  const totalInput = input.entries.length;
+  const safeArchiveIdBase =
+    sanitizeText(input.closingMonthKey, 40).replace(/[^a-zA-Z0-9_-]/g, "-") ||
+    "month";
+  // Deterministic ids: a retried rollover reuses the same archive document and
+  // opening balance entry instead of creating duplicates.
+  const archiveId = safeArchiveIdBase;
+  const openingEntryId = `${safeArchiveIdBase}-open`;
+
+  // A stale opening entry from an interrupted rollover belongs to the next
+  // month, so never archive it or count it in this month's totals.
+  const currentEntries = input.entries.filter((e) => e.id !== openingEntryId);
+  const totalInput = currentEntries.length;
   const overCap = totalInput > MAX_ARCHIVE_ENTRIES;
 
   // Archive is built from the whole month when allowed. This keeps totals,
   // oldIds, and carryAmount exactly in sync with what actually gets archived.
-  const archiveEntries = input.entries.map((e) => ({
+  const archiveEntries = currentEntries.map((e) => ({
     id: e.id,
     type: e.type,
     title: e.title,
@@ -87,11 +97,6 @@ export function buildMonthlyRolloverPlan(
   const safeNextMonthLabel =
     sanitizeText(input.nextMonthLabel, 64) || "نیا مہینہ";
 
-  const archiveId = `${
-    sanitizeText(input.closingMonthKey, 40).replace(/[^a-zA-Z0-9_-]/g, "-") ||
-    createEntryId()
-  }-${now}`;
-
   const archiveRecord: ArchivedMonth = {
     id: archiveId,
     monthKey: safeClosingMonthKey,
@@ -107,9 +112,6 @@ export function buildMonthlyRolloverPlan(
 
   const oldIds = archiveEntries.map((item) => item.id);
 
-  // Deterministic id: retrying a failed rollover overwrites the same opening
-  // entry instead of creating duplicate carry-forward balances.
-  const openingEntryId = `${archiveId}-open`;
   const openingEntry: LedgerEntry | null =
     carryAmount !== 0
       ? {

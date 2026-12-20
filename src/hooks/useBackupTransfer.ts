@@ -2,15 +2,22 @@ import { useState } from "react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { User as FirebaseUser } from "firebase/auth";
 import {
+  collection,
   deleteDoc,
   doc,
+  getDoc,
+  getDocs,
+  query,
   serverTimestamp,
   updateDoc,
+  where,
   writeBatch,
 } from "firebase/firestore";
 import { db, OperationType } from "../firebase";
 import {
+  ADMIN_PERMISSIONS,
   ArchivedMonth,
+  DEFAULT_MEMBER_PERMISSIONS,
   FamilyMember,
   LedgerEntry,
   MemberPermissions,
@@ -18,6 +25,7 @@ import {
   buildLedgerBackupJson,
   buildReportText,
   exportLedgerCsv,
+  normalizePermissions,
 } from "../utils/ledger";
 import { MAX_BACKUP_FILE_BYTES, parseLedgerBackup, previewLedgerBackup } from "../utils/backup";
 import { clearSessionContext } from "../utils/sessionContext";
@@ -44,6 +52,8 @@ export interface UseBackupTransferArgs {
   setSelectedArchiveId: Dispatch<SetStateAction<string | null>>;
   setCardKey: Dispatch<SetStateAction<number>>;
   backupFileInputRef: RefObject<HTMLInputElement | null>;
+  /** Complete baqi needs both jama and kharcha visibility. */
+  canViewCompleteBalance: boolean;
   showToast: (message: string) => void;
   reportFirestoreError: (
     error: unknown,
@@ -78,6 +88,7 @@ export function useBackupTransfer({
   setSelectedArchiveId,
   setCardKey,
   backupFileInputRef,
+  canViewCompleteBalance,
   showToast,
   reportFirestoreError,
   logAudit,
@@ -91,6 +102,12 @@ export function useBackupTransfer({
   const handleDownloadReport = (tabType: ReportTabType) => {
     if (!activePermissions.canDownloadReport) {
       showToast("آپ کو رپورٹ ڈاؤن لوڈ کرنے کی اجازت نہیں ہے۔");
+      return;
+    }
+    if (tabType === "baqi" && !canViewCompleteBalance) {
+      showToast(
+        "بقایا کی مکمل رپورٹ کے لیے جمع اور خرچ دونوں کی اجازت درکار ہے۔"
+      );
       return;
     }
     try {
@@ -246,6 +263,7 @@ export function useBackupTransfer({
 
     if (user && user.emailVerified) {
       const familyId = user.uid;
+      let cloudWritesCommitted = false;
       try {
         await updateDoc(doc(db, "families", familyId), {
           activeMonthKey: restored.monthKey,
@@ -253,6 +271,7 @@ export function useBackupTransfer({
           monthlyBudget: restored.monthlyBudget,
           updatedAt: serverTimestamp(),
         });
+        cloudWritesCommitted = true;
 
         // Entries: split into batches of 500 (Firestore writeBatch limit)
         const entryBatchSize = 500;
@@ -270,6 +289,7 @@ export function useBackupTransfer({
             );
           }
           await batch.commit();
+          cloudWritesCommitted = true;
         }
 
         // Members: single batch (max 100, well under 500 limit)
@@ -286,6 +306,7 @@ export function useBackupTransfer({
             );
           }
           await memberBatch.commit();
+          cloudWritesCommitted = true;
         }
 
         // Archives: single batch (max 24, well under 500 limit)
@@ -302,16 +323,100 @@ export function useBackupTransfer({
             );
           }
           await archiveBatch.commit();
+          cloudWritesCommitted = true;
         }
       } catch (error) {
-        rollbackLocalState();
         reportFirestoreError(
           error,
           OperationType.WRITE,
           `families/${familyId}`
         );
+        if (!cloudWritesCommitted) {
+          // The very first write failed, so cloud is untouched: rollback is safe.
+          rollbackLocalState();
+          showToast(
+            `بیک اپ کا کلاؤڈ سنک مکمل نہیں ہو سکا — کوئی تبدیلی محفوظ نہیں کی گئی، دوبارہ کوشش کریں۔`
+          );
+          return;
+        }
+        // Earlier batches were already committed. Reload the actual cloud state
+        // so the UI matches Firestore, and report the partial result accurately.
+        try {
+          const [familySnap, entriesSnap, membersSnap, archivesSnap] =
+            await Promise.all([
+              getDoc(doc(db, "families", familyId)),
+              getDocs(
+                query(
+                  collection(db, "families", familyId, "entries"),
+                  where("ownerUid", "==", familyId)
+                )
+              ),
+              getDocs(
+                query(
+                  collection(db, "families", familyId, "members"),
+                  where("ownerUid", "==", familyId)
+                )
+              ),
+              getDocs(
+                query(
+                  collection(db, "families", familyId, "archives"),
+                  where("ownerUid", "==", familyId)
+                )
+              ),
+            ]);
+          const liveEntries = entriesSnap.docs
+            .map((d) => ({ id: d.id, ...d.data() }) as LedgerEntry)
+            .sort(
+              (a, b) => (Number(b.createdAtMs) || 0) - (Number(a.createdAtMs) || 0)
+            );
+          setEntries(liveEntries);
+          setMembers(
+            membersSnap.docs.map((d) => {
+              const raw = d.data() as unknown as FamilyMember;
+              return {
+                ...raw,
+                id: d.id,
+                permissions: normalizePermissions(
+                  raw.permissions,
+                  raw.role === "ایڈمن"
+                    ? ADMIN_PERMISSIONS
+                    : DEFAULT_MEMBER_PERMISSIONS
+                ),
+              };
+            })
+          );
+          const liveArchives = archivesSnap.docs
+            .map((d) => ({ id: d.id, ...d.data() }) as ArchivedMonth)
+            .sort(
+              (a, b) => (Number(b.archivedAtMs) || 0) - (Number(a.archivedAtMs) || 0)
+            )
+            .slice(0, 12);
+          setArchivedMonths(liveArchives);
+          const familyData = familySnap.data() as
+            | {
+                activeMonthKey?: string;
+                activeMonthLabel?: string;
+                monthlyBudget?: number;
+              }
+            | undefined;
+          if (familyData?.activeMonthKey) {
+            setActiveMonthKey(familyData.activeMonthKey);
+          }
+          if (familyData?.activeMonthLabel) {
+            setCurrentMonthLabel(familyData.activeMonthLabel);
+          }
+          setMonthlyBudget(
+            typeof familyData?.monthlyBudget === "number"
+              ? familyData.monthlyBudget
+              : 0
+          );
+          setSelectedArchiveId(null);
+          setCardKey((prev) => prev + 1);
+        } catch {
+          rollbackLocalState();
+        }
         showToast(
-          `بیک اپ کا کلاؤڈ سنک مکمل نہیں ہو سکا — کوئی تبدیلی محفوظ نہیں کی گئی، دوبارہ کوشش کریں۔`
+          `بیک اپ کا کلاؤڈ سنک ادھورا رہ گیا — کچھ تبدیلیاں کلاؤڈ میں محفوظ ہو چکی ہیں۔ دوبارہ کوشش کریں یا صفحہ ریفریش کریں۔`
         );
         return;
       }

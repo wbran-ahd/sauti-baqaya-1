@@ -76,11 +76,14 @@ export function useLedgerStore({ user }: UseLedgerStoreArgs) {
     const uid = user?.uid ?? null;
     if (previousUidRef.current && !uid) {
       purgeCloudDerivedLocalState();
+      const systemMonth = getSystemCurrentMonthInfo();
       setEntries([]);
       setMembers([]);
       setArchivedMonths([]);
       setSelectedArchiveId(null);
       setMonthlyBudget(0);
+      setActiveMonthKey(systemMonth.monthKey);
+      setCurrentMonthLabel(systemMonth.label);
     }
     previousUidRef.current = uid;
   }, [user]);

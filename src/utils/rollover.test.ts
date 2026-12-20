@@ -50,8 +50,8 @@ test("buildMonthlyRolloverPlan archives the closing month and carries the balanc
     ["e1", "e2"]
   );
   assert.equal(plan.archiveRecord.archivedAtMs, NOW);
-  assert.match(plan.archiveRecord.id, /^2026-11-\d+$/);
-  assert.ok(plan.archiveRecord.id.endsWith(String(NOW)));
+  assert.equal(plan.archiveRecord.id, "2026-11");
+  assert.equal(plan.openingEntry?.id, "2026-11-open");
 
   assert.deepEqual(plan.oldIds, ["e1", "e2"]);
   assert.equal(plan.nextMonthKey, "2026-12");
@@ -64,6 +64,38 @@ test("buildMonthlyRolloverPlan archives the closing month and carries the balanc
   assert.equal(plan.openingEntry?.memberName, "نبیل");
   assert.match(plan.openingEntry?.title || "", /نومبر 2026/);
   assert.equal(plan.openingEntry?.createdAtMs, NOW);
+});
+
+test("rollover ids are deterministic and stale opening entries are excluded on retry", () => {
+  const first = buildMonthlyRolloverPlan({
+    entries: sampleEntries,
+    closingMonthKey: "2026-11",
+    closingMonthLabel: "نومبر 2026",
+    nextMonthKey: "2026-12",
+    nextMonthLabel: "دسمبر 2026",
+    now: NOW,
+  });
+  assert.ok(first.openingEntry);
+
+  const retryEntries = [
+    ...sampleEntries,
+    { ...first.openingEntry!, createdAtMs: NOW + 5000 },
+  ];
+  const retry = buildMonthlyRolloverPlan({
+    entries: retryEntries,
+    closingMonthKey: "2026-11",
+    closingMonthLabel: "نومبر 2026",
+    nextMonthKey: "2026-12",
+    nextMonthLabel: "دسمبر 2026",
+    now: NOW + 5000,
+  });
+
+  assert.equal(retry.archiveId, first.archiveId);
+  assert.equal(retry.openingEntry?.id, first.openingEntry?.id);
+  assert.equal(retry.openingEntry?.amount, 3000);
+  assert.equal(retry.archiveRecord.entriesCount, 2);
+  assert.equal(retry.archiveRecord.closingBaqi, 3000);
+  assert.deepEqual(retry.oldIds, ["e1", "e2"]);
 });
 
 test("a negative balance becomes a kharcha opening entry with the absolute amount", () => {
@@ -209,7 +241,7 @@ test("performMonthlyArchiveAndRollover applies the plan through the injected sto
   assert.equal(savedEntries.length, 1);
   assert.equal(savedEntries[0].amount, 3000);
   // Deterministic opening-entry id makes a retry idempotent.
-  assert.equal(savedEntries[0].id, `${plan.archiveId}-open`);
+  assert.equal(savedEntries[0].id, "2026-11-open");
 });
 
 test("performMonthlyArchiveAndRollover without a store only builds the plan", async () => {

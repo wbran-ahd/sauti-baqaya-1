@@ -159,6 +159,7 @@ export function purgeCloudDerivedLocalState(): void {
   removeLocalString(STORAGE_KEYS.members);
   removeLocalString(STORAGE_KEYS.archives);
   removeLocalString(STORAGE_KEYS.budget);
+  removeLocalString(STORAGE_KEYS.monthMeta);
 }
 
 export interface EntryFormDraft {
