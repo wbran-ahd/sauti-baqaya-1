@@ -47,27 +47,7 @@ jobs:
           if [ -z "$FIREBASE_WEB_CONFIG" ]; then
             echo "::error::FIREBASE_WEB_CONFIG secret missing"; exit 1
           fi
-          printf '%s' "$FIREBASE_WEB_CONFIG" > firebase-applet-config.json
-
-      - name: Validate Firebase web config
-        run: |
-          node -e '
-            const fs = require("fs");
-            const raw = fs.readFileSync("firebase-applet-config.json", "utf8");
-            let cfg;
-            try { cfg = JSON.parse(raw); } catch (e) {
-              console.error("::error::firebase-applet-config.json is not valid JSON: " + e.message);
-              process.exit(1);
-            }
-            const required = ["apiKey", "projectId", "appId", "authDomain"];
-            const missing = required.filter((k) => typeof cfg[k] !== "string" || !cfg[k].trim());
-            const placeholders = required.filter((k) => /YOUR_/i.test(String(cfg[k] ?? "")));
-            if (missing.length || placeholders.length) {
-              console.error("::error::invalid Firebase web config — missing: [" + missing.join(", ") + "], placeholders: [" + placeholders.join(", ") + "]");
-              process.exit(1);
-            }
-            console.log("Firebase web config OK for project: " + cfg.projectId);
-          '
+          node scripts/write-firebase-web-config.mjs
 
       - name: Build (Firebase base path)
         run: npm run build
