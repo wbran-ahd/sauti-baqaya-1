@@ -4,6 +4,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   query,
   serverTimestamp,
@@ -44,6 +45,31 @@ export interface UseMemberActionsArgs {
     documentId: string,
     payload: unknown
   ) => void;
+}
+
+/**
+ * Writes/refreshes the public invite document for a member. Creating it when it
+ * is missing keeps a re-enabled member scannable, and updating it in place keeps
+ * `createdAt` intact (the rules only accept the original creation time).
+ */
+async function writeInviteDoc(familyId: string, member: FamilyMember) {
+  const payload = {
+    inviteCode: member.inviteCode,
+    familyId,
+    ownerUid: familyId,
+    memberId: member.id,
+    memberName: member.name,
+    permissions: normalizePermissions(member.permissions),
+    active: member.active,
+    updatedAt: serverTimestamp(),
+  };
+  const inviteRef = doc(db, "invites", member.inviteCode);
+  const existing = await getDoc(inviteRef);
+  if (existing.exists()) {
+    await updateDoc(inviteRef, payload);
+    return;
+  }
+  await setDoc(inviteRef, { ...payload, createdAt: serverTimestamp() });
 }
 
 /**
@@ -99,7 +125,7 @@ export function useMemberActions({
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        logAudit("member.add", created.id, created.name);
+        logAudit("member.add", created.name, created.id);
       } catch (error) {
         reportFirestoreError(
           error,
@@ -111,7 +137,7 @@ export function useMemberActions({
     } else {
       setMembers((prev) => [...prev, created]);
       enqueueSync("create", "members", created.id, created);
-      logAudit("member.add", created.id, created.name);
+      logAudit("member.add", created.name, created.id);
     }
 
     setNewMemberName("");
@@ -132,21 +158,10 @@ export function useMemberActions({
         await updateDoc(doc(db, "families", familyId, "members", member.id), {
           permissions: safePerms,
         });
-        await setDoc(
-          doc(db, "invites", member.inviteCode),
-          {
-            inviteCode: member.inviteCode,
-            familyId,
-            ownerUid: familyId,
-            memberId: member.id,
-            memberName: member.name,
-            permissions: safePerms,
-            active: member.active,
-            // createdAt کو نہیں چھیڑتے: قواعد پرانی قدر ہی قبول کرتے ہیں۔
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
+        await writeInviteDoc(familyId, {
+          ...member,
+          permissions: safePerms,
+        });
         const grantsSnap = await getDocs(
           query(
             collection(db, "families", familyId, "grants"),
@@ -178,7 +193,7 @@ export function useMemberActions({
       enqueueSync("update", "members", member.id, { permissions: safePerms });
     }
 
-    logAudit("member.update-permissions", member.id, member.name);
+    logAudit("member.update-permissions", member.name);
     showToast(`${member.name} کے اختیارات اپڈیٹ ہو گئے!`);
   };
 
@@ -188,14 +203,28 @@ export function useMemberActions({
 
     if (user && user.emailVerified) {
       const familyId = user.uid;
+      // Revoking rotates the invite code, so a QR that was already shared can
+      // never be replayed: rules only accept a claim for the member's current
+      // code, and only while the member is active.
+      const nextInviteCode = nextActive
+        ? member.inviteCode
+        : createInviteCode();
+      const rotatedMember: FamilyMember = {
+        ...member,
+        active: nextActive,
+        inviteCode: nextInviteCode,
+      };
       try {
         await updateDoc(doc(db, "families", familyId, "members", member.id), {
           active: nextActive,
+          inviteCode: nextInviteCode,
         });
-        await updateDoc(doc(db, "invites", member.inviteCode), {
-          active: nextActive,
-          updatedAt: serverTimestamp(),
-        }).catch(() => {});
+        await writeInviteDoc(familyId, rotatedMember);
+        if (!nextActive && nextInviteCode !== member.inviteCode) {
+          // The dead code is removed; if this fails the rules still reject it
+          // because the member is inactive and no longer carries that code.
+          await deleteDoc(doc(db, "invites", member.inviteCode)).catch(() => {});
+        }
         const grantsSnap = await getDocs(
           query(
             collection(db, "families", familyId, "grants"),
@@ -209,6 +238,9 @@ export function useMemberActions({
               updatedAt: serverTimestamp(),
             });
           }
+        }
+        if (selectedQrMember && selectedQrMember.id === member.id) {
+          setSelectedQrMember(rotatedMember);
         }
       } catch (error) {
         reportFirestoreError(
@@ -227,7 +259,7 @@ export function useMemberActions({
       enqueueSync("update", "members", member.id, { active: nextActive });
     }
 
-    logAudit("member.toggle-active", member.id, `${member.name}:${nextActive}`);
+    logAudit("member.toggle-active", member.name, nextActive ? "فعال" : "معطل");
     showToast(
       nextActive
         ? `${member.name} کی رسائی دوبارہ بحال کر دی گئی۔`
@@ -279,7 +311,7 @@ export function useMemberActions({
     if (selectedQrMember && selectedQrMember.id === member.id) {
       setSelectedQrMember(null);
     }
-    logAudit("member.delete", member.id, member.name);
+    logAudit("member.delete", member.name);
     showToast(`${member.name} کو ختم کر دیا گیا — اب وہ ایپ استعمال نہیں کر سکتا۔`);
   };
 

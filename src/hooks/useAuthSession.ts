@@ -4,6 +4,7 @@ import {
   FIREBASE_CONFIG_DIAGNOSTIC,
   IS_FIREBASE_CONFIGURED,
   auth,
+  purgeLocalFirestoreCache,
   signInWithGoogle,
   signOutUser,
 } from "../firebase";
@@ -86,6 +87,13 @@ export function useAuthSession(
       seededUidRef.current = null;
       lastUidRef.current = null;
       purgeCloudDerivedLocalState();
+      // The Firestore cache lives in IndexedDB and survives a localStorage
+      // purge. Clearing it needs a terminated client, so reload once cleared.
+      const cacheCleared = await purgeLocalFirestoreCache();
+      if (cacheCleared && typeof window !== "undefined") {
+        window.location.reload();
+        return;
+      }
       showToast("Cloud Sync سے لاگ آؤٹ ہو گئے۔");
     } catch {
       showToast("لاگ آؤٹ کرنے میں مسئلہ آیا۔");

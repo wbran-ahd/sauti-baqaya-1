@@ -151,8 +151,21 @@ export function removeLocalString(key: string): void {
 }
 
 /**
- * Remove all cloud-derived ledger state from localStorage. Called on sign-out
- * so a shared device cannot expose the previous account's data.
+ * Drops the local guest ledger once it has been uploaded to a cloud family, so
+ * it cannot be uploaded twice or resurface after a later sign-out.
+ */
+export function clearGuestLedgerLocalState(): void {
+  removeLocalString(STORAGE_KEYS.entries);
+  removeLocalString(STORAGE_KEYS.members);
+  removeLocalString(STORAGE_KEYS.archives);
+  removeLocalString(STORAGE_KEYS.budget);
+  removeLocalString(STORAGE_KEYS.monthMeta);
+}
+
+/**
+ * Remove every trace of the previous account from localStorage. Called on
+ * sign-out so a shared device cannot expose the previous account's ledger,
+ * its audit trail, a half-typed entry, the member session or queued writes.
  */
 export function purgeCloudDerivedLocalState(): void {
   removeLocalString(STORAGE_KEYS.entries);
@@ -160,6 +173,11 @@ export function purgeCloudDerivedLocalState(): void {
   removeLocalString(STORAGE_KEYS.archives);
   removeLocalString(STORAGE_KEYS.budget);
   removeLocalString(STORAGE_KEYS.monthMeta);
+  removeLocalString(STORAGE_KEYS.entryDraft);
+  removeLocalString(STORAGE_KEYS.memberSession);
+  removeLocalString(STORAGE_KEYS.revoked);
+  removeLocalString(AUDIT_LOG_STORAGE_KEY);
+  removeLocalString(SYNC_QUEUE_STORAGE_KEY);
 }
 
 export interface EntryFormDraft {

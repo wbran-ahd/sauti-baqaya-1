@@ -55,6 +55,23 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/families/$(familyId)/grants/$(request.auth.uid)).data;
     }
 
+    // A granted member may read only the member document it was invited as.
+    // Every other member document exposes that member's inviteCode, so it is
+    // owner-only.
+    function isOwnMemberDoc(familyId, memberId) {
+      return hasActiveGrant(familyId) && grantData(familyId).memberId == memberId;
+    }
+
+    // A claim is only valid for the invite that is minted for an active member
+    // and is still that member's current code. Rotating the code or
+    // deactivating the member therefore kills any previously shared QR.
+    function isValidClaimableMember(familyId, memberId, inviteCode) {
+      return exists(/databases/$(database)/documents/families/$(familyId)/members/$(memberId)) &&
+        get(/databases/$(database)/documents/families/$(familyId)/members/$(memberId)).data.active == true &&
+        get(/databases/$(database)/documents/families/$(familyId)/members/$(memberId)).data.ownerUid == familyId &&
+        get(/databases/$(database)/documents/families/$(familyId)/members/$(memberId)).data.inviteCode == inviteCode;
+    }
+
     // Entry read permission for a granted member is checked per entry type.
     // "baqi" is derived from jama/kharcha, so it does not grant raw entry reads.
     function grantCanViewEntry(familyId, entryType) {
@@ -62,10 +79,10 @@ service cloud.firestore {
         (entryType == 'kharcha' && grantData(familyId).permissions.canViewKharcha == true);
     }
 
-    // Archives embed raw jama/kharcha entries, so a baqi-only grant must not
-    // read them. Require at least one raw-entry view permission instead.
-    function grantHasAnyViewPermission(familyId) {
-      return grantData(familyId).permissions.canViewJama == true ||
+    // محفوظ مہینوں اور آڈٹ میں دونوں قسم کے اندراجات شامل ہو سکتے ہیں، اس لیے
+    // ممبر کو تبھی پڑھنے دیں جب جمع اور خرچ دونوں دیکھنے کی اجازت ہو۔
+    function grantHasBothViewPermissions(familyId) {
+      return grantData(familyId).permissions.canViewJama == true &&
         grantData(familyId).permissions.canViewKharcha == true;
     }
 
@@ -233,9 +250,9 @@ service cloud.firestore {
         data.closingBaqi is number &&
         data.entriesCount is number &&
         data.entriesCount >= 0 &&
-        data.entriesCount <= 500 &&
+        data.entriesCount <= 1000 &&
         data.entries is list &&
-        data.entries.size() <= 500 &&
+        data.entries.size() <= 1000 &&
         data.entriesCount == data.entries.size() &&
         // Per-entry deep shape validation is performed when each entry is created
         // under families/{familyId}/entries/{entryId}; the archive is written only by
@@ -368,7 +385,8 @@ service cloud.firestore {
       }
 
       match /members/{memberId} {
-        allow get: if isValidId(familyId) && isValidId(memberId) && (isParentFamilyOwner(familyId) || isAdmin() || hasActiveGrant(familyId));
+        allow get: if isValidId(familyId) && isValidId(memberId) && isVerified() &&
+          (isParentFamilyOwner(familyId) || isAdmin() || isOwnMemberDoc(familyId, memberId));
         allow list: if isValidId(familyId) && isVerified() && (existing().ownerUid == request.auth.uid || isAdmin());
         allow create: if isValidId(familyId) &&
           isValidId(memberId) &&
@@ -407,7 +425,8 @@ service cloud.firestore {
               get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.familyId == familyId &&
               get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.memberId == incoming().memberId &&
               get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.ownerUid == incoming().ownerUid &&
-              get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.permissions == incoming().permissions
+              get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.permissions == incoming().permissions &&
+              isValidClaimableMember(familyId, incoming().memberId, incoming().inviteCode)
             )
           );
         allow update: if isValidId(familyId) &&
@@ -423,8 +442,8 @@ service cloud.firestore {
       }
 
       match /archives/{archiveId} {
-        allow get: if isValidId(familyId) && isValidId(archiveId) && (isParentFamilyOwner(familyId) || isAdmin() || (hasActiveGrant(familyId) && grantHasAnyViewPermission(familyId)));
-        allow list: if isValidId(familyId) && isVerified() && (isParentFamilyOwner(familyId) || (hasActiveGrant(familyId) && grantHasAnyViewPermission(familyId)));
+        allow get: if isValidId(familyId) && isValidId(archiveId) && (isParentFamilyOwner(familyId) || isAdmin() || (hasActiveGrant(familyId) && grantHasBothViewPermissions(familyId)));
+        allow list: if isValidId(familyId) && isVerified() && (isParentFamilyOwner(familyId) || isAdmin() || (hasActiveGrant(familyId) && grantHasBothViewPermissions(familyId)));
         allow create: if isValidId(familyId) &&
           isValidId(archiveId) &&
           isVerified() &&
@@ -436,12 +455,21 @@ service cloud.firestore {
 
       // Append-only آڈٹ لاگ۔
       match /audit/{auditId} {
-        allow get: if isValidId(familyId) && isValidId(auditId) && isVerified() && (isParentFamilyOwner(familyId) || (hasActiveGrant(familyId) && grantHasAnyViewPermission(familyId)));
-        allow list: if isValidId(familyId) && isVerified() && (isParentFamilyOwner(familyId) || (hasActiveGrant(familyId) && grantHasAnyViewPermission(familyId)));
+        // آڈٹ میں اندراج کے عنوانات اور ممبروں کے نام ہوتے ہیں، اس لیے کلاؤڈ
+        // آڈٹ صرف مالک پڑھتا ہے (ایپ ممبر کے لیے مقامی لاگ دکھاتی ہے)۔
+        allow get: if isValidId(familyId) && isValidId(auditId) && isVerified() && (isParentFamilyOwner(familyId) || isAdmin());
+        allow list: if isValidId(familyId) && isVerified() && (isParentFamilyOwner(familyId) || isAdmin());
         allow create: if isValidId(familyId) &&
           isVerified() &&
-          (isParentFamilyOwner(familyId) || hasActiveGrant(familyId)) &&
-          isValidAudit(incoming(), auditId);
+          isValidAudit(incoming(), auditId) &&
+          (
+            isParentFamilyOwner(familyId) ||
+            isAdmin() ||
+            // ممبر صرف اپنے اندراج کے عمل ریکارڈ کر سکتا ہے — ممبر/بیک اپ/بجٹ
+            // کے جعلی ریکارڈ نہیں بنا سکتا۔
+            (hasActiveGrant(familyId) &&
+              incoming().action in ['entry.create', 'entry.update', 'entry.delete', 'agent.preview', 'agent.confirm'])
+          );
         // Append-only: کوئی ترمیم یا حذف نہیں۔
         allow update, delete: if false;
       }

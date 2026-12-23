@@ -1,7 +1,7 @@
 {
-  "name": "react-example",
+  "name": "sauti-baqaya",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "homepage": "https://family-ai-management.web.app",
   "repository": {
     "type": "git",
@@ -13,13 +13,15 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
+    "config:init": "node scripts/init-firebase-config.mjs",
     "lint": "tsc --noEmit",
     "test": "npm run test:unit && npm run test:rules",
-    "test:unit": "tsx --test src/utils/lazyWithRetry.test.ts src/utils/ledger.test.ts src/utils/rollover.test.ts src/utils/backup.test.ts src/utils/featureFlags.test.ts src/utils/auditLog.test.ts src/utils/syncQueue.test.ts src/utils/wiredBehavior.test.ts src/utils/intelligence.test.ts src/utils/smartCategories.test.ts src/utils/duplicateCheck.test.ts src/utils/spendingSuggestions.test.ts src/utils/confirmationGuard.test.ts src/utils/urduNormalizer.test.ts src/utils/fuzzyMatch.test.ts src/utils/sessionContext.test.ts src/utils/voiceTestSet.test.ts src/utils/auditRemote.test.ts src/utils/entryDraft.test.ts",
+    "test:unit": "tsx --test src/utils/lazyWithRetry.test.ts src/utils/ledger.test.ts src/utils/rollover.test.ts src/utils/backup.test.ts src/utils/featureFlags.test.ts src/utils/auditLog.test.ts src/utils/syncQueue.test.ts src/utils/wiredBehavior.test.ts src/utils/intelligence.test.ts src/utils/smartCategories.test.ts src/utils/duplicateCheck.test.ts src/utils/spendingSuggestions.test.ts src/utils/confirmationGuard.test.ts src/utils/urduNormalizer.test.ts src/utils/fuzzyMatch.test.ts src/utils/sessionContext.test.ts src/utils/voiceTestSet.test.ts src/utils/auditRemote.test.ts src/utils/entryDraft.test.ts src/utils/guestMigration.test.ts src/utils/deployConfig.test.ts",
     "test:e2e": "bash scripts/with-pwlibs.sh playwright test",
     "test:e2e:browserless": "playwright test --project=browserless",
     "test:rules": "firebase emulators:exec --only firestore --project demo-sauti-baqaya \"tsx --test test/rules/firestore.rules.test.ts\"",
-    "deploy:rules": "firebase deploy --only firestore:rules"
+    "deploy:rules": "firebase deploy --only firestore:rules",
+    "serve:dist": "node scripts/serve-dist.mjs"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
@@ -47,5 +49,6 @@
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2"
-  }
+  },
+  "description": "\u0635\u0648\u062a\u06cc \u0628\u0642\u06cc\u06c1 \u2014 Urdu-first family ledger PWA (\u062c\u0645\u0639 / \u062e\u0631\u0686 / \u0628\u0642\u0627\u06cc\u0627) with voice entry and Firebase cloud sync"
 }

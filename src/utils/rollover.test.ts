@@ -134,7 +134,8 @@ test("a zero balance creates no opening entry", () => {
 });
 
 test("the archive soft-blocks over-cap months without dropping entries", () => {
-  const many = Array.from({ length: 620 }, (_, i) =>
+  const overCapCount = MAX_ARCHIVE_ENTRIES + 120;
+  const many = Array.from({ length: overCapCount }, (_, i) =>
     entry({ id: `bulk-${i}`, amount: 10 })
   );
   const plan = buildMonthlyRolloverPlan({
@@ -148,18 +149,21 @@ test("the archive soft-blocks over-cap months without dropping entries", () => {
 
   assert.equal(plan.blocked, true);
   assert.ok(plan.blockedReason);
-  assert.match(plan.blockedReason, /620.*500/);
+  assert.match(
+    plan.blockedReason,
+    new RegExp(`${overCapCount}.*${MAX_ARCHIVE_ENTRIES}`)
+  );
   assert.equal(plan.oldIds.length, 0);
   assert.equal(plan.openingEntry, null);
   assert.equal(plan.carryAmount, 0);
   // Still, totals reflect the month exactly (before any deletion/carry).
-  assert.equal(plan.archiveRecord.entriesCount, 620);
-  assert.equal(plan.archiveRecord.totalJama, 620 * 10);
+  assert.equal(plan.archiveRecord.entriesCount, overCapCount);
+  assert.equal(plan.archiveRecord.totalJama, overCapCount * 10);
   assert.equal(plan.archiveRecord.totalKharcha, 0);
-  assert.equal(plan.archiveRecord.closingBaqi, 620 * 10);
+  assert.equal(plan.archiveRecord.closingBaqi, overCapCount * 10);
 });
 
-test("the archive keeps exactly 500 entries at the exact limit", () => {
+test("the archive keeps exactly the cap at the exact limit", () => {
   const exactly500 = Array.from({ length: MAX_ARCHIVE_ENTRIES }, (_, i) =>
     entry({ id: `bulk-${i}`, amount: 10 })
   );
@@ -173,12 +177,12 @@ test("the archive keeps exactly 500 entries at the exact limit", () => {
   });
 
   assert.equal(plan.blocked, false);
-  assert.equal(plan.archiveRecord.entriesCount, 500);
-  assert.equal(plan.archiveRecord.entries?.length, 500);
-  assert.equal(plan.oldIds.length, 500);
-  assert.equal(plan.archiveRecord.totalJama, 500 * 10);
+  assert.equal(plan.archiveRecord.entriesCount, MAX_ARCHIVE_ENTRIES);
+  assert.equal(plan.archiveRecord.entries?.length, MAX_ARCHIVE_ENTRIES);
+  assert.equal(plan.oldIds.length, MAX_ARCHIVE_ENTRIES);
+  assert.equal(plan.archiveRecord.totalJama, MAX_ARCHIVE_ENTRIES * 10);
   assert.equal(plan.archiveRecord.totalKharcha, 0);
-  assert.equal(plan.archiveRecord.closingBaqi, 500 * 10);
+  assert.equal(plan.archiveRecord.closingBaqi, MAX_ARCHIVE_ENTRIES * 10);
 });
 
 test("closing labels are sanitized before they reach the archive", () => {

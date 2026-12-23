@@ -5,6 +5,7 @@ import {
   signInWithPopup,
   signOut,
 } from "firebase/auth";
+import * as firestoreSdk from "firebase/firestore";
 import {
   getFirestore,
   initializeFirestore,
@@ -278,4 +279,34 @@ export async function signInWithGoogle() {
 
 export async function signOutUser() {
   return signOut(auth);
+}
+
+/**
+ * Best-effort wipe of the on-device Firestore document cache. A shared phone
+ * must not keep the previous account's ledger inside IndexedDB after sign-out.
+ * `clearIndexedDbPersistence` requires a terminated client, so the caller
+ * reloads the page afterwards to get a fresh client.
+ * Returns true when the cache was actually cleared.
+ */
+export async function purgeLocalFirestoreCache(): Promise<boolean> {
+  if (!IS_FIREBASE_CONFIGURED) return false;
+  // Both functions are re-exported by `firebase/firestore` at runtime but are
+  // missing from its bundled typings, so they are read through a narrow cast.
+  const { terminate, clearIndexedDbPersistence } = firestoreSdk as unknown as {
+    terminate: (firestore: Firestore) => Promise<void>;
+    clearIndexedDbPersistence: (firestore: Firestore) => Promise<void>;
+  };
+  if (typeof terminate !== "function") return false;
+  try {
+    await terminate(db);
+  } catch {
+    return false;
+  }
+  try {
+    await clearIndexedDbPersistence(db);
+    return true;
+  } catch {
+    // The client is terminated either way, so the caller still reloads.
+    return true;
+  }
 }

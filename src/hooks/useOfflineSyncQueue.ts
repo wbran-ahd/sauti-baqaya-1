@@ -64,8 +64,10 @@ export function useOfflineSyncQueue({
       payload: unknown
     ) => {
       if (!isFeatureEnabled("offlineSyncQueue")) return;
-      // Bind each item to the family that queued it. Items queued while signed
-      // out have no familyId and never flush into a later account.
+      // Only cloud writes can be replayed. Guest (signed-out) work lives in
+      // localStorage and is uploaded once by the guest-ledger migration, so it
+      // must not sit in the queue forever.
+      if (!targetFamilyId) return;
       const item = createSyncQueueItem({
         id: createEntryId(),
         idempotencyKey: `${collection}:${documentId}:${operation}`,
@@ -73,7 +75,7 @@ export function useOfflineSyncQueue({
         collection,
         documentId,
         payload,
-        familyId: targetFamilyId || undefined,
+        familyId: targetFamilyId,
       });
       setSyncQueue((prev) => enqueueSyncMutation(prev, item));
     },

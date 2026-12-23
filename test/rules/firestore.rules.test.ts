@@ -157,7 +157,10 @@ const newEntry = (
   createdAt: serverTimestamp(),
 });
 
-const memberDoc = (ownerUid: string) => ({
+const memberDoc = (
+  ownerUid: string,
+  overrides: Record<string, unknown> = {}
+) => ({
   id: "mem-walid",
   ownerUid,
   name: "والد صاحب",
@@ -167,6 +170,7 @@ const memberDoc = (ownerUid: string) => ({
   active: true,
   permissions: RESTRICTED_PERMISSIONS,
   createdAt: Timestamp.now(),
+  ...overrides,
 });
 
 const inviteDoc = (overrides: Record<string, unknown> = {}) => ({
@@ -250,6 +254,16 @@ async function seed() {
     await setDoc(
       doc(db, "families", OWNER_UID, "members", "mem-walid"),
       memberDoc(OWNER_UID)
+    );
+    // The second invite belongs to a real member: a claim is only valid for an
+    // active member document whose current inviteCode is the claimed code.
+    await setDoc(
+      doc(db, "families", OWNER_UID, "members", "mem-brother-saudi"),
+      memberDoc(OWNER_UID, {
+        id: "mem-brother-saudi",
+        name: "بڑے بھائی (سعودیہ)",
+        inviteCode: SECOND_INVITE_CODE,
+      })
     );
 
     await setDoc(doc(db, "invites", LEAKED_INVITE_CODE), inviteDoc());
@@ -1367,13 +1381,184 @@ describe("P0-4 hardening — view permissions, type changes and rate limits", ()
     );
   });
 
-  test("member with view permissions can read archives and audit", async () => {
+  test("member with both view permissions can read archives but never the cloud audit", async () => {
     const db = memberDb();
     await assertSucceeds(
       getDoc(doc(db, "families", OWNER_UID, "archives", "2026-10-seed"))
     );
+    // Cloud audit holds entry titles and member names, so it is owner-only.
+    await assertFails(getDoc(doc(db, "families", OWNER_UID, "audit", "a-seed")));
+    await assertFails(
+      getDocs(
+        query(
+          collection(db, "families", OWNER_UID, "audit"),
+          where("actor", "==", OWNER_UID)
+        )
+      )
+    );
+  });
+
+  test("a jama-only member cannot read archives that embed kharcha entries", async () => {
+    const db = jamaOnlyDb();
+    await assertFails(
+      getDoc(doc(db, "families", OWNER_UID, "archives", "2026-10-seed"))
+    );
+    await assertFails(
+      getDocs(
+        query(
+          collection(db, "families", OWNER_UID, "archives"),
+          where("ownerUid", "==", OWNER_UID)
+        )
+      )
+    );
+  });
+
+  test("a member can read only its own member document (no inviteCode leaks)", async () => {
+    const db = memberDb();
     await assertSucceeds(
-      getDoc(doc(db, "families", OWNER_UID, "audit", "a-seed"))
+      getDoc(doc(db, "families", OWNER_UID, "members", "mem-walid"))
+    );
+    await assertFails(
+      getDoc(
+        doc(db, "families", OWNER_UID, "members", "mem-brother-saudi")
+      )
+    );
+    await assertFails(
+      getDocs(
+        query(
+          collection(db, "families", OWNER_UID, "members"),
+          where("ownerUid", "==", OWNER_UID)
+        )
+      )
+    );
+  });
+
+  test("a claim is rejected when the member is inactive or the code was rotated", async () => {
+    const claimerUid = "member-rotate-uid-020";
+    const claim = (code: string) => ({
+      ...buildGrantClaim(
+        {
+          familyId: OWNER_UID,
+          ownerUid: OWNER_UID,
+          memberId: "mem-walid",
+          inviteCode: code,
+          memberName: "والد صاحب",
+          permissions: RESTRICTED_PERMISSIONS,
+        },
+        claimerUid
+      )!,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    // Inactive member doc: the invite is still active, the claim must still fail.
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const adminDb = ctx.firestore();
+      await updateDoc(
+        doc(adminDb, "families", OWNER_UID, "members", "mem-walid"),
+        { active: false }
+      );
+    });
+    await assertFails(
+      setDoc(
+        doc(
+          authed(claimerUid).firestore(),
+          "families",
+          OWNER_UID,
+          "grants",
+          claimerUid
+        ),
+        claim(LEAKED_INVITE_CODE)
+      )
+    );
+
+    // Active again, but the member's current code is different from the stale
+    // invite code that leaked.
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const adminDb = ctx.firestore();
+      await updateDoc(
+        doc(adminDb, "families", OWNER_UID, "members", "mem-walid"),
+        { active: true, inviteCode: SECOND_INVITE_CODE }
+      );
+    });
+    await assertFails(
+      setDoc(
+        doc(
+          authed(claimerUid).firestore(),
+          "families",
+          OWNER_UID,
+          "grants",
+          claimerUid
+        ),
+        claim(LEAKED_INVITE_CODE)
+      )
+    );
+  });
+
+  test("an inactive member cannot re-claim its own grant from the old invite", async () => {
+    // Revoking deactivates the grant; the member then deletes it and tries to
+    // rebuild access from the invite that is still active.
+    const db = revokedDb();
+    await assertSucceeds(
+      deleteDoc(doc(db, "families", OWNER_UID, "grants", REVOKED_UID))
+    );
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const adminDb = ctx.firestore();
+      await updateDoc(
+        doc(adminDb, "families", OWNER_UID, "members", "mem-walid"),
+        { active: false }
+      );
+    });
+    await assertFails(
+      setDoc(
+        doc(db, "families", OWNER_UID, "grants", REVOKED_UID),
+        {
+          ...buildGrantClaim(
+            {
+              familyId: OWNER_UID,
+              ownerUid: OWNER_UID,
+              memberId: "mem-walid",
+              inviteCode: LEAKED_INVITE_CODE,
+              memberName: "والد صاحب",
+              permissions: RESTRICTED_PERMISSIONS,
+            },
+            REVOKED_UID
+          )!,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }
+      )
+    );
+  });
+
+  test("a member can append only its own entry actions to the audit log", async () => {
+    const db = memberDb();
+    await assertSucceeds(
+      setDoc(doc(db, "families", OWNER_UID, "audit", "m-entry-1"), {
+        action: "entry.create",
+        actor: MEMBER_UID,
+        target: "e-jama-001",
+        clientTimestamp: Date.now(),
+        createdAt: serverTimestamp(),
+      })
+    );
+    await assertFails(
+      setDoc(doc(db, "families", OWNER_UID, "audit", "m-forged-1"), {
+        action: "member.update-permissions",
+        actor: MEMBER_UID,
+        target: "mem-walid",
+        details: "forged",
+        clientTimestamp: Date.now(),
+        createdAt: serverTimestamp(),
+      })
+    );
+    await assertFails(
+      setDoc(doc(db, "families", OWNER_UID, "audit", "m-forged-2"), {
+        action: "backup.import",
+        actor: MEMBER_UID,
+        clientTimestamp: Date.now(),
+        createdAt: serverTimestamp(),
+      })
     );
   });
 

@@ -19,6 +19,7 @@ import {
   filterEntries,
   formatPKR,
   normalizePermissions,
+  sanitizeText,
 } from "./utils/ledger";
 import {
   BaqiWalletCoinsIcon,
@@ -179,13 +180,23 @@ export default function App() {
     return user?.uid || "";
   }, [activeMemberSession, user]);
 
+  // Names offered in the entry form: the family's real members first, plus any
+  // name already present in the ledger. The old demo names are only a fallback
+  // for a brand-new local install, never shown on top of a real family.
   const memberOptionsList = useMemo(() => {
-    const names = new Set<string>(FAMILY_MEMBERS);
-    members.forEach((m) => {
-      if (m.name && m.role !== "ایڈمن") names.add(m.name);
+    const names = new Set<string>();
+    const addName = (value?: string) => {
+      const clean = sanitizeText(value, 64);
+      if (clean) names.add(clean);
+    };
+    members.forEach((member) => {
+      if (member.role !== "ایڈمن") addName(member.name);
     });
+    entries.forEach((entry) => addName(entry.memberName));
+    addName(activeMemberSession?.memberName);
+    if (names.size === 0) FAMILY_MEMBERS.forEach(addName);
     return Array.from(names);
-  }, [members]);
+  }, [members, entries, activeMemberSession]);
 
   const { syncQueue, enqueueSync } = useOfflineSyncQueue({
     isOnline,
@@ -202,6 +213,7 @@ export default function App() {
     pendingRolloverNextLabel,
   } = useMonthlyRollover({
     user,
+    defaultMemberName: memberOptionsList[0],
     isAdminMode,
     isAuthReady,
     isCloudFamilyReady,
@@ -296,6 +308,7 @@ export default function App() {
   } = useEntryActions({
     user,
     targetFamilyId,
+    entries,
     activePermissions,
     activeMemberSession,
     form,

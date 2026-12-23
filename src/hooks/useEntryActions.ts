@@ -1,4 +1,4 @@
-import type { Dispatch, FormEvent, SetStateAction } from "react";
+import { useRef, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import { User as FirebaseUser } from "firebase/auth";
 import {
   deleteDoc,
@@ -19,6 +19,7 @@ import {
   sanitizeText,
 } from "../utils/ledger";
 import { rememberSavedEntry } from "../utils/sessionContext";
+import { checkForDuplicate } from "../utils/duplicateCheck";
 import type { AuditAction } from "../utils/auditLog";
 import type { MemberPermissions } from "../utils/ledger";
 import type { EntryFormState } from "./useEntryForm";
@@ -29,6 +30,7 @@ type LedgerTab = "jama" | "kharcha" | "baqi";
 export interface UseEntryActionsArgs {
   user: FirebaseUser | null;
   targetFamilyId: string;
+  entries: LedgerEntry[];
   activePermissions: MemberPermissions;
   activeMemberSession: ActiveMemberSession | null;
   form: EntryFormState;
@@ -59,6 +61,7 @@ export interface UseEntryActionsArgs {
 export function useEntryActions({
   user,
   targetFamilyId,
+  entries,
   activePermissions,
   activeMemberSession,
   form,
@@ -98,8 +101,22 @@ export function useEntryActions({
     setIsAddModalOpen(true);
   };
 
+  // A double tap on "محفوظ کریں" (or a slow network) must never create the same
+  // entry twice, so one save at a time is enforced here.
+  const submitLockRef = useRef(false);
+
   const handleManualAddOrEdit = async (e: FormEvent) => {
     e.preventDefault();
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
+    try {
+      await saveManualEntry();
+    } finally {
+      submitLockRef.current = false;
+    }
+  };
+
+  const saveManualEntry = async () => {
     const safeTitle = sanitizeText(newTitle, 140);
     const parsedAmount = Number(newAmount);
 
@@ -114,8 +131,8 @@ export function useEntryActions({
     }
 
     const safeMember = sanitizeText(newMember, 64) || FAMILY_MEMBERS[0];
-    const safeNote =
-      sanitizeText(newNote, 240) || "گھر کے مشترکہ کھاتے میں درج کیا گیا";
+    // An empty note stays empty: the user must be able to clear it again.
+    const safeNote = sanitizeText(newNote, 240);
     const entryType: EntryType = newType === "jama" ? "jama" : "kharcha";
 
     if (editingEntryId) {
@@ -154,7 +171,7 @@ export function useEntryActions({
                   title: safeTitle,
                   amount: Math.round(parsedAmount),
                   memberName: safeMember,
-                  note: safeNote,
+                  note: safeNote || undefined,
                 }
               : item
           )
@@ -164,7 +181,7 @@ export function useEntryActions({
           title: safeTitle,
           amount: Math.round(parsedAmount),
           memberName: safeMember,
-          note: safeNote,
+          note: safeNote || undefined,
         });
         logAudit("entry.update", editingEntryId, safeTitle);
       }
@@ -195,7 +212,7 @@ export function useEntryActions({
       amount: Math.round(parsedAmount),
       memberName: safeMember,
       dateTime: formatEntryTimestamp(new Date()),
-      note: safeNote,
+      ...(safeNote ? { note: safeNote } : {}),
       createdAtMs: Date.now(),
     };
 
@@ -236,7 +253,27 @@ export function useEntryActions({
       memberName: entry.memberName,
       title: entry.title,
     });
-    showToast("نیا اندراج تمام گھر والوں کے لیے اپڈیٹ ہو گیا!");
+    const duplicate = checkForDuplicate(
+      {
+        amount: entry.amount,
+        title: entry.title,
+        memberName: entry.memberName,
+        createdAtMs: entry.createdAtMs,
+      },
+      entries.map((item) => ({
+        id: item.id,
+        amount: item.amount,
+        title: item.title,
+        memberName: item.memberName,
+        dateTime: item.dateTime,
+        createdAtMs: item.createdAtMs,
+      }))
+    );
+    showToast(
+      duplicate.match === "strong"
+        ? "اندراج محفوظ ہو گیا — مگر یہ پہلے سے موجود ریکارڈ سے بہت ملتا جلتا ہے، ایک نظر ڈال لیں۔"
+        : "نیا اندراج تمام گھر والوں کے لیے اپڈیٹ ہو گیا!"
+    );
   };
 
   const handleDeleteEntry = async (id: string) => {

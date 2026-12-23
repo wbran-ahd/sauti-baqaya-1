@@ -272,3 +272,29 @@ test("an invalid month key falls back to the current month and totals follow ent
   assert.equal(result.data.members.length, 0);
   assert.equal(result.data.archivedMonths.length, 0);
 });
+
+test("oversized backups report the rows dropped by the cap", () => {
+  const manyEntries = Array.from({ length: 1005 }, (_, index) => ({
+    id: `bulk-${index}`,
+    type: "jama",
+    title: `اندراج ${index}`,
+    amount: 100,
+    memberName: "نبیل",
+    dateTime: "1 دسمبر 2026",
+    createdAtMs: 1_700_000_000_000,
+  }));
+
+  const result = parseLedgerBackup(
+    JSON.stringify({
+      schemaVersion: "1.0.0",
+      entries: manyEntries,
+      members: [],
+      archivedMonths: [],
+    })
+  );
+
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.data.entries.length, 1000);
+  assert.equal(result.data.skippedEntries, 5);
+});
