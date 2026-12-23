@@ -40,6 +40,8 @@ test("content security policy still allows the app's real dependencies", () => {
   // Fonts are fetched by the service worker too, so connect-src needs them.
   assert.match(csp, /connect-src[^;]*fonts\.gstatic\.com/);
   assert.match(csp, /connect-src[^;]*firestore\.googleapis\.com/);
+  // Firebase Auth's gapi helper beacons back to apis.google.com.
+  assert.match(csp, /connect-src[^;]*apis\.google\.com/);
   assert.match(csp, /font-src[^;]*fonts\.gstatic\.com/);
   assert.match(csp, /style-src[^;]*fonts\.googleapis\.com/);
   assert.match(csp, /frame-src[^;]*accounts\.google\.com/);
