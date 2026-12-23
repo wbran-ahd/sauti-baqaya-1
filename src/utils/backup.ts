@@ -34,7 +34,7 @@ export const SUPPORTED_BACKUP_SCHEMA_MAJOR = 1;
 export const MAX_BACKUP_ENTRIES = 1000;
 export const MAX_BACKUP_MEMBERS = 100;
 export const MAX_BACKUP_ARCHIVES = 24;
-export const MAX_ARCHIVE_RESTORE_ENTRIES = 500;
+export const MAX_ARCHIVE_RESTORE_ENTRIES = 1000;
 
 const MAX_AMOUNT = 100000000;
 const SAFE_DOC_ID = /^[a-zA-Z0-9_-]{1,128}$/;
@@ -216,8 +216,13 @@ export function parseLedgerBackup(rawText: string): BackupParseResult {
     return { ok: false, error: "بیک اپ میں کوئی درست اندراج نہیں ملا۔" };
   }
 
-  const skippedEntries = Math.min(root.entries.length, MAX_BACKUP_ENTRIES) -
-    restoredEntries.length;
+  // Both dropped-by-cap and invalid rows are reported, so a user never silently
+  // loses the tail of a large backup.
+  const droppedByCap = Math.max(0, root.entries.length - MAX_BACKUP_ENTRIES);
+  const skippedEntries =
+    Math.min(root.entries.length, MAX_BACKUP_ENTRIES) -
+    restoredEntries.length +
+    droppedByCap;
 
   const restoredMembers = Array.isArray(root.members)
     ? root.members

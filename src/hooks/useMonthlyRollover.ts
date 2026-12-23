@@ -14,6 +14,7 @@ import { db, OperationType } from "../firebase";
 import {
   ArchivedMonth,
   LedgerEntry,
+  MAX_ARCHIVED_MONTHS,
   getNextMonthKeyAndLabel,
   getSystemCurrentMonthInfo,
 } from "../utils/ledger";
@@ -31,6 +32,8 @@ import {
 
 export interface UseMonthlyRolloverArgs {
   user: FirebaseUser | null;
+  /** Name used for the auto-generated opening-balance entry of a new month. */
+  defaultMemberName?: string;
   isAdminMode: boolean;
   isAuthReady: boolean;
   isCloudFamilyReady: boolean;
@@ -59,6 +62,7 @@ export interface UseMonthlyRolloverArgs {
  */
 export function useMonthlyRollover({
   user,
+  defaultMemberName,
   isAdminMode,
   isAuthReady,
   isCloudFamilyReady,
@@ -77,6 +81,8 @@ export function useMonthlyRollover({
   logAudit,
 }: UseMonthlyRolloverArgs) {
   const autoRolloverCheckedRef = useRef(false);
+  const defaultMemberNameRef = useRef(defaultMemberName);
+  defaultMemberNameRef.current = defaultMemberName;
   const [isConfirmRolloverModalOpen, setIsConfirmRolloverModalOpen] = useState(false);
   const [pendingRolloverClosingLabel, setPendingRolloverClosingLabel] = useState("");
   const [pendingRolloverNextLabel, setPendingRolloverNextLabel] = useState("");
@@ -140,6 +146,7 @@ export function useMonthlyRollover({
         nextMonthKey: string;
         nextMonthLabel: string;
         isAutomatic?: boolean;
+        defaultMemberName?: string;
       },
       io?: MonthlyRolloverIO | null,
       idempotencyKey?: string
@@ -157,6 +164,8 @@ export function useMonthlyRollover({
             closingMonthLabel: input.closingMonthLabel,
             nextMonthKey: input.nextMonthKey,
             nextMonthLabel: input.nextMonthLabel,
+            defaultMemberName:
+              input.defaultMemberName ?? defaultMemberNameRef.current,
           },
           canWriteCloud
             ?               {
@@ -302,7 +311,7 @@ export function useMonthlyRollover({
       }
 
       if (!canWriteCloud) {
-        setArchivedMonths((prev) => [plan.archiveRecord, ...prev].slice(0, 12));
+        setArchivedMonths((prev) => [plan.archiveRecord, ...prev].slice(0, MAX_ARCHIVED_MONTHS));
         setEntries(plan.openingEntry ? [plan.openingEntry] : []);
       }
 

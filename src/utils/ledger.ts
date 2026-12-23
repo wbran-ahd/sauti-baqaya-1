@@ -158,6 +158,10 @@ export const URDU_MONTHS = [
 
 export const INITIAL_ENTRIES: LedgerEntry[] = [];
 
+// Five years of monthly archives stay reachable in the UI; older ones used to be
+// dropped silently at 12.
+export const MAX_ARCHIVED_MONTHS = 60;
+
 export const FAMILY_MEMBERS: string[] = [
   "نبیل",
   "والد صاحب",
@@ -697,9 +701,15 @@ export function createEntryId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+// Bidi overrides and zero-width marks can hide text (e.g. "50\u202E000") or make
+// two different-looking titles identical. They are stripped from user text.
+const BIDI_CONTROL_CHARS = /[\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
+
 export function sanitizeText(input: unknown, maxLength = 240): string {
   return String(input || "")
     .replace(/[<>]/g, "")
+    .replace(BIDI_CONTROL_CHARS, "")
+    .replace(/\s+/g, " ")
     .trim()
     .slice(0, maxLength);
 }

@@ -10,16 +10,24 @@ import {
   query,
   where,
   serverTimestamp,
+  writeBatch,
 } from "firebase/firestore";
 import { db, IS_FIREBASE_CONFIGURED } from "../firebase";
 import {
   OperationType,
   classifyFirestoreError,
 } from "../firebase";
+import { clearGuestLedgerLocalState } from "../utils/localStore";
+import {
+  buildGuestMigrationPayloads,
+  hasGuestLedgerData,
+  readGuestLedgerSnapshot,
+} from "../utils/guestMigration";
 import {
   FamilyMember,
   LedgerEntry,
   ArchivedMonth,
+  MAX_ARCHIVED_MONTHS,
   MemberPermissions,
   ADMIN_PERMISSIONS,
   DEFAULT_MEMBER_PERMISSIONS,
@@ -110,12 +118,94 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
     setIsCloudFamilyReady(false);
     setIsCloudEntriesReady(false);
 
+    // مہمان کھاتے کو کلاؤڈ میں اتارتا ہے (ایک ہی بار)۔
+    const uploadGuestLedger = async (
+      guest: ReturnType<typeof readGuestLedgerSnapshot>
+    ) => {
+      const payloads = buildGuestMigrationPayloads(familyId, guest);
+      // قواعد ہر کلیکشن میں مخصوص ٹائم اسٹیمپ چاہتے ہیں (کوئی اضافی فیلڈ نہیں)۔
+      const writes: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown> }> = [
+        {
+          ref: familyDocRef,
+          data: {
+            ownerUid: familyId,
+            activeMonthKey: payloads.family.activeMonthKey,
+            activeMonthLabel: payloads.family.activeMonthLabel,
+            ...(payloads.family.monthlyBudget > 0
+              ? { monthlyBudget: payloads.family.monthlyBudget }
+              : {}),
+            updatedAt: serverTimestamp(),
+          },
+        },
+        ...payloads.members.map((item) => ({
+          ref: doc(membersCol, item.id),
+          data: { ...item.data, createdAt: serverTimestamp() },
+        })),
+        ...payloads.invites.map((item) => ({
+          ref: doc(db, "invites", item.id),
+          data: {
+            ...item.data,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+        })),
+        ...payloads.archives.map((item) => ({
+          ref: doc(archivesCol, item.id),
+          data: { ...item.data, createdAt: serverTimestamp() },
+        })),
+        ...payloads.entries.map((item) => ({
+          ref: doc(entriesCol, item.id),
+          data: { ...item.data, createdAt: serverTimestamp() },
+        })),
+      ];
+
+      const batchSize = 400;
+      for (let index = 0; index < writes.length; index += batchSize) {
+        const batch = writeBatch(db);
+        for (const write of writes.slice(index, index + batchSize)) {
+          batch.set(write.ref, write.data);
+        }
+        await batch.commit();
+        if (cancelled) return;
+      }
+    };
+
     const initAndSubscribe = async () => {
       if (!isCrossFamilyMember && seededUidRef.current !== familyId) {
         try {
           const familySnap = await getDoc(familyDocRef);
           if (cancelled) return;
-          if (!familySnap.exists()) {
+
+          const existingEntriesSnap = await getDocs(
+            query(entriesCol, where("ownerUid", "==", familyId))
+          );
+          if (cancelled) return;
+          const existingMembersSnap = await getDocs(
+            query(membersCol, where("ownerUid", "==", familyId))
+          );
+          if (cancelled) return;
+          const existingArchivesSnap = await getDocs(
+            query(archivesCol, where("ownerUid", "==", familyId))
+          );
+          if (cancelled) return;
+
+          const cloudIsEmpty =
+            !familySnap.exists() ||
+            (existingEntriesSnap.empty &&
+              existingMembersSnap.empty &&
+              existingArchivesSnap.empty);
+
+          // No demo seeding: a brand-new family starts empty and is filled by
+          // the user, except for a guest ledger that is moved up once.
+          const guest = readGuestLedgerSnapshot();
+          if (cloudIsEmpty && hasGuestLedgerData(guest)) {
+            await uploadGuestLedger(guest);
+            if (cancelled) return;
+            clearGuestLedgerLocalState();
+            showToast(
+              `آپ کا مقامی کھاتہ کلاؤڈ اکاؤنٹ میں منتقل ہو گیا — ${guest.entries.length} اندراجات، ${guest.members.length} ممبران۔`
+            );
+          } else if (!familySnap.exists()) {
             const sys = getSystemCurrentMonthInfo();
             await setDoc(familyDocRef, {
               ownerUid: familyId,
@@ -123,26 +213,10 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
               activeMonthLabel: sys.label,
               updatedAt: serverTimestamp(),
             });
-          }
-
-          const existingEntriesSnap = await getDocs(
-            query(entriesCol, where("ownerUid", "==", familyId))
-          );
-          if (cancelled) return;
-          // Do not auto-seed the shipped demo ledger (150,000 jama across 5 entries)
-          // into a brand-new cloud family anymore. A new family starts with an empty
-          // ledger that the local/admin user fills manually.
-
-          const existingMembersSnap = await getDocs(
-            query(membersCol, where("ownerUid", "==", familyId))
-          );
-          if (cancelled) return;
-          if (existingMembersSnap.empty) {
-            // No auto-seeding of demo members — a new family starts empty.
-            // The admin adds members manually via the UI.
-          } else {
-            // Existing members already present — no legacy rotation needed
-            // since hardcoded demo invite codes have been removed.
+          } else if (hasGuestLedgerData(guest)) {
+            showToast(
+              "اس کلاؤڈ اکاؤنٹ میں پہلے سے ڈیٹا موجود ہے، اس لیے مقامی کھاتہ خودکار منتقل نہیں کیا گیا۔ JSON بیک اپ لے کر بحال کر سکتے ہیں۔"
+            );
           }
 
           seededUidRef.current = familyId;
@@ -352,7 +426,7 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
                 (a: any, b: any) =>
                   (Number(b.archivedAtMs) || 0) - (Number(a.archivedAtMs) || 0)
               );
-              setArchivedMonths(list.slice(0, 12));
+              setArchivedMonths(list.slice(0, MAX_ARCHIVED_MONTHS));
             },
             (error) => {
               if (!isCrossFamilyMember) {

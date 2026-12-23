@@ -7,7 +7,8 @@ import {
 } from "./ledger";
 
 /** حافظے/کلاؤڈ کی حد: ایک محفوظ مہینے میں زیادہ سے زیادہ 500 اندراجات۔ */
-export const MAX_ARCHIVE_ENTRIES = 500;
+// firestore.rules allows up to 1000 entries inside one archive document.
+export const MAX_ARCHIVE_ENTRIES = 1000;
 
 export interface MonthlyRolloverInput {
   entries: LedgerEntry[];
