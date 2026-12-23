@@ -32,6 +32,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Prepare Firebase web config
+        # No keys in git — the placeholder keeps the app in local-only mode.
+        run: npm run config:init
+
       - name: Install Chromium and system libraries
         run: npx playwright install --with-deps chromium
 

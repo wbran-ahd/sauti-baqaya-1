@@ -39,6 +39,9 @@ ui-debug.log
 artifacts/*.png
 artifacts/*.jpg
 
+# ---------- Agent workspace memory (local only) ----------
+.openhands/
+
 # ---------- OS / editor ----------
 .DS_Store
 Thumbs.db
