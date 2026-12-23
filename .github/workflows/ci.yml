@@ -34,13 +34,13 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Prepare Firebase web config
+        # Real keys stay out of git; the tracked placeholder keeps typecheck,
+        # unit tests and the bundle reproducible (local-only mode).
+        run: npm run config:init
+
       - name: Typecheck (tsc --noEmit)
         run: npm run lint
-
-      - name: Prepare Firebase web config
-        # Real keys stay out of git; CI builds with the tracked placeholder
-        # (local-only mode) so the bundle is still reproducible.
-        run: npm run config:init
 
       - name: Unit tests
         run: npm run test:unit
