@@ -34,6 +34,24 @@
 7. **Archive limits**: 1000 entries per monthly archive (matches the rules) and 60 archived months kept in the UI, so a
    busy month is no longer blocked and old months are not silently dropped after twelve.
 
+## 1b. Production Transport & Browser Hardening (Firebase Hosting headers)
+
+`firebase.json` sends these on every response (`src/utils/deployConfig.test.ts` guards them):
+
+1. `Content-Security-Policy` — `default-src 'self'`, no `unsafe-eval`, no `unsafe-inline` for scripts,
+   `object-src 'none'`, `base-uri 'self'`, `frame-ancestors 'none'`, `upgrade-insecure-requests`. Allowed hosts are
+   limited to what the app really uses: Google Fonts (styles + font files), Firebase Auth popups
+   (`accounts.google.com`, `*.firebaseapp.com`, `apis.google.com`) and Firestore/Auth endpoints.
+   `connect-src` also lists the font hosts because the service worker inherits the CSP and fetches fonts for its cache.
+2. `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`.
+3. `Permissions-Policy: camera=(self), microphone=(self), geolocation=(), payment=(), usb=()` — voice entry and the QR
+   scanner need camera/microphone; everything else is denied.
+4. `Cross-Origin-Opener-Policy: same-origin-allow-popups` (keeps the Google sign-in popup working) and
+   `Strict-Transport-Security`.
+5. `index.html` contains no inline event handlers, so the policy needs no `script-src 'unsafe-inline'` escape hatch.
+
+Local check: `npm run build && npm run serve:dist` serves `dist/` with exactly these headers on port 12001.
+
 ## 2. Dirty Dozen Payloads (Must Return PERMISSION_DENIED)
 1. Unauthenticated write to `/families/{uid}/entries/{id}`
 2. Unverified email write (`email_verified: false`) to `/families/{uid}`

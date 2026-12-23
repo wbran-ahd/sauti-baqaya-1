@@ -7,6 +7,9 @@ import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
+const pkg = JSON.parse(
+  fs.readFileSync(path.resolve(rootDir, 'package.json'), 'utf-8')
+) as {name: string; version: string};
 
 // GitHub Pages project sites are served from /<repo>/, so the Pages workflow
 // builds with GITHUB_PAGES=true. Local dev and normal builds stay at "/".
@@ -15,6 +18,9 @@ const base = process.env.GITHUB_PAGES === 'true' ? '/sauti-baqaya-1/' : '/';
 export default defineConfig(() => {
   return {
     base,
+    define: {
+      __APP_VERSION__: JSON.stringify(pkg.version),
+    },
     plugins: [
       react(),
       tailwindcss(),
