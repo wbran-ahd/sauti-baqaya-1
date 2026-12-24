@@ -26,6 +26,7 @@ import {
   formatPKR,
   parseArchiveEntries,
 } from "../utils/ledger";
+import { IS_FIREBASE_CONFIGURED } from "../firebase";
 
 interface LedgerDetailCardProps {
   activeTab: "jama" | "kharcha" | "baqi";
@@ -519,7 +520,9 @@ export function LedgerDetailCard({
               {isAdminMode && (
                 <div className="pt-1 flex items-center justify-between gap-2 rounded-2xl bg-white border border-slate-200/80 px-3.5 py-2.5">
                   <div className="text-[11px] text-slate-500 leading-snug">
-                    نیا مہینہ آتے ہی پچھلا ریکارڈ خودکار کلاؤڈ میں محفوظ ہوگا:
+                    {IS_FIREBASE_CONFIGURED
+                      ? "نیا مہینہ آتے ہی پچھلا ریکارڈ خودکار کلاؤڈ میں محفوظ ہوگا:"
+                      : "نیا مہینہ آتے ہی پچھلا ریکارڈ خودکار اسی ڈیوائس میں محفوظ ہوگا:"}
                   </div>
                   <button
                     type="button"
@@ -536,7 +539,9 @@ export function LedgerDetailCard({
                 <div className="pt-2 space-y-2">
                   <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 px-1">
                     <span>
-                      پچھلے مہینوں کا محفوظ کلاؤڈ ریکارڈ (
+                      {IS_FIREBASE_CONFIGURED
+                        ? "پچھلے مہینوں کا محفوظ کلاؤڈ ریکارڈ ("
+                        : "پچھلے مہینوں کا محفوظ ریکارڈ ("}
                       {archivedMonths.length})
                     </span>
                     <span className="text-slate-400">6+ ماہ محفوظ</span>
