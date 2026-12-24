@@ -354,6 +354,7 @@ invites/{inviteCode}                     # صرف exact-code get (list نہیں)
 - رکن کی اجازتیں `grants` ڈاکیومنٹ سے سرور پر چیک ہوتی ہیں؛ منسوخی فوری ہے
 - کوئی global admin نہیں — صرف `ownerUid == familyId`
 - تفصیل: [`security_spec.md`](security_spec.md)
+- پالیسی اور رابطہ: [`SECURITY.md`](SECURITY.md)
 - **Firebase `apiKey`** ایک عوامی web key ہے (browser میں استعمال ہوتی ہے)؛ اسے Firebase Console میں HTTP referrer restrictions کے ساتھ محدود رکھیں۔ کوئی سروس اکاؤنٹ/private key ریپو میں نہیں ہے۔
 - اصل web config فائل گٹ میں نہیں جاتی (`.gitignore` + `firebase-applet-config.example.json`)؛ CI میں keys `FIREBASE_WEB_CONFIG` secret سے آتی ہیں۔
 
