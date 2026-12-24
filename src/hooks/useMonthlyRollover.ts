@@ -10,7 +10,7 @@ import {
   updateDoc,
   writeBatch,
 } from "firebase/firestore";
-import { db, OperationType } from "../firebase";
+import { db, IS_FIREBASE_CONFIGURED, OperationType } from "../firebase";
 import {
   ArchivedMonth,
   LedgerEntry,
@@ -319,10 +319,14 @@ export function useMonthlyRollover({
       setActiveMonthKey(plan.nextMonthKey);
       setCurrentMonthLabel(plan.nextMonthLabel);
       setCardKey((prev) => prev + 1);
+      const savedNote =
+        IS_FIREBASE_CONFIGURED && canWriteCloud
+          ? "کلاؤڈ میں محفوظ"
+          : "اسی ڈیوائس میں محفوظ";
       showToast(
         input.isAutomatic
-          ? `نیا مہینہ (${plan.nextMonthLabel}) خودکار شروع ہو گیا اور ${plan.archiveRecord.monthLabel} کلاؤڈ میں محفوظ ہو گیا!`
-          : `${plan.nextMonthLabel} شروع ہو گیا! ${plan.archiveRecord.monthLabel} کا پورا ریکارڈ کلاؤڈ میں محفوظ کر دیا گیا ہے۔`
+          ? `نیا مہینہ (${plan.nextMonthLabel}) خودکار شروع ہو گیا اور ${plan.archiveRecord.monthLabel} ${savedNote} ہو گیا!`
+          : `${plan.nextMonthLabel} شروع ہو گیا! ${plan.archiveRecord.monthLabel} کا پورا ریکارڈ ${savedNote} کر دیا گیا ہے۔`
       );
     },
     [

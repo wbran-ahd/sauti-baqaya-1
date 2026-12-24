@@ -1009,6 +1009,7 @@ export default function App() {
       {showConfigNotice && !IS_FIREBASE_CONFIGURED && !showMemberLockScreen && (
         <div
           role="alert"
+          onClick={(e) => e.stopPropagation()}
           className="fixed bottom-[calc(env(safe-area-inset-bottom)+8.5rem)] left-1/2 -translate-x-1/2 z-[55] w-[min(92vw,26rem)] max-h-[45dvh] overflow-y-auto rounded-2xl bg-[#faf9f8] border border-amber-300 shadow-[0_18px_45px_-12px_rgba(15,23,42,0.35)] px-4 py-3 text-right space-y-2"
         >
           <div className="flex items-start justify-between gap-2">
@@ -1034,6 +1035,7 @@ export default function App() {
       {cloudErrorNotice && (
         <div
           role="alert"
+          onClick={(e) => e.stopPropagation()}
           className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[55] w-[min(92vw,26rem)] rounded-2xl bg-[#faf9f8] border border-amber-300 shadow-[0_18px_45px_-12px_rgba(15,23,42,0.35)] px-4 py-3 text-right space-y-2"
         >
           <div className="flex items-start justify-between gap-2">
