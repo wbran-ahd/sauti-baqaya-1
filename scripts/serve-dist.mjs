@@ -6,7 +6,7 @@ import path from "node:path";
 
 const port = Number(process.env.PORT || 12001);
 const rootDir = path.resolve(import.meta.dirname, "..");
-const distDir = path.join(rootDir, "dist");
+const distDir = path.resolve(rootDir, process.env.DIST_DIR || path.join(rootDir, "dist"));
 const config = JSON.parse(
   fs.readFileSync(path.join(rootDir, "firebase.json"), "utf-8")
 );

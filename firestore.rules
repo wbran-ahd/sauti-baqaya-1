@@ -409,7 +409,7 @@ service cloud.firestore {
 
       match /grants/{memberUid} {
         allow get: if isValidId(familyId) && isValidId(memberUid) && isVerified() && (request.auth.uid == memberUid || isParentFamilyOwner(familyId) || isAdmin());
-        allow list: if isValidId(familyId) && isVerified() && isParentFamilyOwner(familyId);
+        allow list: if isValidId(familyId) && isVerified() && (isFamilyOwner(familyId) || isParentFamilyOwner(familyId));
         allow create: if isValidId(familyId) &&
           isValidId(memberUid) &&
           isVerified() &&
@@ -442,8 +442,11 @@ service cloud.firestore {
       }
 
       match /archives/{archiveId} {
-        allow get: if isValidId(familyId) && isValidId(archiveId) && (isParentFamilyOwner(familyId) || isAdmin() || (hasActiveGrant(familyId) && grantHasBothViewPermissions(familyId)));
-        allow list: if isValidId(familyId) && isVerified() && (isParentFamilyOwner(familyId) || isAdmin() || (hasActiveGrant(familyId) && grantHasBothViewPermissions(familyId)));
+        // Owner identity is familyId itself, so reads never need the parent
+        // document to exist (a first-run query would otherwise fail with an
+        // evaluation error before families/{uid} has been created).
+        allow get: if isValidId(familyId) && isValidId(archiveId) && (isFamilyOwner(familyId) || isAdmin() || (hasActiveGrant(familyId) && grantHasBothViewPermissions(familyId)));
+        allow list: if isValidId(familyId) && isVerified() && (isFamilyOwner(familyId) || isAdmin() || (hasActiveGrant(familyId) && grantHasBothViewPermissions(familyId)));
         allow create: if isValidId(familyId) &&
           isValidId(archiveId) &&
           isVerified() &&
@@ -457,8 +460,8 @@ service cloud.firestore {
       match /audit/{auditId} {
         // آڈٹ میں اندراج کے عنوانات اور ممبروں کے نام ہوتے ہیں، اس لیے کلاؤڈ
         // آڈٹ صرف مالک پڑھتا ہے (ایپ ممبر کے لیے مقامی لاگ دکھاتی ہے)۔
-        allow get: if isValidId(familyId) && isValidId(auditId) && isVerified() && (isParentFamilyOwner(familyId) || isAdmin());
-        allow list: if isValidId(familyId) && isVerified() && (isParentFamilyOwner(familyId) || isAdmin());
+        allow get: if isValidId(familyId) && isValidId(auditId) && isVerified() && (isFamilyOwner(familyId) || isAdmin());
+        allow list: if isValidId(familyId) && isVerified() && (isFamilyOwner(familyId) || isAdmin());
         allow create: if isValidId(familyId) &&
           isVerified() &&
           isValidAudit(incoming(), auditId) &&

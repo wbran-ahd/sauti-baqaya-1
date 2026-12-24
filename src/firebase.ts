@@ -1,5 +1,6 @@
 import { initializeApp } from "firebase/app";
 import {
+  connectAuthEmulator,
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
@@ -7,6 +8,7 @@ import {
 } from "firebase/auth";
 import * as firestoreSdk from "firebase/firestore";
 import {
+  connectFirestoreEmulator,
   getFirestore,
   initializeFirestore,
   persistentLocalCache,
@@ -86,6 +88,15 @@ function createResilientFirestore(): Firestore {
 
 export const db = createResilientFirestore();
 export const auth = getAuth(app);
+
+// Local emulator wiring for end-to-end sync tests:
+// `npx vite build --mode emulator` (reads VITE_FIREBASE_EMULATOR from .env.emulator).
+// Production builds never set the flag, so this block is compiled out.
+if (import.meta.env.VITE_FIREBASE_EMULATOR === "1") {
+  connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
+  connectFirestoreEmulator(db, "127.0.0.1", 8080);
+}
+
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: "select_account" });
 

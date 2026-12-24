@@ -443,6 +443,31 @@ describe("positive controls (so the denials below are meaningful)", () => {
     );
   });
 
+  test("first sign-in queries work before families/{uid} exists", async () => {
+    // A brand-new account has no family document yet; the app probes these
+    // collections before creating it, so reads must not depend on the parent.
+    const db = strangerDb();
+    await assertSucceeds(
+      getDocs(
+        query(
+          collection(db, "families", STRANGER_UID, "archives"),
+          where("ownerUid", "==", STRANGER_UID)
+        )
+      )
+    );
+    await assertSucceeds(
+      getDocs(collection(db, "families", STRANGER_UID, "audit"))
+    );
+    await assertSucceeds(
+      getDocs(
+        query(
+          collection(db, "families", STRANGER_UID, "entries"),
+          where("ownerUid", "==", STRANGER_UID)
+        )
+      )
+    );
+  });
+
   test("member with an active grant can read the family entries", async () => {
     const db = memberDb();
     await assertSucceeds(

@@ -54,7 +54,11 @@ import { useToast } from "./hooks/useToast";
 import { useCloudErrorNotice } from "./hooks/useCloudErrorNotice";
 import { useAuthSession } from "./hooks/useAuthSession";
 import { useLedgerStore } from "./hooks/useLedgerStore";
-import { readEntryDraft } from "./utils/localStore";
+import {
+  readConfigNoticeDismissed,
+  readEntryDraft,
+  writeConfigNoticeDismissed,
+} from "./utils/localStore";
 import { useMemberSession } from "./hooks/useMemberSession";
 import { useAuditLog } from "./hooks/useAuditLog";
 import { useOfflineSyncQueue } from "./hooks/useOfflineSyncQueue";
@@ -164,7 +168,7 @@ export default function App() {
     useState<MemberPermissions>({ ...DEFAULT_MEMBER_PERMISSIONS });
   const [isAuditLogOpen, setIsAuditLogOpen] = useState(false);
   const [showConfigNotice, setShowConfigNotice] = useState(
-    !IS_FIREBASE_CONFIGURED
+    () => !IS_FIREBASE_CONFIGURED && !readConfigNoticeDismissed()
   );
   const [currentDateText, setCurrentDateText] = useState("");
 
@@ -917,26 +921,35 @@ export default function App() {
             onClick={(e) => e.stopPropagation()}
             className="relative z-10 shrink-0 pb-6 pt-2 flex flex-col items-center justify-center min-h-[104px]"
           >
-            {activePermissions.canUseVoice ? (
-              <>
-                <button
-                  type="button"
-                  onClick={startVoiceRecording}
-                  aria-label="مائیک دبا کر بولیں"
-                  className="group relative h-16 w-16 rounded-full bg-white/95 hover:bg-white text-slate-900 border border-white shadow-[0_16px_38px_rgba(15,23,42,0.18),inset_0_1px_1px_rgba(255,255,255,0.9)] flex items-center justify-center transition-all duration-300 hover:scale-105 active:scale-95 cursor-pointer"
-                >
-                  <span className="absolute inset-0 rounded-full bg-slate-900/5 group-hover:scale-115 transition-transform duration-300" />
-                  <Mic className="w-7 h-7 text-slate-800 transition-transform duration-200 group-hover:scale-105" />
-                </button>
-                <span className="mt-2.5 text-xs font-medium text-slate-600">
-                  مائیک دبائیں اور بول کر جمع یا خرچہ درج کریں
-                </span>
-              </>
-            ) : (
-              <span className="text-[11px] text-slate-500">
-                فعال رکن: {activeMemberSession?.memberName}
-              </span>
-            )}
+            <button
+              type="button"
+              onClick={startVoiceRecording}
+              aria-label={
+                activePermissions.canUseVoice
+                  ? "مائیک دبا کر بولیں"
+                  : "وائس اندراج کی اجازت نہیں"
+              }
+              aria-disabled={!activePermissions.canUseVoice}
+              className={`group relative h-16 w-16 rounded-full text-slate-900 border border-white shadow-[0_16px_38px_rgba(15,23,42,0.18),inset_0_1px_1px_rgba(255,255,255,0.9)] flex items-center justify-center transition-all duration-300 ${
+                activePermissions.canUseVoice
+                  ? "bg-white/95 hover:bg-white hover:scale-105 active:scale-95 cursor-pointer"
+                  : "bg-white/55 opacity-70 cursor-not-allowed"
+              }`}
+            >
+              <span className="absolute inset-0 rounded-full bg-slate-900/5 group-hover:scale-115 transition-transform duration-300" />
+              <Mic
+                className={`w-7 h-7 transition-transform duration-200 group-hover:scale-105 ${
+                  activePermissions.canUseVoice ? "text-slate-800" : "text-slate-400"
+                }`}
+              />
+            </button>
+            <span className="mt-2.5 text-xs font-medium text-slate-600 text-center">
+              {activePermissions.canUseVoice
+                ? "مائیک دبائیں اور بول کر جمع یا خرچہ درج کریں"
+                : activeMemberSession
+                  ? `فعال رکن: ${activeMemberSession.memberName} — وائس کی اجازت نہیں`
+                  : "وائس اندراج دستیاب نہیں"}
+            </span>
           </footer>
         </>
       )}
@@ -981,12 +994,12 @@ export default function App() {
         onSubmit={handleManualAddOrEdit}
       />
 
-      {/* نوٹیفکیشن ٹوسٹ */}
+      {/* نوٹیفکیشن ٹوسٹ — مائیک بٹن کے اوپر، تاکہ کبھی اسے نہ ڈھکے */}
       {toastMessage && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-slate-900 text-white text-xs font-medium shadow-xl"
+          className="fixed bottom-[calc(env(safe-area-inset-bottom)+8.5rem)] left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-slate-900 text-white text-xs font-medium shadow-xl"
         >
           {toastMessage}
         </div>
@@ -996,7 +1009,7 @@ export default function App() {
       {showConfigNotice && !IS_FIREBASE_CONFIGURED && !showMemberLockScreen && (
         <div
           role="alert"
-          className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[55] w-[min(92vw,26rem)] rounded-2xl bg-[#faf9f8] border border-amber-300 shadow-[0_18px_45px_-12px_rgba(15,23,42,0.35)] px-4 py-3 text-right space-y-2"
+          className="fixed bottom-[calc(env(safe-area-inset-bottom)+8.5rem)] left-1/2 -translate-x-1/2 z-[55] w-[min(92vw,26rem)] max-h-[45dvh] overflow-y-auto rounded-2xl bg-[#faf9f8] border border-amber-300 shadow-[0_18px_45px_-12px_rgba(15,23,42,0.35)] px-4 py-3 text-right space-y-2"
         >
           <div className="flex items-start justify-between gap-2">
             <p className="text-xs text-slate-800 leading-6">
@@ -1005,7 +1018,10 @@ export default function App() {
             <button
               type="button"
               aria-label="نوٹس بند کریں"
-              onClick={() => setShowConfigNotice(false)}
+              onClick={() => {
+                setShowConfigNotice(false);
+                writeConfigNoticeDismissed();
+              }}
               className="text-slate-500 hover:text-slate-800 text-sm leading-none px-1 cursor-pointer"
             >
               ✕

@@ -12,6 +12,7 @@ export const STORAGE_KEYS = {
   revoked: "sb_member_revoked_v1",
   entryDraft: "sb_entry_draft_v1",
   pwaVersion: "sb_pwa_version",
+  configNoticeDismissed: "sb_config_notice_dismissed_v1",
 } as const;
 
 /**
@@ -251,6 +252,26 @@ export function writeLocalPwaVersion(version: string): void {
   try {
     if (typeof window !== "undefined") {
       window.localStorage.setItem(STORAGE_KEYS.pwaVersion, version);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/** Firebase-config notice: shown once, then stays dismissed on this device. */
+export function readConfigNoticeDismissed(): boolean {
+  try {
+    if (typeof window === "undefined") return false;
+    return window.localStorage.getItem(STORAGE_KEYS.configNoticeDismissed) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function writeConfigNoticeDismissed(): void {
+  try {
+    if (typeof window !== "undefined" && localStorageAvailable()) {
+      window.localStorage.setItem(STORAGE_KEYS.configNoticeDismissed, "1");
     }
   } catch {
     // ignore storage errors
