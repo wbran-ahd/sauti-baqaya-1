@@ -1,0 +1,551 @@
+{
+ "version": 2,
+ "files": {
+  "extracted/firestore.rules": [
+   {
+    "id": "b62c2fbf-8988-420b-b77f-294c2e5a778e",
+    "severity": "high",
+    "summary": "Invite codes shipped in source and seeded as real invite docs let anyone with the repo join a family; issue random per-family codes, and keep update rules separate from create-only checks.",
+    "file": ".codela/lessons/demo-invite-codes-shipped-in-source-were-seeded-as-d8861b.md",
+    "keys": [
+     "createdAt",
+     "getRandomValues"
+    ],
+    "topics": [
+     "family invites",
+     "firestore rules",
+     "member permissions",
+     "entry editing"
+    ],
+    "check": "Do invite codes come from a random generator at provisioning time, and do update rules avoid create-only checks like createdAt == request.time? (edit entry → accepted)"
+   }
+  ],
+  "extracted/src/App.tsx": [
+   {
+    "id": "b62c2fbf-8988-420b-b77f-294c2e5a778e",
+    "severity": "high",
+    "summary": "Invite codes shipped in source and seeded as real invite docs let anyone with the repo join a family; issue random per-family codes, and keep update rules separate from create-only checks.",
+    "file": ".codela/lessons/demo-invite-codes-shipped-in-source-were-seeded-as-d8861b.md",
+    "keys": [
+     "createdAt",
+     "getRandomValues"
+    ],
+    "topics": [
+     "family invites",
+     "firestore rules",
+     "member permissions",
+     "entry editing"
+    ],
+    "check": "Do invite codes come from a random generator at provisioning time, and do update rules avoid create-only checks like createdAt == request.time? (edit entry → accepted)"
+   }
+  ],
+  "extracted/src/utils/ledger.ts": [
+   {
+    "id": "b62c2fbf-8988-420b-b77f-294c2e5a778e",
+    "severity": "high",
+    "summary": "Invite codes shipped in source and seeded as real invite docs let anyone with the repo join a family; issue random per-family codes, and keep update rules separate from create-only checks.",
+    "file": ".codela/lessons/demo-invite-codes-shipped-in-source-were-seeded-as-d8861b.md",
+    "keys": [
+     "createdAt",
+     "getRandomValues"
+    ],
+    "topics": [
+     "family invites",
+     "firestore rules",
+     "member permissions",
+     "entry editing"
+    ],
+    "check": "Do invite codes come from a random generator at provisioning time, and do update rules avoid create-only checks like createdAt == request.time? (edit entry → accepted)"
+   }
+  ],
+  "firestore.rules": [
+   {
+    "id": "db763f2f-aba8-447f-a757-567f8b5b09bd",
+    "severity": "high",
+    "summary": "A Firestore rule once rate-limited invite reads using a user-writable rate_limits doc whose lastRequest had to be a number, and real Firebase config was replaced by placeholders. Later commits made the stamps server time and added placeholder detection. Do not reintroduce client-controlled or misty…",
+    "file": ".codela/lessons/firestore-rate-limit-rule-reads-a-client-written-t-4f38b0.md",
+    "keys": [
+     "rate_limits",
+     "lastRequest",
+     "updatedAt",
+     "isValidRateLimitDoc",
+     "serverTimestamp",
+     "isRateLimited",
+     "rateLimitLastRequest",
+     "isPlaceholderConfigValue",
+     "MISSING_FIREBASE_CONFIG_KEYS",
+     "IS_FIREBASE_CONFIGURED",
+     "projectId",
+     "appId"
+    ],
+    "topics": [
+     "invite lookup",
+     "firestore rules",
+     "firebase config",
+     "family join"
+    ]
+   },
+   {
+    "id": "078dfdc3-e422-4031-ad99-6043e56da255",
+    "severity": "high",
+    "summary": "Firestore rules called a nonexistent data.entries.all() on the archive create rule, so every archive create was rejected; use only rule functions that exist and test the rule.",
+    "file": ".codela/lessons/do-not-call-list-methods-that-firestore-rules-lack-cef702.md",
+    "keys": [
+     "entriesCount"
+    ],
+    "topics": [
+     "archive",
+     "firestore rules",
+     "rule tests"
+    ],
+    "check": "Does every function used in the changed firestore.rules exist in Firestore rules and have an emulator test? (a rule calling list.all() fails every create)"
+   }
+  ],
+  "src/App.tsx": [
+   {
+    "id": "453c845c-818e-4d15-a09e-c45b75d9ca94",
+    "severity": "high",
+    "summary": "Firestore write or listen errors were rethrown into React render, unmounting the whole app; classify them into a non-fatal notice with retry, and never wipe local ledger on reload.",
+    "file": ".codela/lessons/firestore-failures-rethrown-into-render-crashed-th-f29de5.md",
+    "keys": [
+     "localStorage",
+     "cloudErrorNotice",
+     "setCloudErrorNotice",
+     "cloudSyncNonce",
+     "reportFirestoreError",
+     "retryCloudSync",
+     "useCloudErrorNotice",
+     "/hooks/use",
+     "classifyFirestoreError",
+     "fatalError",
+     "handleFirestoreError"
+    ],
+    "topics": [
+     "cloud sync errors",
+     "error screen",
+     "offline ledger",
+     "firestore listeners"
+    ]
+   },
+   {
+    "id": "ae9bfbb0-c7c5-4c40-ae60-9ba019330226",
+    "severity": "high",
+    "summary": "Backup import to Firestore sliced entries to 200 and members to 50, silently losing the rest; restore must write everything in chunks of at most 500 per batch.",
+    "file": ".codela/lessons/cloud-backup-restore-silently-dropped-entries-past-1c930a.md",
+    "keys": [
+     "setDoc",
+     "writeBatch",
+     "handleConfirmBackupImport",
+     "useBackupTransfer",
+     "useMonthlyRollover",
+     "MAX_ATOMIC_ROLLOVER_WRITES",
+     "rolloverIdempotencyKey",
+     "/utils/rollover.ts",
+     "restored.members.slice",
+     "archive.rollover.blocked",
+     "archivedMonths"
+    ],
+    "topics": [
+     "backup restore",
+     "month rollover",
+     "cloud sync",
+     "family ledger"
+    ],
+    "check": "Does this change write every restored record in chunks of at most 500 per writeBatch, with no slice or fixed cap truncating entries, members or archives before the write?"
+   },
+   {
+    "id": "06b1e8f6-2a5c-4de8-8df4-68bae9c15e65",
+    "severity": "medium",
+    "summary": "A cleanup commit left gallery upload with no file input (its ref sat on the manual-code text box) and stopped saving the month label locally; browser tests failed and deploy never ran.",
+    "file": ".codela/lessons/cleanup-commit-dropped-file-input-and-month-label--7c63a7.md",
+    "keys": [
+     "fileInputRef",
+     "monthKey",
+     "monthMeta"
+    ],
+    "topics": [
+     "qr scanner",
+     "invite code entry",
+     "gallery upload",
+     "month label",
+     "deploy checks"
+    ],
+    "check": "Does the diff keep a real file input behind the gallery picker's ref, the manual invite-code form, and the saved month label, with browser tests passing? (picker ref on a text box → no)"
+   },
+   {
+    "id": "edf417bf-922a-4c26-afd9-92f6fc451549",
+    "severity": "medium",
+    "summary": "The ?mode=member query parameter stays in the address bar after join, exit or leave unless removed; resetting the in-memory onboarding flag alone is not enough.",
+    "file": ".codela/lessons/clear-mode-member-from-the-url-when-leaving-member-a0f726.md",
+    "keys": [
+     "replaceState",
+     "isMemberOnboardingUrl",
+     "handleQrDecoded",
+     "handleExitMemberSession",
+     "handleLeaveFamily",
+     "handleOpenAdminMode",
+     "useMemberSession",
+     "clearMemberModeQueryParam",
+     "setIsMemberOnboardingUrl"
+    ],
+    "topics": [
+     "member link",
+     "qr welcome screen",
+     "admin mode",
+     "family membership"
+    ]
+   },
+   {
+    "id": "f28599ae-17a8-44fa-9a65-86ecc48a35ed",
+    "severity": "low",
+    "summary": "The ?mode=member welcome screen disables the header and shows no sign-in button, so a signed-in owner had no way back to the ledger.",
+    "file": ".codela/lessons/member-qr-welcome-screen-had-no-exit-for-a-signed--84d894.md",
+    "keys": [
+     "isMemberOnboardingUrl",
+     "isCurrentUserRevoked",
+     "handleOpenAdminMode",
+     "useMemberSession",
+     "replaceState",
+     "setIsMemberOnboardingUrl"
+    ],
+    "topics": [
+     "member invite screen",
+     "qr welcome card",
+     "admin mode",
+     "ledger access"
+    ],
+    "check": "Does every screen I changed that hides the header still show a visible exit back to the main view for a signed-in owner or admin who arrived via a mode URL parameter?"
+   }
+  ],
+  "src/components/ErrorBoundary.tsx": [
+   {
+    "id": "453c845c-818e-4d15-a09e-c45b75d9ca94",
+    "severity": "high",
+    "summary": "Firestore write or listen errors were rethrown into React render, unmounting the whole app; classify them into a non-fatal notice with retry, and never wipe local ledger on reload.",
+    "file": ".codela/lessons/firestore-failures-rethrown-into-render-crashed-th-f29de5.md",
+    "keys": [
+     "localStorage",
+     "cloudErrorNotice",
+     "setCloudErrorNotice",
+     "cloudSyncNonce",
+     "reportFirestoreError",
+     "retryCloudSync",
+     "useCloudErrorNotice",
+     "/hooks/use",
+     "classifyFirestoreError",
+     "fatalError",
+     "handleFirestoreError"
+    ],
+    "topics": [
+     "cloud sync errors",
+     "error screen",
+     "offline ledger",
+     "firestore listeners"
+    ]
+   }
+  ],
+  "src/components/QrScannerPanel.tsx": [
+   {
+    "id": "06b1e8f6-2a5c-4de8-8df4-68bae9c15e65",
+    "severity": "medium",
+    "summary": "A cleanup commit left gallery upload with no file input (its ref sat on the manual-code text box) and stopped saving the month label locally; browser tests failed and deploy never ran.",
+    "file": ".codela/lessons/cleanup-commit-dropped-file-input-and-month-label--7c63a7.md",
+    "keys": [
+     "fileInputRef",
+     "monthKey",
+     "monthMeta"
+    ],
+    "topics": [
+     "qr scanner",
+     "invite code entry",
+     "gallery upload",
+     "month label",
+     "deploy checks"
+    ],
+    "check": "Does the diff keep a real file input behind the gallery picker's ref, the manual invite-code form, and the saved month label, with browser tests passing? (picker ref on a text box → no)"
+   }
+  ],
+  "src/declarations.d.ts": [
+   {
+    "id": "db763f2f-aba8-447f-a757-567f8b5b09bd",
+    "severity": "high",
+    "summary": "A Firestore rule once rate-limited invite reads using a user-writable rate_limits doc whose lastRequest had to be a number, and real Firebase config was replaced by placeholders. Later commits made the stamps server time and added placeholder detection. Do not reintroduce client-controlled or misty…",
+    "file": ".codela/lessons/firestore-rate-limit-rule-reads-a-client-written-t-4f38b0.md",
+    "keys": [
+     "rate_limits",
+     "lastRequest",
+     "updatedAt",
+     "isValidRateLimitDoc",
+     "serverTimestamp",
+     "isRateLimited",
+     "rateLimitLastRequest",
+     "isPlaceholderConfigValue",
+     "MISSING_FIREBASE_CONFIG_KEYS",
+     "IS_FIREBASE_CONFIGURED",
+     "projectId",
+     "appId"
+    ],
+    "topics": [
+     "invite lookup",
+     "firestore rules",
+     "firebase config",
+     "family join"
+    ]
+   }
+  ],
+  "src/firebase.ts": [
+   {
+    "id": "db763f2f-aba8-447f-a757-567f8b5b09bd",
+    "severity": "high",
+    "summary": "A Firestore rule once rate-limited invite reads using a user-writable rate_limits doc whose lastRequest had to be a number, and real Firebase config was replaced by placeholders. Later commits made the stamps server time and added placeholder detection. Do not reintroduce client-controlled or misty…",
+    "file": ".codela/lessons/firestore-rate-limit-rule-reads-a-client-written-t-4f38b0.md",
+    "keys": [
+     "rate_limits",
+     "lastRequest",
+     "updatedAt",
+     "isValidRateLimitDoc",
+     "serverTimestamp",
+     "isRateLimited",
+     "rateLimitLastRequest",
+     "isPlaceholderConfigValue",
+     "MISSING_FIREBASE_CONFIG_KEYS",
+     "IS_FIREBASE_CONFIGURED",
+     "projectId",
+     "appId"
+    ],
+    "topics": [
+     "invite lookup",
+     "firestore rules",
+     "firebase config",
+     "family join"
+    ]
+   },
+   {
+    "id": "453c845c-818e-4d15-a09e-c45b75d9ca94",
+    "severity": "high",
+    "summary": "Firestore write or listen errors were rethrown into React render, unmounting the whole app; classify them into a non-fatal notice with retry, and never wipe local ledger on reload.",
+    "file": ".codela/lessons/firestore-failures-rethrown-into-render-crashed-th-f29de5.md",
+    "keys": [
+     "localStorage",
+     "cloudErrorNotice",
+     "setCloudErrorNotice",
+     "cloudSyncNonce",
+     "reportFirestoreError",
+     "retryCloudSync",
+     "useCloudErrorNotice",
+     "/hooks/use",
+     "classifyFirestoreError",
+     "fatalError",
+     "handleFirestoreError"
+    ],
+    "topics": [
+     "cloud sync errors",
+     "error screen",
+     "offline ledger",
+     "firestore listeners"
+    ]
+   }
+  ],
+  "src/hooks/useFamilyCloudSync.ts": [
+   {
+    "id": "2b172bd6-4f71-4a98-8ec0-123f2c447349",
+    "severity": "medium",
+    "summary": "CSV export must double embedded quotes and neutralize cells starting with =, +, -, @, tab or carriage return, or user text runs as spreadsheet formulas.",
+    "file": ".codela/lessons/csv-export-escaping-let-spreadsheet-formulas-throu-ec83e1.md",
+    "keys": [],
+    "topics": [
+     "csv export",
+     "ledger report",
+     "family ledger"
+    ],
+    "check": "Does the CSV cell escaper double embedded quotes and neutralize values starting with =, +, -, @, tab or CR?"
+   }
+  ],
+  "src/hooks/useMonthlyRollover.ts": [
+   {
+    "id": "36825066-4c47-46f1-b8a9-e7da0fb55c0c",
+    "severity": "high",
+    "summary": "Rollover used timestamped archive ids and treated an existing archive as finished, so retries duplicated data or left archived entries in the active ledger; use deterministic ids and check leftovers.",
+    "file": ".codela/lessons/monthly-rollover-must-be-idempotent-and-reconcile--19cf68.md",
+    "keys": [
+     "setDoc",
+     "hasPendingArchivedEntries",
+     "saveArchive",
+     "saveEntry",
+     "commitAtomic",
+     "getDoc"
+    ],
+    "topics": [
+     "monthly rollover",
+     "month archive",
+     "opening balance",
+     "cloud sync"
+    ],
+    "check": "If the rollover is interrupted after saving the archive and re-run, does it reuse the same archive and opening ids and still delete leftover entries? (retry → one archive)"
+   },
+   {
+    "id": "2b172bd6-4f71-4a98-8ec0-123f2c447349",
+    "severity": "medium",
+    "summary": "CSV export must double embedded quotes and neutralize cells starting with =, +, -, @, tab or carriage return, or user text runs as spreadsheet formulas.",
+    "file": ".codela/lessons/csv-export-escaping-let-spreadsheet-formulas-throu-ec83e1.md",
+    "keys": [],
+    "topics": [
+     "csv export",
+     "ledger report",
+     "family ledger"
+    ],
+    "check": "Does the CSV cell escaper double embedded quotes and neutralize values starting with =, +, -, @, tab or CR?"
+   }
+  ],
+  "src/utils/lazyWithRetry.ts": [
+   {
+    "id": "30092fb6-824c-4115-a63e-2c4ef47c62a4",
+    "severity": "medium",
+    "summary": "Lazy-load retry reloads the page once on a missing chunk; clearing the sessionStorage flag after each success allowed repeated reloads, so keep it set for the tab.",
+    "file": ".codela/lessons/reload-once-guard-for-stale-chunks-must-not-be-res-9d288d.md",
+    "keys": [
+     "sessionStorage",
+     "writeReloadFlag"
+    ],
+    "topics": [
+     "lazy loading",
+     "page reload",
+     "error boundary",
+     "deploys"
+    ],
+    "check": "Does the automatic reload on a failed chunk load set its sessionStorage flag and never clear it after later successful loads? (load ok, then fail twice → one reload)"
+   },
+   {
+    "id": "51892043-91b4-4bda-b794-9190d7352c51",
+    "severity": "low",
+    "summary": "The lazy-load retry reloaded the page on any chunk import failure; it now reloads only when navigator.onLine is true and the reload flag isn't set.",
+    "file": ".codela/lessons/lazy-load-retry-reloaded-the-page-for-a-missing-ch-dde042.md",
+    "keys": [
+     "onLine",
+     "lazyWithRetry",
+     "window.navigator.onLine",
+     "writeReloadFlag"
+    ],
+    "topics": [
+     "lazy loading",
+     "offline mode",
+     "page reload"
+    ],
+    "check": "Does my diff keep navigator.onLine as a required condition before any page reload after a failed dynamic import, alongside the reload-flag check? (online true, flag unset → reload; offline → no reload)"
+   }
+  ],
+  "src/utils/ledger.ts": [
+   {
+    "id": "a183fdfc-6586-4289-8e11-4e2a0bb2e8b5",
+    "severity": "high",
+    "summary": "Voice parsing defaulted a missing spoken amount to 2500 rupees, creating fabricated ledger entries; a missing amount must stay 0/unknown and block saving.",
+    "file": ".codela/lessons/voice-entry-invented-a-default-amount-of-2500-when-17c719.md",
+    "keys": [
+     "parseVoiceCommand",
+     "extractSafeAmount",
+     "cleanText",
+     "extractedAmount"
+    ],
+    "topics": [
+     "voice entry",
+     "ledger entries",
+     "amount parsing",
+     "voice confirmation"
+    ],
+    "check": "If no amount is spoken, does the parser return no amount and does saving refuse the entry rather than defaulting to a number? (utterance without amount → no entry)"
+   },
+   {
+    "id": "95fec8c9-64c5-4532-84e3-966e0f3aa21e",
+    "severity": "high",
+    "summary": "Urdu amount parsing was once 'fixed' by matching specific phrases like '5 lakh 52 thousand' and adding fixed offsets, instead of generic lakh/thousand accumulation, so other amounts still parsed wrongly; a later commit replaced this with generic accumulation, and special-case patches must not come …",
+    "file": ".codela/lessons/urdu-spoken-number-parser-patched-with-hardcoded-p-27ad77.md",
+    "keys": [
+     "parseUrduSpokenNumber",
+     "finalAmount",
+     "/utils/ledger.ts"
+    ],
+    "topics": [
+     "voice entry",
+     "urdu number parsing",
+     "ledger amounts"
+    ],
+    "check": "Does my diff fix the lakh-plus-thousand accumulation generically, with no phrase-specific checks or added constant offsets?"
+   }
+  ],
+  "src/utils/rollover.ts": [
+   {
+    "id": "36825066-4c47-46f1-b8a9-e7da0fb55c0c",
+    "severity": "high",
+    "summary": "Rollover used timestamped archive ids and treated an existing archive as finished, so retries duplicated data or left archived entries in the active ledger; use deterministic ids and check leftovers.",
+    "file": ".codela/lessons/monthly-rollover-must-be-idempotent-and-reconcile--19cf68.md",
+    "keys": [
+     "setDoc",
+     "hasPendingArchivedEntries",
+     "saveArchive",
+     "saveEntry",
+     "commitAtomic",
+     "getDoc"
+    ],
+    "topics": [
+     "monthly rollover",
+     "month archive",
+     "opening balance",
+     "cloud sync"
+    ],
+    "check": "If the rollover is interrupted after saving the archive and re-run, does it reuse the same archive and opening ids and still delete leftover entries? (retry → one archive)"
+   },
+   {
+    "id": "1ce902d5-5b0d-4400-bd31-f660219c41f7",
+    "severity": "high",
+    "summary": "Monthly rollover must delete exactly the entries it archived. The ids to delete once came from all entries while archiving was capped at 500, so the overflow was lost. Today oldIds comes from archiveEntries, and a month with more than 500 entries is blocked with no ids to delete.",
+    "file": ".codela/lessons/rollover-deleted-all-entries-though-only-the-first-e2cccb.md",
+    "keys": [
+     "oldIds",
+     "archiveEntries",
+     "buildMonthlyRolloverPlan",
+     "/utils/rollover.ts",
+     "MAX_ARCHIVE_ENTRIES",
+     "performMonthlyArchiveAndRollover",
+     "entriesCount",
+     "currentEntries",
+     "overCap",
+     "carryAmount"
+    ],
+    "topics": [
+     "monthly rollover",
+     "ledger archive",
+     "entry deletion"
+    ],
+    "check": "Does this change derive the ids to delete from the same collection that is archived, with any cap applied to both, so overflow entries are never deleted unarchived?"
+   },
+   {
+    "id": "ae9bfbb0-c7c5-4c40-ae60-9ba019330226",
+    "severity": "high",
+    "summary": "Backup import to Firestore sliced entries to 200 and members to 50, silently losing the rest; restore must write everything in chunks of at most 500 per batch.",
+    "file": ".codela/lessons/cloud-backup-restore-silently-dropped-entries-past-1c930a.md",
+    "keys": [
+     "setDoc",
+     "writeBatch",
+     "handleConfirmBackupImport",
+     "useBackupTransfer",
+     "useMonthlyRollover",
+     "MAX_ATOMIC_ROLLOVER_WRITES",
+     "rolloverIdempotencyKey",
+     "/utils/rollover.ts",
+     "restored.members.slice",
+     "archive.rollover.blocked",
+     "archivedMonths"
+    ],
+    "topics": [
+     "backup restore",
+     "month rollover",
+     "cloud sync",
+     "family ledger"
+    ],
+    "check": "Does this change write every restored record in chunks of at most 500 per writeBatch, with no slice or fixed cap truncating entries, members or archives before the write?"
+   }
+  ]
+ },
+ "report": "cdc_OWM5NWFkOTAtNmRkNS00ZmIzLWI3Y2YtMTVhZjFjMmYwOGUyfHdicmFuLWFoZC9zYXV0aS1iYXFheWEtMQ.97c8c3bdf2c224b3b9445e990c5e9832",
+ "finish_check": "engine"
+}
