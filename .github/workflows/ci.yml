@@ -39,7 +39,7 @@ jobs:
         # unit tests and the bundle reproducible (local-only mode).
         run: npm run config:init
 
-      - name: Typecheck (tsc --noEmit)
+      - name: Lint (tsc --noEmit + eslint)
         run: npm run lint
 
       - name: Unit tests
