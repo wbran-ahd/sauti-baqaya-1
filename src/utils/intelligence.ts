@@ -1,7 +1,7 @@
-// صوتی بقیہ — صوتی-intelegence ڈومین เลเยอร
-// صرف칙ہ استعمال کرے گا: صوتی-Transcription Hub, Intent Router, اور تین
-// کوordinated intelligence Roles (Assistant / Business Manager / Agent) jo
-// م existing mic button/voice path mein wire hote hain, بغیر کسی UI/UX تبدیلی کے۔
+// صوتی بقیہ — صوتی ذہانت (intelligence) کا ڈومین لیئر
+// صرف یہ استعمال کرتا ہے: صوتی-Transcription Hub، Intent Router، اور تین
+// coordinated intelligence roles (Assistant / Business Manager / Agent) جو
+// موجودہ مائیک بٹن/وائس پاتھ میں وائر ہوتے ہیں، بغیر کسی UI/UX تبدیلی کے۔
 
 /**
  * Urdu-lead intent language for the voice-controlled intelligence runtime.
@@ -64,9 +64,9 @@ export interface RequestedMutation {
 }
 
 /**
- * دیناوقت awareness لائق relative timeframe strings کو معیاری UTC نچلے/اوپر
- * limits میں کنورٹ کے لیے استعمال ہوتا ہے تاکہ Query/BusinessManager reports
- * مخصوص وقت کی 미행사 entry سے واضح بن سکیں۔
+ * نسبتاً وقت (relative timeframe) کی strings کو معیاری UTC حدود میں بدلنے
+ * کے لیے استعمال ہوتا ہے، تاکہ Query/BusinessManager رپورٹس میں واضح رہے کہ
+ * اندراج کس مخصوص وقت سے تعلق رکھتا ہے۔
  */
 export interface TimeframeBounds {
   labelUrdu: string;

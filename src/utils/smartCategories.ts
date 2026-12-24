@@ -1,10 +1,10 @@
 // صوتی بقیہ — Smart Auto Categories (Background Advisory Only)
 //
-// صرف پس منظر میں استعمال: voice/text اندراج کی بغیر_mutate_ suggestions
-// Categories کی طرف رہنمائی کے لیے۔confidence/reasoning returns، اور
+// صرف پس منظر میں استعمال: voice/text اندراج کی بغیر ترمیم (mutate) کے
+// categories کی طرف رہنمائی کے لیے۔ confidence/reasoning واپس کرتا ہے، اور
 // one-step user override کے لیے rollback-friendly payload۔
 //
-// UI/UX impact: صفر۔ صرف اپنے آپ کی suggestions ہیں، کوئی بھی write 없음۔
+// UI/UX impact: صفر۔ صرف تجویزیں (suggestions) ہیں، کوئی بھی write نہیں۔
 
 import { detectUrduCategory, sanitizeText } from "./ledger";
 
