@@ -14,6 +14,7 @@ declare module "firebase/auth" {
   export function getAuth(app?: FirebaseApp): Auth;
   export function signInWithPopup(auth: Auth, provider: GoogleAuthProvider): Promise<{ user: User }>;
   export function signOut(auth: Auth): Promise<void>;
+  export function connectAuthEmulator(auth: Auth, url: string, options?: { disableWarnings?: boolean }): void;
   export function onAuthStateChanged(auth: Auth, next: (user: User | null) => void, error?: (e: unknown) => void, completed?: () => void): () => void;
 }
 declare module "firebase/firestore" {
@@ -31,6 +32,7 @@ declare module "firebase/firestore" {
   export function persistentLocalCache(s?: unknown): unknown;
   export function persistentMultipleTabManager(): unknown;
   export function getDocFromServer(ref: any): Promise<DocumentSnapshot>;
+  export function connectFirestoreEmulator(fs: Firestore, host: string, port: number): void;
   export function writeBatch(firestore: Firestore): WriteBatch;
   export function doc(fs: Firestore, p: string, ...pp: string[]): any;
   export function doc(fs: Firestore, p1: string, p2: string, p3: string, p4: string): any;
