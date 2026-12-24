@@ -176,50 +176,61 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
           const familySnap = await getDoc(familyDocRef);
           if (cancelled) return;
 
-          const existingEntriesSnap = await getDocs(
-            query(entriesCol, where("ownerUid", "==", familyId))
-          );
-          if (cancelled) return;
-          const existingMembersSnap = await getDocs(
-            query(membersCol, where("ownerUid", "==", familyId))
-          );
-          if (cancelled) return;
-          const existingArchivesSnap = await getDocs(
-            query(archivesCol, where("ownerUid", "==", familyId))
-          );
-          if (cancelled) return;
-
-          const cloudIsEmpty =
-            !familySnap.exists() ||
-            (existingEntriesSnap.empty &&
-              existingMembersSnap.empty &&
-              existingArchivesSnap.empty);
-
-          // No demo seeding: a brand-new family starts empty and is filled by
-          // the user, except for a guest ledger that is moved up once.
           const guest = readGuestLedgerSnapshot();
-          if (cloudIsEmpty && hasGuestLedgerData(guest)) {
-            await uploadGuestLedger(guest);
-            if (cancelled) return;
-            clearGuestLedgerLocalState();
-            showToast(
-              `آپ کا مقامی کھاتہ کلاؤڈ اکاؤنٹ میں منتقل ہو گیا — ${guest.entries.length} اندراجات، ${guest.members.length} ممبران۔`
-            );
-          } else if (!familySnap.exists()) {
-            const sys = getSystemCurrentMonthInfo();
-            await setDoc(familyDocRef, {
-              ownerUid: familyId,
-              activeMonthKey: sys.monthKey,
-              activeMonthLabel: sys.label,
-              updatedAt: serverTimestamp(),
-            });
-          } else if (hasGuestLedgerData(guest)) {
-            showToast(
-              "اس کلاؤڈ اکاؤنٹ میں پہلے سے ڈیٹا موجود ہے، اس لیے مقامی کھاتہ خودکار منتقل نہیں کیا گیا۔ JSON بیک اپ لے کر بحال کر سکتے ہیں۔"
-            );
-          }
 
-          seededUidRef.current = familyId;
+          // The account document must exist before anything else touches this
+          // family: every subcollection rule resolves the parent through get(),
+          // so a subcollection query on a family without its document is
+          // rejected and the whole first-run initialisation used to be skipped.
+          if (!familySnap.exists()) {
+            if (hasGuestLedgerData(guest)) {
+              await uploadGuestLedger(guest);
+              if (cancelled) return;
+              clearGuestLedgerLocalState();
+              showToast(
+                `آپ کا مقامی کھاتہ کلاؤڈ اکاؤنٹ میں منتقل ہو گیا — ${guest.entries.length} اندراجات، ${guest.members.length} ممبران۔`
+              );
+            } else {
+              const sys = getSystemCurrentMonthInfo();
+              await setDoc(familyDocRef, {
+                ownerUid: familyId,
+                activeMonthKey: sys.monthKey,
+                activeMonthLabel: sys.label,
+                updatedAt: serverTimestamp(),
+              });
+            }
+            seededUidRef.current = familyId;
+          } else {
+            const [existingEntriesSnap, existingMembersSnap, existingArchivesSnap] =
+              await Promise.all([
+                getDocs(query(entriesCol, where("ownerUid", "==", familyId))),
+                getDocs(query(membersCol, where("ownerUid", "==", familyId))),
+                getDocs(query(archivesCol, where("ownerUid", "==", familyId))),
+              ]);
+            if (cancelled) return;
+
+            const cloudIsEmpty =
+              existingEntriesSnap.empty &&
+              existingMembersSnap.empty &&
+              existingArchivesSnap.empty;
+
+            // No demo seeding: a brand-new family starts empty and is filled by
+            // the user, except for a guest ledger that is moved up once.
+            if (cloudIsEmpty && hasGuestLedgerData(guest)) {
+              await uploadGuestLedger(guest);
+              if (cancelled) return;
+              clearGuestLedgerLocalState();
+              showToast(
+                `آپ کا مقامی کھاتہ کلاؤڈ اکاؤنٹ میں منتقل ہو گیا — ${guest.entries.length} اندراجات، ${guest.members.length} ممبران۔`
+              );
+            } else if (hasGuestLedgerData(guest)) {
+              showToast(
+                "اس کلاؤڈ اکاؤنٹ میں پہلے سے ڈیٹا موجود ہے، اس لیے مقامی کھاتہ خودکار منتقل نہیں کیا گیا۔ JSON بیک اپ لے کر بحال کر سکتے ہیں۔"
+              );
+            }
+
+            seededUidRef.current = familyId;
+          }
         } catch (error) {
           if (!cancelled) {
             reportFirestoreError(error, OperationType.WRITE, `families/${familyId}`);
