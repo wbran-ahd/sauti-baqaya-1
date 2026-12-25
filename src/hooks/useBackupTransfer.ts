@@ -13,6 +13,7 @@ import {
   where,
   writeBatch,
 } from "firebase/firestore";
+import type { DocumentReference } from "firebase/firestore";
 import { db, OperationType } from "../firebase";
 import {
   ADMIN_PERMISSIONS,
@@ -28,7 +29,16 @@ import {
   exportLedgerCsv,
   normalizePermissions,
 } from "../utils/ledger";
-import { MAX_BACKUP_FILE_BYTES, parseLedgerBackup, previewLedgerBackup } from "../utils/backup";
+import {
+  MAX_BACKUP_FILE_BYTES,
+  chunkWrites,
+  entryUpdateFields,
+  memberUpdateFields,
+  parseLedgerBackup,
+  planLedgerRestore,
+  previewLedgerBackup,
+  upsertById,
+} from "../utils/backup";
 import { clearSessionContext } from "../utils/sessionContext";
 import { downloadTextFile } from "../utils/fileDownload";
 import type { AuditAction } from "../utils/auditLog";
@@ -205,7 +215,8 @@ export function useBackupTransfer({
     const preview = previewLedgerBackup(
       rawText,
       entries.map((e) => e.id),
-      members.map((m) => m.id)
+      members.map((m) => m.id),
+      archivedMonths.map((a) => a.id)
     );
     setBackupPreview(preview);
     setBackupPreviewRawText(rawText);
@@ -216,22 +227,23 @@ export function useBackupTransfer({
     setIsBackupPreviewOpen(true);
   };
 
-  const handleConfirmBackupImport = async () => {
+  const handleConfirmBackupImport = async (deleteExtras = false) => {
     setIsBackupPreviewOpen(false);
-    await performBackupImport(backupPreviewRawText);
+    await performBackupImport(backupPreviewRawText, deleteExtras);
   };
 
-  // JSON بیک اپ بحال کریں: پہلے فائل کی مکمل جانچ/صفائی، پھر لوکل state
-  // اور (سائن اِن ہوں تو) کلاؤڈ میں setDoc۔ موجودہ UI/ڈیزائن نہیں بدلتا۔
-  const performBackupImport = async (rawText: string) => {
+  // Non-destructive JSON restore. Existing documents are upserted (only the
+  // fields the rules allow to change), archives are never rewritten, and cloud
+  // documents missing from the backup stay untouched unless the user explicitly
+  // opts in to deleting them — the counts are shown in the preview first.
+  const performBackupImport = async (rawText: string, deleteExtras = false) => {
     const parsed = parseLedgerBackup(rawText);
     if (!parsed.ok) {
       showToast(parsed.error);
       return;
     }
     const restored = parsed.data;
-    // Snapshot the current local state so a failed cloud import rolls back
-    // completely instead of leaving cloud and local data out of sync.
+    // Snapshot the current local state so a failed cloud import can roll back.
     const previousState = {
       entries,
       members,
@@ -241,6 +253,15 @@ export function useBackupTransfer({
       monthlyBudget,
       selectedArchiveId,
     };
+    const plan = planLedgerRestore(restored, {
+      entryIds: previousState.entries.map((entry) => entry.id),
+      memberIds: previousState.members.map((member) => member.id),
+      archiveIds: previousState.archivedMonths.map((archive) => archive.id),
+    });
+    const deleted = { entries: 0, members: 0, archives: 0 };
+    let conflictedInvites = 0;
+    let archiveSkips = plan.archiveSkips.length;
+    let archiveCreatesCount = plan.archiveCreates.length;
     const rollbackLocalState = () => {
       setEntries(previousState.entries);
       setMembers(previousState.members);
@@ -252,10 +273,15 @@ export function useBackupTransfer({
       setCardKey((prev) => prev + 1);
     };
 
-    setEntries(restored.entries);
+    setEntries((prev) => upsertById(prev, restored.entries, deleteExtras));
     clearSessionContext();
-    setMembers(restored.members.length > 0 ? restored.members : members);
-    setArchivedMonths(restored.archivedMonths.slice(0, MAX_ARCHIVED_MONTHS));
+    setMembers((prev) => upsertById(prev, restored.members, deleteExtras));
+    setArchivedMonths((prev) =>
+      upsertById(prev, restored.archivedMonths, deleteExtras).slice(
+        0,
+        MAX_ARCHIVED_MONTHS
+      )
+    );
     setActiveMonthKey(restored.monthKey);
     setCurrentMonthLabel(restored.monthLabel);
     setMonthlyBudget(restored.monthlyBudget);
@@ -274,46 +300,81 @@ export function useBackupTransfer({
         });
         cloudWritesCommitted = true;
 
-        // Entries: split into batches of 500 (Firestore writeBatch limit)
-        const entryBatchSize = 500;
-        for (let start = 0; start < restored.entries.length; start += entryBatchSize) {
+        // Entries: create the missing ones; for existing documents only send the
+        // editable fields, so createdAt/dateTime/createdAtMs stay immutable.
+        for (const chunk of chunkWrites(plan.entryCreates)) {
           const batch = writeBatch(db);
-          const chunk = restored.entries.slice(start, start + entryBatchSize);
           for (const item of chunk) {
-            batch.set(
+            batch.set(doc(db, "families", familyId, "entries", item.id), {
+              ...item,
+              ownerUid: familyId,
+              createdAt: serverTimestamp(),
+            });
+          }
+          await batch.commit();
+          cloudWritesCommitted = true;
+        }
+        for (const chunk of chunkWrites(plan.entryUpdates)) {
+          const batch = writeBatch(db);
+          for (const item of chunk) {
+            batch.update(
               doc(db, "families", familyId, "entries", item.id),
-              {
-                ...item,
-                ownerUid: familyId,
-                createdAt: serverTimestamp(),
-              }
+              entryUpdateFields(item)
             );
           }
           await batch.commit();
           cloudWritesCommitted = true;
         }
 
-        // Members: single batch (max 100, well under 500 limit)
-        if (restored.members.length > 0) {
+        // Members: same split — creates carry createdAt, updates touch only the
+        // four fields the rules allow.
+        for (const chunk of chunkWrites(plan.memberCreates)) {
           const memberBatch = writeBatch(db);
-          for (const member of restored.members) {
-            memberBatch.set(
+          for (const member of chunk) {
+            memberBatch.set(doc(db, "families", familyId, "members", member.id), {
+              ...member,
+              ownerUid: familyId,
+              createdAt: serverTimestamp(),
+            });
+          }
+          await memberBatch.commit();
+          cloudWritesCommitted = true;
+        }
+        for (const chunk of chunkWrites(plan.memberUpdates)) {
+          const memberBatch = writeBatch(db);
+          for (const member of chunk) {
+            memberBatch.update(
               doc(db, "families", familyId, "members", member.id),
-              {
-                ...member,
-                ownerUid: familyId,
-                createdAt: serverTimestamp(),
-              }
+              memberUpdateFields(member)
             );
           }
           await memberBatch.commit();
           cloudWritesCommitted = true;
         }
 
-        // Archives: single batch (max 24, well under 500 limit)
-        if (restored.archivedMonths.length > 0) {
+        // Archives are immutable: an existing archive document is never rewritten.
+        // The live snapshot only keeps the newest MAX_ARCHIVED_MONTHS, so read the
+        // real id set first — re-creating an older archive would hit
+        // `allow update: if false` and fail the whole batch.
+        const cloudArchiveIds = new Set(
+          previousState.archivedMonths.map((archive) => archive.id)
+        );
+        try {
+          const archivesSnap = await getDocs(
+            collection(db, "families", familyId, "archives")
+          );
+          archivesSnap.forEach((archiveDoc) => cloudArchiveIds.add(archiveDoc.id));
+        } catch {
+          // Offline/denied: fall back to the ids the live snapshot already gave us.
+        }
+        const archiveCreates = restored.archivedMonths.filter(
+          (archive) => !cloudArchiveIds.has(archive.id)
+        );
+        archiveSkips = restored.archivedMonths.length - archiveCreates.length;
+        archiveCreatesCount = archiveCreates.length;
+        for (const chunk of chunkWrites(archiveCreates)) {
           const archiveBatch = writeBatch(db);
-          for (const archiveRecord of restored.archivedMonths) {
+          for (const archiveRecord of chunk) {
             archiveBatch.set(
               doc(db, "families", familyId, "archives", archiveRecord.id),
               {
@@ -327,14 +388,30 @@ export function useBackupTransfer({
           cloudWritesCommitted = true;
         }
 
-        // Invites: a restored member must be scannable again, and a member that
-        // already exists keeps its original createdAt (rules reject a new one).
-        if (restored.members.length > 0) {
+        // Invites: a restored member must be scannable again. A code that already
+        // belongs to a different member/family is never hijacked.
+        const inviteMembers = [...plan.memberCreates, ...plan.memberUpdates];
+        if (inviteMembers.length > 0) {
           const inviteBatch = writeBatch(db);
+          const seenCodes = new Set<string>();
           let inviteOps = 0;
-          for (const member of restored.members) {
+          for (const member of inviteMembers) {
+            if (seenCodes.has(member.inviteCode)) {
+              conflictedInvites += 1;
+              continue;
+            }
+            seenCodes.add(member.inviteCode);
             const inviteRef = doc(db, "invites", member.inviteCode);
             const inviteSnap = await getDoc(inviteRef);
+            const existingInvite = inviteSnap.exists() ? inviteSnap.data() : null;
+            if (
+              existingInvite &&
+              (existingInvite.ownerUid !== familyId ||
+                existingInvite.memberId !== member.id)
+            ) {
+              conflictedInvites += 1;
+              continue;
+            }
             const base = {
               inviteCode: member.inviteCode,
               familyId,
@@ -345,7 +422,7 @@ export function useBackupTransfer({
               active: member.active !== false,
               updatedAt: serverTimestamp(),
             };
-            if (inviteSnap.exists()) {
+            if (existingInvite) {
               inviteBatch.update(inviteRef, base);
             } else {
               inviteBatch.set(inviteRef, {
@@ -361,61 +438,59 @@ export function useBackupTransfer({
           }
         }
 
-        // Replace, don't merge: cloud documents that the backup does not contain
-        // are removed, exactly like the local state was replaced.
-        const restoredEntryIds = new Set(restored.entries.map((e) => e.id));
-        const staleEntryIds = previousState.entries
-          .map((e) => e.id)
-          .filter((id) => !restoredEntryIds.has(id));
-        for (let start = 0; start < staleEntryIds.length; start += 400) {
-          const batch = writeBatch(db);
-          for (const id of staleEntryIds.slice(start, start + 400)) {
-            batch.delete(doc(db, "families", familyId, "entries", id));
-          }
-          await batch.commit();
-        }
-
-        const restoredMemberIds = new Set(restored.members.map((m) => m.id));
-        const staleMembers = previousState.members.filter(
-          (member) => !restoredMemberIds.has(member.id)
-        );
-        if (staleMembers.length > 0) {
-          const staleMemberIds = new Set(staleMembers.map((m) => m.id));
-          const grantsSnap = await getDocs(
-            query(
-              collection(db, "families", familyId, "grants"),
-              where("ownerUid", "==", familyId)
-            )
-          );
-          for (const grantDoc of grantsSnap.docs) {
-            if (staleMemberIds.has(String(grantDoc.data()?.memberId))) {
-              await deleteDoc(grantDoc.ref);
+        // Deletions happen only on an explicit opt-in, with the counts the user
+        // already saw in the preview.
+        if (deleteExtras) {
+          for (const chunk of chunkWrites(plan.extras.entries)) {
+            const batch = writeBatch(db);
+            for (const id of chunk) {
+              batch.delete(doc(db, "families", familyId, "entries", id));
             }
+            await batch.commit();
           }
-          for (const member of staleMembers) {
-            await deleteDoc(
-              doc(db, "families", familyId, "members", member.id)
-            ).catch(() => {});
-            if (member.inviteCode) {
-              await deleteDoc(doc(db, "invites", member.inviteCode)).catch(
-                () => {}
+          deleted.entries = plan.extras.entries.length;
+
+          if (plan.extras.members.length > 0) {
+            const staleMemberIds = new Set(plan.extras.members);
+            const grantsSnap = await getDocs(
+              query(
+                collection(db, "families", familyId, "grants"),
+                where("ownerUid", "==", familyId)
+              )
+            );
+            // Grants, members and their invites go through the same chunked
+            // writer so a large clean-up can never exceed one batch.
+            const memberDocRefs: DocumentReference[] = [];
+            for (const grantDoc of grantsSnap.docs) {
+              if (staleMemberIds.has(String(grantDoc.data()?.memberId))) {
+                memberDocRefs.push(grantDoc.ref);
+              }
+            }
+            for (const memberId of plan.extras.members) {
+              const member = previousState.members.find((m) => m.id === memberId);
+              memberDocRefs.push(
+                doc(db, "families", familyId, "members", memberId)
               );
+              if (member?.inviteCode) {
+                memberDocRefs.push(doc(db, "invites", member.inviteCode));
+              }
             }
+            for (const chunk of chunkWrites(memberDocRefs)) {
+              const batch = writeBatch(db);
+              for (const ref of chunk) batch.delete(ref);
+              await batch.commit();
+            }
+            deleted.members = plan.extras.members.length;
           }
-        }
 
-        const restoredArchiveIds = new Set(
-          restored.archivedMonths.map((archive) => archive.id)
-        );
-        const staleArchiveIds = previousState.archivedMonths
-          .map((archive) => archive.id)
-          .filter((id) => !restoredArchiveIds.has(id));
-        for (let start = 0; start < staleArchiveIds.length; start += 400) {
-          const batch = writeBatch(db);
-          for (const id of staleArchiveIds.slice(start, start + 400)) {
-            batch.delete(doc(db, "families", familyId, "archives", id));
+          for (const chunk of chunkWrites(plan.extras.archives)) {
+            const batch = writeBatch(db);
+            for (const id of chunk) {
+              batch.delete(doc(db, "families", familyId, "archives", id));
+            }
+            await batch.commit();
           }
-          await batch.commit();
+          deleted.archives = plan.extras.archives.length;
         }
       } catch (error) {
         reportFirestoreError(
@@ -514,15 +589,36 @@ export function useBackupTransfer({
       }
     }
 
-    logAudit(
-      "backup.import",
-      restored.monthKey,
-      `${restored.entries.length} entries, ${restored.members.length} members`
-    );
+    const auditParts = [
+      `${plan.entryCreates.length} new / ${plan.entryUpdates.length} updated entries`,
+      `${plan.memberCreates.length} new / ${plan.memberUpdates.length} updated members`,
+      `${archiveCreatesCount} new archives`,
+    ];
+    if (archiveSkips > 0) {
+      auditParts.push(`${archiveSkips} archives kept`);
+    }
+    if (conflictedInvites > 0) {
+      auditParts.push(`${conflictedInvites} invite conflicts skipped`);
+    }
+    if (deleteExtras) {
+      auditParts.push(
+        `deleted extras ${deleted.entries}e/${deleted.members}m/${deleted.archives}a`
+      );
+    }
+    logAudit("backup.import", restored.monthKey, auditParts.join(", "));
+
+    const keptNote =
+      archiveSkips > 0
+        ? ` (${archiveSkips} پہلے سے محفوظ مہینے برقرار رکھے گئے)`
+        : "";
+    const deletedNote = deleteExtras
+      ? ` — ${deleted.entries} اندراجات، ${deleted.members} ممبران اور ${deleted.archives} آرکائیوز حذف کیے گئے`
+      : "";
     showToast(
-      restored.skippedEntries > 0
-        ? `بیک اپ بحال ہو گیا — ${restored.entries.length} اندراجات، ${restored.members.length} ممبران۔ (${restored.skippedEntries} ناقص/اضافی اندراجات چھوڑ دیے گئے)`
-        : `بیک اپ بحال ہو گیا — ${restored.entries.length} اندراجات، ${restored.members.length} ممبران۔`
+      `بیک اپ بحال ہو گیا — ${restored.entries.length} اندراجات (${plan.entryCreates.length} نئے، ${plan.entryUpdates.length} اپ ڈیٹ) اور ${restored.members.length} ممبران${keptNote}${deletedNote}` +
+        (restored.skippedEntries > 0
+          ? ` (${restored.skippedEntries} ناقص اندراجات چھوڑ دیے گئے)`
+          : "")
     );
   };
 

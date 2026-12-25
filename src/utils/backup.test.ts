@@ -4,12 +4,22 @@ import {
   INITIAL_ENTRIES,
   INITIAL_MEMBERS,
   ArchivedMonth,
+  MAX_ARCHIVED_MONTHS,
   buildLedgerBackupJson,
 } from "./ledger";
 import {
+  MAX_ARCHIVE_RESTORE_ENTRIES,
+  MAX_BACKUP_ARCHIVES,
+  MAX_BACKUP_ENTRIES,
   MAX_BACKUP_FILE_BYTES,
+  MAX_BATCH_WRITES,
+  chunkWrites,
+  entryUpdateFields,
+  memberUpdateFields,
   parseLedgerBackup,
+  planLedgerRestore,
   previewLedgerBackup,
+  upsertById,
 } from "./backup";
 
 const DEMO_ENTRIES = [
@@ -273,28 +283,289 @@ test("an invalid month key falls back to the current month and totals follow ent
   assert.equal(result.data.archivedMonths.length, 0);
 });
 
-test("oversized backups report the rows dropped by the cap", () => {
-  const manyEntries = Array.from({ length: 1005 }, (_, index) => ({
-    id: `bulk-${index}`,
-    type: "jama",
-    title: `اندراج ${index}`,
-    amount: 100,
-    memberName: "نبیل",
-    dateTime: "1 دسمبر 2026",
-    createdAtMs: 1_700_000_000_000,
-  }));
+function archiveRow(index: number) {
+  const month = (index % 12) + 1;
+  const year = 2020 + Math.floor(index / 12);
+  return {
+    id: `arc-${index}`,
+    monthKey: `${year}-${String(month).padStart(2, "0")}`,
+    monthLabel: `محفوظ مہینہ ${index}`,
+    totalJama: 1000 + index,
+    totalKharcha: 400,
+    closingBaqi: 600 + index,
+    archivedAtMs: 1_700_000_000_000 + index,
+    archivedDateText: "1 دسمبر 2026",
+    entries: [] as unknown[],
+  };
+}
 
-  const result = parseLedgerBackup(
-    JSON.stringify({
-      schemaVersion: "1.0.0",
-      entries: manyEntries,
-      members: [],
-      archivedMonths: [],
-    })
-  );
+const ONE_VALID_ENTRY = {
+  id: "e1",
+  type: "jama",
+  title: "جمع",
+  amount: 100,
+  memberName: "نبیل",
+  dateTime: "1 دسمبر 2026",
+  createdAtMs: 1_700_000_000_000,
+};
 
+function backupWith(overrides: Record<string, unknown>): string {
+  return JSON.stringify({
+    monthKey: "2026-11",
+    monthLabel: "نومبر 2026",
+    entries: [ONE_VALID_ENTRY],
+    members: [],
+    archivedMonths: [],
+    ...overrides,
+  });
+}
+
+test("30+ archived months restore intact instead of being sliced at 24", () => {
+  const archives = Array.from({ length: 35 }, (_, index) => archiveRow(index));
+  const raw = backupWith({ archivedMonths: archives });
+
+  const result = parseLedgerBackup(raw);
   assert.equal(result.ok, true);
   if (!result.ok) return;
-  assert.equal(result.data.entries.length, 1000);
-  assert.equal(result.data.skippedEntries, 5);
+  assert.equal(result.data.archivedMonths.length, 35);
+  assert.deepEqual(
+    result.data.archivedMonths.map((archive) => archive.id),
+    archives.map((archive) => archive.id)
+  );
+
+  const preview = previewLedgerBackup(raw);
+  assert.equal(preview.ok, true);
+  assert.equal(preview.counts?.archives, 35);
+});
+
+test("the archive cap matches the months the app keeps", () => {
+  assert.equal(MAX_BACKUP_ARCHIVES, MAX_ARCHIVED_MONTHS);
+});
+
+test("more archived months than the app keeps is rejected loudly, not sliced", () => {
+  const archives = Array.from({ length: MAX_BACKUP_ARCHIVES + 1 }, (_, index) =>
+    archiveRow(index)
+  );
+  const result = parseLedgerBackup(backupWith({ archivedMonths: archives }));
+
+  assert.equal(result.ok, false);
+  if (result.ok) return;
+  assert.match(result.error, new RegExp(String(MAX_BACKUP_ARCHIVES)));
+  assert.match(result.error, /کچھ بھی بحال نہیں/);
+});
+
+test("too many entries is rejected loudly instead of silently dropping the tail", () => {
+  const entries = Array.from({ length: MAX_BACKUP_ENTRIES + 1 }, (_, index) => ({
+    ...ONE_VALID_ENTRY,
+    id: `bulk-${index}`,
+  }));
+  const result = parseLedgerBackup(backupWith({ entries }));
+
+  assert.equal(result.ok, false);
+  if (result.ok) return;
+  assert.match(result.error, new RegExp(String(MAX_BACKUP_ENTRIES)));
+
+  // Exactly at the cap is still a valid backup.
+  const atCap = parseLedgerBackup(
+    backupWith({ entries: entries.slice(0, MAX_BACKUP_ENTRIES) })
+  );
+  assert.equal(atCap.ok, true);
+  if (!atCap.ok) return;
+  assert.equal(atCap.data.entries.length, MAX_BACKUP_ENTRIES);
+});
+
+test("an archive with more entries than the rules accept is rejected loudly", () => {
+  // firestore.rules: isValidFamilyArchive enforces data.entries.size() <= 1000.
+  assert.equal(MAX_ARCHIVE_RESTORE_ENTRIES, 1000);
+  const archive = archiveRow(0);
+  archive.entries = Array.from({ length: 1001 }, () => ONE_VALID_ENTRY);
+  const result = parseLedgerBackup(backupWith({ archivedMonths: [archive] }));
+
+  assert.equal(result.ok, false);
+  if (result.ok) return;
+  assert.match(result.error, /1001/);
+});
+
+test("repeating a restore is idempotent: no creates, no deletions, archives kept", () => {
+  const archives = Array.from({ length: 32 }, (_, index) => archiveRow(index));
+  const raw = backupWith({
+    archivedMonths: archives,
+    members: [
+      {
+        id: "mem-1",
+        name: "نبیل",
+        role: "رکن",
+        joinedAt: "1 دسمبر 2026",
+        inviteCode: "SB-FAM-AB23",
+        active: true,
+        permissions: {},
+      },
+    ],
+  });
+  const parsed = parseLedgerBackup(raw);
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  const data = parsed.data;
+
+  // First restore into an empty family: everything is a create.
+  const first = planLedgerRestore(data, {
+    entryIds: [],
+    memberIds: [],
+    archiveIds: [],
+  });
+  assert.equal(first.entryCreates.length, data.entries.length);
+  assert.equal(first.entryUpdates.length, 0);
+  assert.equal(first.archiveCreates.length, 32);
+  assert.equal(first.archiveSkips.length, 0);
+  assert.equal(first.memberCreates.length, 1);
+  assert.deepEqual(first.extras, { entries: [], members: [], archives: [] });
+
+  // Second restore over the same documents: zero creates, zero deletions.
+  const second = planLedgerRestore(data, {
+    entryIds: data.entries.map((entry) => entry.id),
+    memberIds: data.members.map((member) => member.id),
+    archiveIds: data.archivedMonths.map((archive) => archive.id),
+  });
+  assert.equal(second.entryCreates.length, 0);
+  assert.equal(second.entryUpdates.length, data.entries.length);
+  assert.equal(second.memberCreates.length, 0);
+  assert.equal(second.memberUpdates.length, 1);
+  assert.equal(second.archiveCreates.length, 0);
+  assert.equal(second.archiveSkips.length, 32);
+  assert.deepEqual(second.extras, { entries: [], members: [], archives: [] });
+});
+
+test("documents missing from the backup are reported as extras, never planned for deletion", () => {
+  const raw = backupWith({ archivedMonths: [archiveRow(0)] });
+  const parsed = parseLedgerBackup(raw);
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+
+  const plan = planLedgerRestore(parsed.data, {
+    entryIds: ["e1", "cloud-only-entry"],
+    memberIds: ["cloud-only-member"],
+    archiveIds: ["cloud-only-archive"],
+  });
+  assert.deepEqual(plan.extras, {
+    entries: ["cloud-only-entry"],
+    members: ["cloud-only-member"],
+    archives: ["cloud-only-archive"],
+  });
+
+  const preview = previewLedgerBackup(
+    raw,
+    ["e1", "cloud-only-entry"],
+    ["cloud-only-member"],
+    ["cloud-only-archive"]
+  );
+  assert.equal(preview.ok, true);
+  assert.deepEqual(preview.extras, { entries: 1, members: 1, archives: 1 });
+  assert.ok(
+    (preview.conflicts || []).some((conflict) => /محفوظ رہیں گے/.test(conflict))
+  );
+  // Overlaps are reported as upserts, not overwrites.
+  assert.ok(
+    (preview.conflicts || []).some((conflict) => /upsert/.test(conflict))
+  );
+});
+
+test("update payloads never carry immutable createdAt-style fields", () => {
+  const parsed = parseLedgerBackup(
+    backupWith({
+      members: [
+        {
+          id: "mem-1",
+          name: "نبیل",
+          role: "رکن",
+          joinedAt: "1 دسمبر 2026",
+          inviteCode: "SB-FAM-AB23",
+          active: true,
+          permissions: {},
+        },
+      ],
+    })
+  );
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+
+  assert.deepEqual(
+    Object.keys(entryUpdateFields(parsed.data.entries[0])).sort(),
+    ["amount", "memberName", "note", "title", "type"]
+  );
+  assert.deepEqual(
+    Object.keys(memberUpdateFields(parsed.data.members[0])).sort(),
+    ["active", "inviteCode", "name", "permissions"]
+  );
+
+  // firestore.rules:352-371 treats these as immutable on entries (any change is
+  // outside hasOnly([...]) and createdAt has an explicit equality check).
+  const entryFields = entryUpdateFields(parsed.data.entries[0]);
+  for (const immutableField of ["createdAt", "createdAtMs", "dateTime", "id", "ownerUid"]) {
+    assert.equal(immutableField in entryFields, false, immutableField);
+  }
+  const memberFields = memberUpdateFields(parsed.data.members[0]);
+  for (const immutableField of ["createdAt", "id", "ownerUid", "role", "joinedAt"]) {
+    assert.equal(immutableField in memberFields, false, immutableField);
+  }
+});
+
+test("local state upsert keeps existing rows unless a replace is requested", () => {
+  const existing = [
+    { id: "a", value: 1 },
+    { id: "b", value: 2 },
+  ];
+  const incoming = [
+    { id: "a", value: 9 },
+    { id: "c", value: 3 },
+  ];
+
+  const merged = upsertById(existing, incoming, false);
+  assert.deepEqual(merged.map((row) => row.id), ["a", "b", "c"]);
+  assert.equal(merged.find((row) => row.id === "a")?.value, 9);
+  assert.equal(merged.find((row) => row.id === "b")?.value, 2);
+
+  assert.deepEqual(
+    upsertById(existing, incoming, true).map((row) => row.id),
+    ["a", "c"]
+  );
+});
+
+test("write chunks never exceed Firestore's 500-write batch limit", () => {
+  const entries = Array.from({ length: 650 }, (_, index) => ({
+    ...ONE_VALID_ENTRY,
+    id: `bulk-${index}`,
+  }));
+  const parsed = parseLedgerBackup(backupWith({ entries }));
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+
+  const plan = planLedgerRestore(parsed.data, {
+    entryIds: [],
+    memberIds: [],
+    archiveIds: [],
+  });
+  assert.ok(plan.entryCreates.length >= 600);
+
+  const chunks = chunkWrites(plan.entryCreates);
+  assert.ok(chunks.length > 1);
+  assert.ok(chunks.every((chunk) => chunk.length <= MAX_BATCH_WRITES));
+  assert.ok(chunks.every((chunk) => chunk.length > 0));
+  assert.equal(
+    chunks.reduce((total, chunk) => total + chunk.length, 0),
+    plan.entryCreates.length
+  );
+
+  // A caller cannot raise the chunk size above the hard Firestore limit.
+  const clamped = chunkWrites(Array.from({ length: 1200 }, (_, index) => index), 5000);
+  assert.ok(clamped.every((chunk) => chunk.length <= MAX_BATCH_WRITES));
+  assert.equal(
+    clamped.reduce((total, chunk) => total + chunk.length, 0),
+    1200
+  );
+
+  // Deleting extras uses the same helper, so the limit holds there too.
+  const deleteChunks = chunkWrites(
+    Array.from({ length: 1001 }, (_, index) => `extra-${index}`)
+  );
+  assert.ok(deleteChunks.every((chunk) => chunk.length <= MAX_BATCH_WRITES));
 });
