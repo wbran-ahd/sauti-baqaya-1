@@ -246,8 +246,8 @@ cp .env.example .env.local   # اختیاری
 | `npm run clean` | `dist` اور `server.js` ہٹانا |
 | `npm run config:init` | `firebase-applet-config.json` تیار کرنا (secret، موجودہ فائل، یا مثال) |
 | `npm run serve:dist` | `dist` کو `firebase.json` کے اصل headers (CSP وغیرہ) کے ساتھ پیش کرنا (port 12001) |
-| `npm run lint` | `tsc --noEmit` ٹائپ چیک |
-| `npm run test:unit` | **21** یونٹ ٹیسٹ فائلیں، **162** ٹیسٹ (ledger، rollover، backup، sync، guest migration، intelligence، entry draft، deployConfig وغیرہ) |
+| `npm run lint` | `tsc --noEmit` + `eslint .` (TypeScript فائلیں `eslint.config.mjs` میں مستثنیٰ ہیں) |
+| `npm run test:unit` | **21** یونٹ ٹیسٹ فائلیں، **161** ٹیسٹ (ledger، rollover، backup، sync، guest migration، intelligence، entry draft، deployConfig وغیرہ) |
 | `npm run test:e2e` | Playwright براؤزر ٹیسٹ (ممبر فلو، بیک اپ ریسٹور، اجازتیں اور رسائی کا خاتمہ) |
 | `npm run test:e2e:browserless` | Browserless managed browser پر Playwright (ٹوکن درکار) |
 | `npm run test:rules` | Firestore rules ٹیسٹ (emulator + JDK 21+) |
@@ -271,7 +271,7 @@ cp .env.example .env.local   # اختیاری
 | گیٹ | کمانڈ | نتیجہ |
 | --- | --- | --- |
 | ٹائپ چیک | `npm run lint` | ✅ 0 غلطیاں |
-| یونٹ | `npm run test:unit` | ✅ 162/162 |
+| یونٹ | `npm run test:unit` | ✅ 161/161 |
 | Firestore rules | `npm run test:rules` (JDK 21+) | ✅ 55/55 |
 | E2E (Chromium) | `npm run test:e2e` | ✅ 12/12 |
 | پروڈکشن بلڈ | `npm run build` | ✅ 0 وارننگ/ایرر |

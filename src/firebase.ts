@@ -164,7 +164,7 @@ export function logFirestoreError(
     operationType,
     path,
   };
-  // Console logging se sensitive auth info hata dein; sirf error details log hon.
+  // Keep auth identifiers out of the console; log only the error shape.
   const safeForConsole = {
     error: errInfo.error,
     operationType: errInfo.operationType,
