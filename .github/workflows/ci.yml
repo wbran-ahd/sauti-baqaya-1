@@ -67,7 +67,11 @@ jobs:
           node -e '
             const fs = require("fs");
             const data = JSON.parse(fs.readFileSync("audit-prod.json", "utf8"));
-            const v = data.metadata?.vulnerabilities || {};
+            if (!data.metadata) {
+              console.error("audit output unusable");
+              process.exit(1);
+            }
+            const v = data.metadata.vulnerabilities || {};
             const high = v.high || 0;
             const critical = v.critical || 0;
             console.log(`prod audit -> critical=${critical}, high=${high}, moderate=${v.moderate || 0}`);
