@@ -2,7 +2,8 @@ name: CI (lint, unit tests, build)
 
 # ہر pull request پر TypeScript ٹائپ چیک، یونٹ ٹیسٹ، پروڈکشن بلڈ اور
 # Firestore rules ٹیسٹ (emulator) چلاتا ہے، تاکہ خراب بلڈ، ناکام ٹیسٹ یا
-# کمزور rules main تک نہ پہنچیں۔
+# کمزور rules main تک نہ پہنچیں۔ ساتھ ہی production dependencies کا audit
+# (critical/high) چلتا ہے۔
 # کوئی secret درکار نہیں۔ Node ورژن `.nvmrc` سے آتا ہے (24)۔
 # rules ٹیسٹ کے لیے JDK 25 درکار ہے (Firestore emulator کی شرط)۔
 
@@ -47,6 +48,31 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  audit:
+    name: Production dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      # Lockfile پہلے سے موجود ہے، اس لیے `npm ci` کے بغیر چلتا ہے۔
+      - name: Security audit (high & critical only)
+        run: |
+          npm audit --omit=dev --json > audit-prod.json || true
+          node -e '
+            const fs = require("fs");
+            const data = JSON.parse(fs.readFileSync("audit-prod.json", "utf8"));
+            const v = data.metadata?.vulnerabilities || {};
+            const high = v.high || 0;
+            const critical = v.critical || 0;
+            console.log(`prod audit -> critical=${critical}, high=${high}, moderate=${v.moderate || 0}`);
+            if (critical > 0 || high > 0) process.exit(1);
+          '
 
   rules:
     name: Firestore rules tests
