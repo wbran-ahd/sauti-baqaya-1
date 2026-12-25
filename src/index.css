@@ -54,8 +54,11 @@
   --sb-surface: #faf9f8;
   --sb-surface-alt: #f2f0ee;
   --sb-backdrop: rgb(15 23 42 / 0.25);
-  /* Nastaliq ascenders/descenders need more room than the 1.55 sans baseline. */
+  /* Nastaliq ascenders/descenders need more room than the 1.55 sans baseline,
+     so it is opt-in: headings and ≥12px body copy only. 10–11px chrome
+     (labels, chips, badges, numerals) keeps the sans stack and compact rows. */
   --sb-font-urdu: "Noto Nastaliq Urdu", "Noto Sans Arabic", sans-serif;
+  --sb-font-ui: "Noto Sans Arabic", "Noto Naskh Arabic", "Segoe UI", system-ui, -apple-system, sans-serif;
   --sb-urdu-leading: 1.9;
   --sb-focus: #0f172a;
   --sb-focus-ring: rgb(15 23 42 / 0.16);
@@ -153,4 +156,17 @@ body {
   .sb-aura-glow {
     animation: none;
   }
+}
+
+/* Nastaliq scoping. Left unlayered on purpose: Tailwind's `text-*`/`leading-*`
+   utilities are in `@layer utilities`, so an unlayered rule wins without
+   !important and headings cannot drift back to a 1.25 line box.
+   Anything at 10–11px is UI chrome and must keep --sb-font-ui. */
+h1,
+h2,
+h3,
+h4,
+.sb-urdu {
+  font-family: var(--sb-font-urdu);
+  line-height: var(--sb-urdu-leading);
 }

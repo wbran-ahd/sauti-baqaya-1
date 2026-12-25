@@ -642,9 +642,9 @@ export default function App() {
         background:
           "linear-gradient(155deg, #d8d9db 0%, #dcdad9 38%, #dfd8d4 72%, #d4d3d3 100%)",
         fontFamily:
-          "'Noto Nastaliq Urdu', 'Noto Sans Arabic', 'Noto Naskh Arabic', 'Segoe UI', system-ui, -apple-system, sans-serif",
-        // Nastaliq کا line box 2.5em ہے — 1.55 پر حروف کٹتے ہیں۔
-        lineHeight: 1.9,
+          "'Noto Sans Arabic', 'Noto Naskh Arabic', 'Segoe UI', system-ui, -apple-system, sans-serif",
+        // صرف headings/body copy نستعلیق میں ہیں (index.css) — چپس 10–11px پر sans
+        lineHeight: 1.55,
         paddingTop: "env(safe-area-inset-top)",
         paddingBottom: "env(safe-area-inset-bottom)",
         paddingLeft: "env(safe-area-inset-left)",
@@ -697,18 +697,18 @@ export default function App() {
 
         <div className="flex items-center gap-2">
           {!isOnline && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 leading-[1.9] rounded-full bg-amber-100/90 text-amber-900 border border-amber-200 text-[11px] font-semibold">
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100/90 text-amber-900 border border-amber-200 text-[11px] font-semibold">
               <WifiOff className="w-3 h-3" />
               <span>آف لائن</span>
             </span>
           )}
           {isFeatureEnabled("offlineSyncQueue") && cloudSyncQueueCount > 0 && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 leading-[1.9] rounded-full bg-sky-100/90 text-sky-900 border border-sky-200 text-[11px] font-semibold">
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-100/90 text-sky-900 border border-sky-200 text-[11px] font-semibold">
               <span>سنک قطار: {cloudSyncQueueCount}</span>
             </span>
           )}
           {monthlyBudget > 0 && totalKharcha >= Math.round(monthlyBudget * 0.9) && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 leading-[1.9] rounded-full bg-rose-100/90 text-rose-900 border border-rose-200 text-[11px] font-semibold">
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-100/90 text-rose-900 border border-rose-200 text-[11px] font-semibold">
               <span>
                 {totalKharcha >= monthlyBudget
                   ? "ماہانہ خرچ حد پار"
@@ -724,7 +724,7 @@ export default function App() {
               setIsSyncTimelineOpen(true);
             }}
             title="سنک ٹائم لائن دیکھیں"
-            className="inline-flex items-center gap-1 px-2.5 py-1 leading-[1.9] rounded-full bg-white/40 backdrop-blur-xs border border-white/50 text-[11px] font-semibold text-slate-600 hover:bg-white/60 cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/40 backdrop-blur-xs border border-white/50 text-[11px] font-semibold text-slate-600 hover:bg-white/60 cursor-pointer"
           >
             {user && user.emailVerified ? "کلاؤڈ سنک" : "لوکل محفوظ"}
           </button>
@@ -735,14 +735,14 @@ export default function App() {
                 e.stopPropagation();
                 setIsAuditLogOpen(true);
               }}
-              className="px-2.5 py-1 leading-[1.9] rounded-full bg-white/40 backdrop-blur-xs border border-white/50 text-[11px] font-semibold text-slate-600 hover:bg-white/60 cursor-pointer"
+              className="px-2.5 py-1 rounded-full bg-white/40 backdrop-blur-xs border border-white/50 text-[11px] font-semibold text-slate-600 hover:bg-white/60 cursor-pointer"
             >
               آڈٹ لاگ
             </button>
           )}
           <div
             dir="ltr"
-            className="tracking-wide font-semibold text-slate-600 px-2.5 py-1 leading-[1.9] rounded-full bg-white/40 backdrop-blur-xs border border-white/50"
+            className="tracking-wide font-semibold text-slate-600 px-2.5 py-1 rounded-full bg-white/40 backdrop-blur-xs border border-white/50"
           >
             {currentDateText || "25/11/2026"}
           </div>
@@ -788,7 +788,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleGoogleSignIn}
-                  className="px-2.5 py-1 leading-[1.9] rounded-lg bg-slate-900 text-white font-semibold cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg bg-slate-900 text-white font-semibold cursor-pointer"
                 >
                   Google سنک
                 </button>

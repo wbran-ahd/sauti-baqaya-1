@@ -164,7 +164,7 @@ export function LedgerDetailCard({
       >
         {/* کارڈ کا اوپری بار: کارڈ کا عنوان + تیر کا نشان (نیچے کھولنے/بند کرنے کے لیے) اور بند کرنے کا بٹن */}
         <div className="px-5 py-3 bg-[#f2f0ee] border-b border-slate-200/70 flex items-center justify-between gap-2">
-          <h2 className="text-sm sm:text-base leading-[1.9] py-1 font-semibold tracking-tight text-slate-900 truncate">
+          <h2 className="text-sm sm:text-base py-1 font-semibold tracking-tight text-slate-900 truncate">
             {currentMeta.cardHeader}
           </h2>
 
@@ -344,7 +344,7 @@ export function LedgerDetailCard({
                   {activeTab === "jama" ? "ٹوٹل جمع پیسے" : "ٹوٹل خرچ پیسے"}
                 </span>
                 <span
-                  className={`text-sm sm:text-base font-semibold ${
+                  className={`sb-urdu text-sm sm:text-base font-semibold ${
                     activeTab === "jama" ? "text-emerald-700" : "text-rose-700"
                   }`}
                 >

@@ -109,10 +109,10 @@ export function MonthlyOverview({
     >
       <div className="w-full rounded-[24px] bg-[#faf9f8]/95 backdrop-blur-md border border-white/90 shadow-[0_28px_70px_-18px_rgba(15,23,42,0.16),0_2px_6px_rgba(15,23,42,0.04)] p-5 sm:p-6 space-y-4">
         <div className="flex items-baseline justify-between gap-2">
-          <h2 className="text-sm sm:text-base leading-[1.9] font-semibold tracking-tight text-slate-900">
+          <h2 className="text-sm sm:text-base font-semibold tracking-tight text-slate-900">
             اس ماہ کا خلاصہ
           </h2>
-          <span className="text-[11px] leading-[1.9] text-slate-400">{monthLabel}</span>
+          <span className="text-[11px] text-slate-400">{monthLabel}</span>
         </div>
 
         {/* جمع / خرچ / بقایا کے فوری خانے — ہر خانہ متعلقہ تفصیل کھولتا ہے */}
@@ -126,7 +126,7 @@ export function MonthlyOverview({
                 aria-label={`${stat.label} کی تفصیل دیکھیں`}
                 className="group rounded-2xl bg-white border border-slate-200/80 hover:border-slate-300 px-2.5 py-3 text-right transition-all duration-200 hover:-translate-y-[1px] hover:shadow-[0_8px_20px_rgba(15,23,42,0.06)] cursor-pointer"
               >
-                <span className="block text-[11px] leading-[1.9] font-medium text-slate-500">
+                <span className="block text-[11px] font-medium text-slate-500">
                   {stat.label}
                 </span>
                 <span
@@ -135,7 +135,7 @@ export function MonthlyOverview({
                 >
                   {formatPKR(stat.value)}
                 </span>
-                <span className="mt-1 inline-flex items-center gap-0.5 text-[10px] leading-[1.9] text-slate-400 group-hover:text-slate-600 transition-colors">
+                <span className="mt-1 inline-flex items-center gap-0.5 text-[10px] text-slate-400 group-hover:text-slate-600 transition-colors">
                   تفصیل
                   <ArrowLeft className="w-3 h-3" />
                 </span>
@@ -147,7 +147,7 @@ export function MonthlyOverview({
         {/* ماہانہ بجٹ کی پیش رفت */}
         {monthlyBudget > 0 && permissions.canViewKharcha && (
           <div className="rounded-2xl bg-white border border-slate-200/80 px-3.5 py-3">
-            <div className="flex items-center justify-between text-[11px] leading-[1.9] mb-1.5">
+            <div className="flex items-center justify-between text-[11px] mb-1.5">
               <span className="text-slate-600">ماہانہ بجٹ استعمال</span>
               <span
                 dir="ltr"
@@ -184,12 +184,12 @@ export function MonthlyOverview({
         {!isFresh && permissions.canViewKharcha && (
           <div className="rounded-2xl bg-white border border-slate-200/80 px-3.5 py-3">
             <div className="flex items-baseline justify-between gap-2">
-              <span className="text-[11px] leading-[1.9] font-medium text-slate-600">
+              <span className="text-[11px] font-medium text-slate-600">
                 پچھلے 7 دن کا خرچ
               </span>
               <span
                 dir="ltr"
-                className="sb-num text-[11px] leading-[1.9] font-semibold text-slate-800"
+                className="sb-num text-[11px] font-semibold text-slate-800"
               >
                 {formatPKR(weekTotal)}
               </span>
@@ -232,7 +232,7 @@ export function MonthlyOverview({
                 );
               })}
             </div>
-            <p className="mt-2 text-[10px] leading-[1.9] text-slate-400">
+            <p className="mt-2 text-[10px] text-slate-400">
               آخری ستون آج کا خرچ ہے۔
             </p>
           </div>
@@ -241,10 +241,10 @@ export function MonthlyOverview({
         {/* پہلی بار استعمال: تین آسان قدم */}
         {isFresh && (
           <div className="rounded-2xl bg-white border border-slate-200/80 px-3.5 py-3 space-y-2">
-            <p className="text-[11px] leading-[1.9] font-semibold text-slate-800">
+            <p className="text-[11px] font-semibold text-slate-800">
               شروعات کیسے کریں؟ (3 آسان قدم)
             </p>
-            <ol className="space-y-1.5 text-[11px] text-slate-600 leading-[1.9]">
+            <ol className="space-y-1.5 text-[11px] text-slate-600">
               <li className="flex gap-2">
                 <span className="shrink-0 w-4 h-4 rounded-full bg-slate-900 text-white text-[9px] font-bold flex items-center justify-center mt-1">
                   1
