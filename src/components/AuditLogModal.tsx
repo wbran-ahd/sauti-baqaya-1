@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { X, ScrollText } from "lucide-react";
 import type { AuditLogEntry } from "../utils/auditLog";
 
@@ -25,6 +25,41 @@ const ACTION_LABELS: Record<string, string> = {
 };
 
 export function AuditLogModal({ isOpen, entries, onClose }: AuditLogModalProps) {
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+  // onClose is a fresh closure on most parent renders; keeping it in a ref ties
+  // the dialog effect below to open/close only, so it never re-runs (and never
+  // re-steals focus) on an unrelated parent render.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
+
+  // Escape بند کرتا ہے (WAI-ARIA dialog)۔ capture phase میں stopPropagation
+  // ضروری ہے، ورنہ ایپ کا global Escape handler پیچھے کھلا پینل بھی بند کر دے گا۔
+  useEffect(() => {
+    if (!isOpen) return;
+
+    previouslyFocusedRef.current =
+      typeof document !== "undefined"
+        ? (document.activeElement as HTMLElement | null)
+        : null;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      onCloseRef.current();
+    };
+
+    window.addEventListener("keydown", handleKeyDown, { capture: true });
+    closeButtonRef.current?.focus({ preventScroll: true });
+
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown, { capture: true });
+      previouslyFocusedRef.current?.focus?.({ preventScroll: true });
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   return (
@@ -44,6 +79,7 @@ export function AuditLogModal({ isOpen, entries, onClose }: AuditLogModalProps) 
             <h3 className="text-base font-bold text-slate-900">آڈٹ لاگ</h3>
           </div>
           <button
+            ref={closeButtonRef}
             type="button"
             aria-label="آڈٹ لاگ بند کریں"
             onClick={onClose}

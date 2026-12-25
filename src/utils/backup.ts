@@ -2,10 +2,12 @@ import {
   ArchivedMonth,
   FamilyMember,
   LedgerEntry,
+  MAX_ARCHIVED_MONTHS,
   computeTotals,
   createEntryId,
   createInviteCode,
   extractSafeAmount,
+  formatEntryTimestamp,
   getSystemCurrentMonthInfo,
   normalizePermissions,
   sanitizeText,
@@ -27,13 +29,21 @@ export interface LedgerBackupPreview {
   monthLabel?: string;
   monthlyBudget?: number;
   totals?: { totalJama: number; totalKharcha: number; totalBaqi: number };
+  /** Cloud documents that the backup does not contain. Never deleted by
+   *  default; only removed when the user explicitly opts in. */
+  extras?: { entries: number; members: number; archives: number };
   conflicts?: string[];
 }
 export const BACKUP_SCHEMA_VERSION = "1.0.0";
 export const SUPPORTED_BACKUP_SCHEMA_MAJOR = 1;
-export const MAX_BACKUP_ENTRIES = 1000;
+// The ledger itself has no entry cap, so a restore limit must never truncate a
+// real backup. Anything above this is rejected loudly instead (silent slicing
+// used to delete the rows the cap dropped).
+export const MAX_BACKUP_ENTRIES = 10_000;
 export const MAX_BACKUP_MEMBERS = 100;
-export const MAX_BACKUP_ARCHIVES = 24;
+// Same retention the UI keeps (ledger.ts MAX_ARCHIVED_MONTHS), so a backup taken
+// by this app always restores in full.
+export const MAX_BACKUP_ARCHIVES = MAX_ARCHIVED_MONTHS;
 export const MAX_ARCHIVE_RESTORE_ENTRIES = 1000;
 
 const MAX_AMOUNT = 100000000;
@@ -105,7 +115,9 @@ function restoreEntry(raw: unknown): LedgerEntry | null {
     title,
     amount,
     memberName: sanitizeText(src.memberName, 64) || "دیگر",
-    dateTime: sanitizeText(src.dateTime, 64),
+    // Rules require a non-empty dateTime; a row without it would fail the whole
+    // restore batch, so stamp it instead of losing a valid entry.
+    dateTime: sanitizeText(src.dateTime, 64) || formatEntryTimestamp(new Date()),
     note: sanitizeText(src.note, 240),
     createdAtMs: toSafeTimestamp(src.createdAtMs),
   };
@@ -207,8 +219,43 @@ export function parseLedgerBackup(rawText: string): BackupParseResult {
     };
   }
 
-  const restoredEntries = root.entries
-    .slice(0, MAX_BACKUP_ENTRIES)
+  const rawEntryRows = root.entries as unknown[];
+  const rawMemberRows = Array.isArray(root.members) ? (root.members as unknown[]) : [];
+  const rawArchiveRows = Array.isArray(root.archivedMonths)
+    ? (root.archivedMonths as unknown[])
+    : [];
+
+  // Loud failures instead of a silent slice: a truncated restore is not a
+  // restore, and the old behaviour then deleted the rows it had dropped.
+  if (rawEntryRows.length > MAX_BACKUP_ENTRIES) {
+    return {
+      ok: false,
+      error: `بیک اپ میں ${rawEntryRows.length} اندراجات ہیں — حد ${MAX_BACKUP_ENTRIES} ہے۔ فائل کو حصوں میں تقسیم کریں؛ کچھ بھی بحال نہیں کیا گیا۔`,
+    };
+  }
+  if (rawMemberRows.length > MAX_BACKUP_MEMBERS) {
+    return {
+      ok: false,
+      error: `بیک اپ میں ${rawMemberRows.length} ممبران ہیں — حد ${MAX_BACKUP_MEMBERS} ہے؛ کچھ بھی بحال نہیں کیا گیا۔`,
+    };
+  }
+  if (rawArchiveRows.length > MAX_BACKUP_ARCHIVES) {
+    return {
+      ok: false,
+      error: `بیک اپ میں ${rawArchiveRows.length} محفوظ مہینے ہیں — حد ${MAX_BACKUP_ARCHIVES} ہے (ایپ کی رکھی گئی حد)۔ پہلے پرانے مہینے الگ کریں؛ کچھ بھی بحال نہیں کیا گیا۔`,
+    };
+  }
+  for (const row of rawArchiveRows) {
+    const inner = (row as { entries?: unknown } | null)?.entries;
+    if (Array.isArray(inner) && inner.length > MAX_ARCHIVE_RESTORE_ENTRIES) {
+      return {
+        ok: false,
+        error: `ایک محفوظ مہینے میں ${inner.length} اندراجات ہیں — حد ${MAX_ARCHIVE_RESTORE_ENTRIES} ہے؛ کچھ بھی بحال نہیں کیا گیا۔`,
+      };
+    }
+  }
+
+  const restoredEntries = rawEntryRows
     .map(restoreEntry)
     .filter((entry): entry is LedgerEntry => entry !== null);
 
@@ -216,27 +263,16 @@ export function parseLedgerBackup(rawText: string): BackupParseResult {
     return { ok: false, error: "بیک اپ میں کوئی درست اندراج نہیں ملا۔" };
   }
 
-  // Both dropped-by-cap and invalid rows are reported, so a user never silently
-  // loses the tail of a large backup.
-  const droppedByCap = Math.max(0, root.entries.length - MAX_BACKUP_ENTRIES);
-  const skippedEntries =
-    Math.min(root.entries.length, MAX_BACKUP_ENTRIES) -
-    restoredEntries.length +
-    droppedByCap;
+  // Only rows dropped by validation, never by a cap (caps fail above).
+  const skippedEntries = rawEntryRows.length - restoredEntries.length;
 
-  const restoredMembers = Array.isArray(root.members)
-    ? root.members
-        .slice(0, MAX_BACKUP_MEMBERS)
-        .map(restoreMember)
-        .filter((member): member is FamilyMember => member !== null)
-    : [];
+  const restoredMembers = rawMemberRows
+    .map(restoreMember)
+    .filter((member): member is FamilyMember => member !== null);
 
-  const restoredArchives = Array.isArray(root.archivedMonths)
-    ? root.archivedMonths
-        .slice(0, MAX_BACKUP_ARCHIVES)
-        .map(restoreArchive)
-        .filter((archive): archive is ArchivedMonth => archive !== null)
-    : [];
+  const restoredArchives = rawArchiveRows
+    .map(restoreArchive)
+    .filter((archive): archive is ArchivedMonth => archive !== null);
 
   const systemMonth = getSystemCurrentMonthInfo();
   const monthKey =
@@ -274,28 +310,45 @@ export function parseLedgerBackup(rawText: string): BackupParseResult {
 export function previewLedgerBackup(
   rawText: string,
   existingEntryIds: string[] = [],
-  existingMemberIds: string[] = []
+  existingMemberIds: string[] = [],
+  existingArchiveIds: string[] = []
 ): LedgerBackupPreview {
   const parsed = parseLedgerBackup(rawText);
   if (!parsed.ok) {
     return { ok: false, error: parsed.error };
   }
   const data = parsed.data;
+  const plan = planLedgerRestore(data, {
+    entryIds: existingEntryIds,
+    memberIds: existingMemberIds,
+    archiveIds: existingArchiveIds,
+  });
 
   const conflicts: string[] = [];
-  const existingEntrySet = new Set(existingEntryIds);
-  const existingMemberSet = new Set(existingMemberIds);
-
-  const overlappingEntries = data.entries.filter((e) => existingEntrySet.has(e.id));
-  if (overlappingEntries.length > 0) {
-    conflicts.push(`${overlappingEntries.length} اندراجات موجودہ ریکارڈ سے overlap کرتے ہیں (overwrite ہوں گے)`);
+  if (plan.entryUpdates.length > 0) {
+    conflicts.push(
+      `${plan.entryUpdates.length} اندراجات موجودہ ریکارڈ سے overlap کرتے ہیں — اپ ڈیٹ (upsert) ہوں گے، حذف نہیں`
+    );
   }
-  const overlappingMembers = data.members.filter((m) => existingMemberSet.has(m.id));
-  if (overlappingMembers.length > 0) {
-    conflicts.push(`${overlappingMembers.length} ممبران موجودہ ریکارڈ سے overlap کرتے ہیں`);
+  if (plan.memberUpdates.length > 0) {
+    conflicts.push(
+      `${plan.memberUpdates.length} ممبران موجودہ ریکارڈ سے overlap کرتے ہیں — اپ ڈیٹ ہوں گے، حذف نہیں`
+    );
+  }
+  if (plan.archiveSkips.length > 0) {
+    conflicts.push(
+      `${plan.archiveSkips.length} محفوظ مہینے پہلے سے موجود ہیں — وہ تبدیل نہیں ہوں گے (آرکائیو ناقابلِ تبدیل)`
+    );
   }
   if (data.skippedEntries > 0) {
     conflicts.push(`${data.skippedEntries} اندراجات ناقص ہونے کی وجہ سے چھوڑ دیے گئے`);
+  }
+  const extrasTotal =
+    plan.extras.entries.length + plan.extras.members.length + plan.extras.archives.length;
+  if (extrasTotal > 0) {
+    conflicts.push(
+      `${plan.extras.entries.length} اندراجات، ${plan.extras.members.length} ممبران اور ${plan.extras.archives.length} آرکائیوز بیک اپ میں شامل نہیں — بطور ڈیفالٹ محفوظ رہیں گے (حذف صرف واضح اجازت پر)`
+    );
   }
 
   return {
@@ -307,10 +360,125 @@ export function previewLedgerBackup(
       archives: data.archivedMonths.length,
       skippedEntries: data.skippedEntries,
     },
+    extras: {
+      entries: plan.extras.entries.length,
+      members: plan.extras.members.length,
+      archives: plan.extras.archives.length,
+    },
     monthKey: data.monthKey,
     monthLabel: data.monthLabel,
     monthlyBudget: data.monthlyBudget,
     totals: data.totals,
     conflicts,
   };
+}
+
+/**
+ * Which cloud documents already exist. Restoring is an upsert: the plan splits
+ * the backup into creates (safe `set`) and updates (only the fields the rules
+ * allow to change), and never schedules a deletion on its own.
+ */
+export interface RestoreExistingIds {
+  entryIds: string[];
+  memberIds: string[];
+  archiveIds: string[];
+}
+
+export interface LedgerRestorePlan {
+  entryCreates: LedgerEntry[];
+  entryUpdates: LedgerEntry[];
+  memberCreates: FamilyMember[];
+  memberUpdates: FamilyMember[];
+  archiveCreates: ArchivedMonth[];
+  /** Archives are immutable, so an existing one is left untouched. */
+  archiveSkips: ArchivedMonth[];
+  /** Documents present today but absent from the backup (deleted only on opt-in). */
+  extras: { entries: string[]; members: string[]; archives: string[] };
+}
+
+/** Entry fields firestore.rules accept on an update (createdAt et al. are immutable). */
+export function entryUpdateFields(entry: LedgerEntry): Record<string, unknown> {
+  return {
+    type: entry.type,
+    title: entry.title,
+    amount: entry.amount,
+    memberName: entry.memberName,
+    note: entry.note ?? "",
+  };
+}
+
+/** Member fields firestore.rules accept on an update. */
+export function memberUpdateFields(member: FamilyMember): Record<string, unknown> {
+  return {
+    name: member.name,
+    active: member.active,
+    permissions: member.permissions,
+    inviteCode: member.inviteCode,
+  };
+}
+
+/**
+ * Pure restore plan: repeating a restore over the same data yields zero creates
+ * and zero deletions, so a retried or doubled import is idempotent.
+ */
+export function planLedgerRestore(
+  data: RestoredLedgerBackup,
+  existing: RestoreExistingIds
+): LedgerRestorePlan {
+  const entryIds = new Set(existing.entryIds);
+  const memberIds = new Set(existing.memberIds);
+  const archiveIds = new Set(existing.archiveIds);
+  const backupEntryIds = new Set(data.entries.map((entry) => entry.id));
+  const backupMemberIds = new Set(data.members.map((member) => member.id));
+  const backupArchiveIds = new Set(data.archivedMonths.map((archive) => archive.id));
+
+  return {
+    entryCreates: data.entries.filter((entry) => !entryIds.has(entry.id)),
+    entryUpdates: data.entries.filter((entry) => entryIds.has(entry.id)),
+    memberCreates: data.members.filter((member) => !memberIds.has(member.id)),
+    memberUpdates: data.members.filter((member) => memberIds.has(member.id)),
+    archiveCreates: data.archivedMonths.filter((archive) => !archiveIds.has(archive.id)),
+    archiveSkips: data.archivedMonths.filter((archive) => archiveIds.has(archive.id)),
+    extras: {
+      entries: existing.entryIds.filter((id) => !backupEntryIds.has(id)),
+      members: existing.memberIds.filter((id) => !backupMemberIds.has(id)),
+      archives: existing.archiveIds.filter((id) => !backupArchiveIds.has(id)),
+    },
+  };
+}
+
+/** Local-state upsert: keep what is already there unless a replace was requested. */
+export function upsertById<T extends { id: string }>(
+  existing: T[],
+  incoming: T[],
+  replace: boolean
+): T[] {
+  if (replace) return [...incoming];
+  const byId = new Map<string, T>(existing.map((item) => [item.id, item]));
+  for (const item of incoming) {
+    const previous = byId.get(item.id);
+    byId.set(item.id, previous ? { ...previous, ...item } : item);
+  }
+  return Array.from(byId.values());
+}
+
+/** Firestore rejects any commit above 500 writes. */
+export const MAX_BATCH_WRITES = 500;
+/** Default chunk size: 400 keeps headroom under the hard limit. */
+export const DEFAULT_BATCH_WRITES = 400;
+
+/**
+ * Splits writes into commit-sized chunks so no single `writeBatch().commit()`
+ * can exceed Firestore's 500-write limit. `size` is clamped to that limit.
+ */
+export function chunkWrites<T>(
+  ops: T[],
+  size: number = DEFAULT_BATCH_WRITES
+): T[][] {
+  const chunkSize = Math.min(Math.max(1, Math.floor(size)), MAX_BATCH_WRITES);
+  const chunks: T[][] = [];
+  for (let index = 0; index < ops.length; index += chunkSize) {
+    chunks.push(ops.slice(index, index + chunkSize));
+  }
+  return chunks;
 }
