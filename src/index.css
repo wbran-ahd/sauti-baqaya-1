@@ -1,5 +1,13 @@
 @import "tailwindcss";
 
+/* Tailwind v4 infers sources from the whole repo (minus .gitignore), so test
+   files are scanned too: a comment like "container" or "shrink" in a spec
+   silently emitted those utilities and changed the shipped CSS. Test files
+   never contribute class names that the app renders, so exclude them.
+   Paths here are resolved relative to THIS file, hence ../test/** (not
+   test/**, which would mean src/test/** and silently exclude nothing). */
+@source not "../test/**";
+
 /* Self-hosted Noto Sans Arabic (variable, wght 100–900). Serving the font from
    our own origin removes a render-blocking third-party stylesheet and lets the
    service worker cache it for offline use. */
