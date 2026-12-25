@@ -246,7 +246,7 @@ cp .env.example .env.local   # اختیاری
 | `npm run clean` | `dist` اور `server.js` ہٹانا |
 | `npm run config:init` | `firebase-applet-config.json` تیار کرنا (secret، موجودہ فائل، یا مثال) |
 | `npm run serve:dist` | `dist` کو `firebase.json` کے اصل headers (CSP وغیرہ) کے ساتھ پیش کرنا (port 12001) |
-| `npm run lint` | `tsc --noEmit` + `eslint .` (TypeScript فائلیں `eslint.config.mjs` میں مستثنیٰ ہیں) |
+| `npm run lint` | `tsc --noEmit` + `eslint .` (TypeScript فائلیں `eslint.config.mjs` میں مستثنیٰ ہیں — وجہ نیچے «ESLint کا دائرہ» میں) |
 | `npm run test:unit` | **21** یونٹ ٹیسٹ فائلیں، **161** ٹیسٹ (ledger، rollover، backup، sync، guest migration، intelligence، entry draft، deployConfig وغیرہ) |
 | `npm run test:e2e` | Playwright براؤزر ٹیسٹ (ممبر فلو، بیک اپ ریسٹور، اجازتیں اور رسائی کا خاتمہ) |
 | `npm run test:e2e:browserless` | Browserless managed browser پر Playwright (ٹوکن درکار) |
@@ -255,6 +255,17 @@ cp .env.example .env.local   # اختیاری
 | `npm run deploy:rules` | `firestore.rules` کو named database پر ڈیپلائے |
 
 **نوٹ:** `test:rules` کے لیے **JDK 25+** درکار ہے (Firestore emulator کی شرط)۔ اگر Java نہ ہو تو یہ صرف ماحول کی کمی ہے، ایپ کی خرابی نہیں — CI میں Java 25 سیٹ اپ ہوتا ہے۔
+
+### ESLint کا دائرہ — TypeScript فائلیں کیوں شامل نہیں؟
+
+`npm run lint` صرف `eslint.config.mjs`، `scripts/*.mjs` اور `firestore.rules` (Firebase rules plugin) کو لنٹ کرتا ہے۔ `**/*.ts` اور `**/*.tsx` جان بوجھ کر `eslint.config.mjs` کے `ignores` میں ہیں، کیونکہ:
+
+- `typescript-eslint@8` کا peer range `typescript >=4.8.4 <6.1.0` ہے۔
+- یہ ریپو `typescript@7.0.2` استعمال کرتا ہے — نیا **native (Go) compiler**، جو صرف `version` اور `tsc` بائنری ایکسپورٹ کرتا ہے؛ JavaScript compiler API موجود نہیں۔ اسی لیے `npm install -D typescript-eslint` `ERESOLVE` پر فیل ہوتا ہے، اور peer range بائی پاس کرنے پر بھی parser لوڈ نہیں ہو سکتا۔
+
+TypeScript کا احاطہ `tsc --noEmit` کرتا ہے (`tsconfig.json` میں `"strict": true` کے ساتھ) — type errors `npm run lint` اور CI دونوں میں fail کرتے ہیں۔
+
+**دوبارہ فعال کرنے کی شرط:** اگر پروجیکٹ کبھی JavaScript `tsc` (`typescript <6.1`) پر واپس آئے تو `typescript-eslint` شامل کریں اور `**/*.ts`/`**/*.tsx` کو `ignores` سے نکال دیں؛ کمانڈ کا رویہ ویسا ہی رہے گا (`tsc --noEmit && eslint . --max-warnings=0`)۔
 
 ---
 
