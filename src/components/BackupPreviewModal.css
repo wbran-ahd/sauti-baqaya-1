@@ -555,3 +555,50 @@
     transition: none;
   }
 }
+
+/* Delete-extras opt-in: off by default, never implied by the metrics above. */
+.sb-preview__optin {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  padding: clamp(0.45rem, 1.7vmin, 0.7rem) clamp(0.6rem, 2vmin, 0.85rem);
+  background: #fef2f2;
+  border: 1px solid rgba(254, 202, 202, 0.95);
+  border-radius: clamp(0.6rem, 2.2vmin, 0.9rem);
+  cursor: pointer;
+  color: #7f1d1d;
+}
+
+.sb-preview__optin input {
+  margin-top: 0.15rem;
+  width: 0.95rem;
+  height: 0.95rem;
+  accent-color: #b91c1c;
+  flex: none;
+}
+
+.sb-preview__optin > span {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.sb-preview__optin strong {
+  font-size: clamp(0.625rem, 1.9vmin, 0.7rem);
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+.sb-preview__optin em {
+  font-style: normal;
+  font-size: clamp(0.5625rem, 1.75vmin, 0.65rem);
+  line-height: 1.6;
+  color: #9f1239;
+}
+
+.sb-preview__optin svg {
+  flex: none;
+  margin-top: 0.2rem;
+  color: #b91c1c;
+}

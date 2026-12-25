@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from "react";
-import { AlertTriangle, Check, FileJson, ShieldCheck, X } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { AlertTriangle, Check, FileJson, ShieldCheck, Trash2, X } from "lucide-react";
 import type { LedgerBackupPreview } from "../utils/backup";
 import { useFitScale } from "../hooks/useFitScale";
 import "./BackupPreviewModal.css";
@@ -7,7 +7,8 @@ import "./BackupPreviewModal.css";
 interface BackupPreviewModalProps {
   isOpen: boolean;
   preview: LedgerBackupPreview | null;
-  onConfirm: () => void;
+  /** `deleteExtras` is only ever true when the user ticks the opt-in box. */
+  onConfirm: (deleteExtras: boolean) => void;
   onCancel: () => void;
 }
 
@@ -55,10 +56,16 @@ export function BackupPreviewModal({
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+  // Extra cloud documents are kept unless the user explicitly asks to delete.
+  const [deleteExtras, setDeleteExtras] = useState(false);
 
   const isVisible = isOpen && Boolean(preview);
   // fit scale: resize / orientationchange / font-load پر دوبارہ حساب ہوتا ہے
   const scale = useFitScale(stageRef, sheetRef, isVisible);
+
+  useEffect(() => {
+    if (isVisible) setDeleteExtras(false);
+  }, [isVisible, preview]);
 
   useEffect(() => {
     if (!isVisible) return;
@@ -96,6 +103,8 @@ export function BackupPreviewModal({
   const counts = preview.counts;
   const conflicts = preview.conflicts ?? [];
   const hasConflicts = conflicts.length > 0;
+  const extras = preview.extras ?? { entries: 0, members: 0, archives: 0 };
+  const hasExtras = extras.entries + extras.members + extras.archives > 0;
 
   return (
     <div
@@ -192,11 +201,11 @@ export function BackupPreviewModal({
               {hasConflicts ? (
                 <section
                   className="sb-preview__conflicts"
-                  aria-label="ممکنہ ٹکراؤ یا اوور رائٹ"
+                  aria-label="ٹکراؤ کا خلاصہ — کچھ حذف نہیں ہوگا"
                 >
                   <p className="sb-preview__conflicts-title">
                     <AlertTriangle size={12} aria-hidden="true" />
-                    <span>ممکنہ ٹکراؤ / اوور رائٹ</span>
+                    <span>ٹکراؤ کا خلاصہ (کوئی چیز خودبخود حذف نہیں ہوگی)</span>
                   </p>
                   <ul>
                     {conflicts.map((conflict, index) => (
@@ -208,6 +217,36 @@ export function BackupPreviewModal({
                 <p className="sb-preview__note">
                   <ShieldCheck size={12} aria-hidden="true" />
                   <span>موجودہ ریکارڈ سے کوئی ٹکراؤ نہیں ملا</span>
+                </p>
+              )}
+
+              {hasExtras ? (
+                <label className="sb-preview__optin">
+                  <input
+                    type="checkbox"
+                    checked={deleteExtras}
+                    onChange={(event) => setDeleteExtras(event.target.checked)}
+                  />
+                  <span>
+                    <strong>
+                      بیک اپ میں شامل نہ ہونے والے {extras.entries.toLocaleString()}{" "}
+                      اندراجات، {extras.members.toLocaleString()} ممبران اور{" "}
+                      {extras.archives.toLocaleString()} آرکائیوز حذف کریں
+                    </strong>
+                    <em>
+                      ناقابلِ واپسی۔ بغیر نشان زد کیے یہ سب موجودہ ریکارڈ میں محفوظ
+                      رہیں گے اور صرف بیک اپ والی اشیاء شامل/اپ ڈیٹ ہوں گی۔
+                    </em>
+                  </span>
+                  <Trash2 size={13} aria-hidden="true" />
+                </label>
+              ) : (
+                <p className="sb-preview__note">
+                  <ShieldCheck size={12} aria-hidden="true" />
+                  <span>
+                    بیک اپ میں شامل نہ ہونے والا کوئی ریکارڈ نہیں — کچھ بھی حذف نہیں
+                    ہوگا
+                  </span>
                 </p>
               )}
             </div>
@@ -233,12 +272,14 @@ export function BackupPreviewModal({
             </button>
             <button
               type="button"
-              onClick={onConfirm}
+              onClick={() => onConfirm(deleteExtras)}
               disabled={!preview.ok}
               className="sb-preview__btn sb-preview__btn--primary"
             >
               <Check size={14} aria-hidden="true" />
-              <span>بحال کریں</span>
+              <span>
+                {deleteExtras ? "بحال کریں اور extras حذف کریں" : "بحال کریں"}
+              </span>
             </button>
           </footer>
         </div>
