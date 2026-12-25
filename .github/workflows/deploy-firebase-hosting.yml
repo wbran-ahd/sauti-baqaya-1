@@ -12,6 +12,13 @@ name: Deploy to Firebase Hosting
 on:
   push:
     branches: [main]
+    # دستاویزی تبدیلیاں bundle نہیں بدلتیں، سو شناختہ dist/ دوبارہ شائع کرنا
+    # محض وقت ضائع کرنا ہے۔ کوئی بھی push جو code چھوئے، پھر بھی deploy ہو گا
+    # (paths-ignore صرف اُس وقت روکتا ہے جب *تمام* تبدیل شدہ فائلیں ignore میں ہوں)۔
+    # git history پر آزمایا گیا: cecd0e8 (docs-only) → skip، 7a1ceaa (src/App.tsx) → run۔
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
   workflow_dispatch:
 
 permissions:
