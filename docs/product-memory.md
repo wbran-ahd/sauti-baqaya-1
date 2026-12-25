@@ -23,7 +23,7 @@
 - Stack: React 19 + TypeScript (strict)، Vite، Tailwind v4، Firebase (Google سائن اِن + Firestore)، vite-plugin-pwa، qrcode/jsqr۔
 - سیکورٹی: `firestore.rules` میں سخت فیلڈ چیکنگ؛ verified ای میل لازمی؛ رکن اجازتیں سرور پر چیک ہوتی ہیں؛ `invites` صرف exact کوڈ پر get ممکن (فہرست نہیں)۔ `security_spec.md` میں تفصیل و ٹیسٹ پے لوڈز۔
 - Firestore ڈھانچہ: `families/{ownerUid}` (+ `entries`, `members`, `grants`, `archives` سب کلیکشنز)، `invites/{inviteCode}`۔
-- ٹیسٹنگ: یونٹ ٹیسٹ (Node رنر)، Playwright E2E، Firestore رولز ٹیسٹ (JDK 21 درکار)۔ کوئی لازمی env var نہیں — Firebase web config عوامی ہے (براؤزر کے لیے معمول)۔
+- ٹیسٹنگ: یونٹ ٹیسٹ (Node رنر)، Playwright E2E، Firestore رولز ٹیسٹ (JDK 25 درکار)۔ کوئی لازمی env var نہیں — Firebase web config عوامی ہے (براؤزر کے لیے معمول)۔
 - ڈیو سرور پورٹ 3000۔
 - ڈیوٹی برانچ: `main`۔
 

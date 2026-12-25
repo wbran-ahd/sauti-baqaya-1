@@ -4,7 +4,7 @@ name: CI (lint, unit tests, build)
 # Firestore rules ٹیسٹ (emulator) چلاتا ہے، تاکہ خراب بلڈ، ناکام ٹیسٹ یا
 # کمزور rules main تک نہ پہنچیں۔
 # کوئی secret درکار نہیں۔ Node ورژن `.nvmrc` سے آتا ہے (24)۔
-# rules ٹیسٹ کے لیے JDK 21 درکار ہے (Firestore emulator کی شرط)۔
+# rules ٹیسٹ کے لیے JDK 25 درکار ہے (Firestore emulator کی شرط)۔
 
 on:
   pull_request:
@@ -61,11 +61,11 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
 
-      # Firestore emulator (security rules tests) needs JDK 21+۔
+      # Firestore emulator (security rules tests) needs JDK 25+۔
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "25"
 
       - name: Install dependencies
         run: npm ci

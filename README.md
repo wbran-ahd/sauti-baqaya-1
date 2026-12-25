@@ -250,11 +250,11 @@ cp .env.example .env.local   # اختیاری
 | `npm run test:unit` | **21** یونٹ ٹیسٹ فائلیں، **161** ٹیسٹ (ledger، rollover، backup، sync، guest migration، intelligence، entry draft، deployConfig وغیرہ) |
 | `npm run test:e2e` | Playwright براؤزر ٹیسٹ (ممبر فلو، بیک اپ ریسٹور، اجازتیں اور رسائی کا خاتمہ) |
 | `npm run test:e2e:browserless` | Browserless managed browser پر Playwright (ٹوکن درکار) |
-| `npm run test:rules` | Firestore rules ٹیسٹ (emulator + JDK 21+) |
+| `npm run test:rules` | Firestore rules ٹیسٹ (emulator + JDK 25+) |
 | `npm test` | `test:unit` + `test:rules` |
 | `npm run deploy:rules` | `firestore.rules` کو named database پر ڈیپلائے |
 
-**نوٹ:** `test:rules` کے لیے **JDK 21+** درکار ہے (Firestore emulator کی شرط)۔ اگر Java نہ ہو تو یہ صرف ماحول کی کمی ہے، ایپ کی خرابی نہیں — CI میں Java 21 سیٹ اپ ہوتا ہے۔
+**نوٹ:** `test:rules` کے لیے **JDK 25+** درکار ہے (Firestore emulator کی شرط)۔ اگر Java نہ ہو تو یہ صرف ماحول کی کمی ہے، ایپ کی خرابی نہیں — CI میں Java 25 سیٹ اپ ہوتا ہے۔
 
 ---
 
@@ -272,7 +272,7 @@ cp .env.example .env.local   # اختیاری
 | --- | --- | --- |
 | ٹائپ چیک | `npm run lint` | ✅ 0 غلطیاں |
 | یونٹ | `npm run test:unit` | ✅ 161/161 |
-| Firestore rules | `npm run test:rules` (JDK 21+) | ✅ 56/56 |
+| Firestore rules | `npm run test:rules` (JDK 25+) | ✅ 56/56 |
 | E2E (Chromium) | `npm run test:e2e` | ✅ 13/13 (browserless spec skips without a token) |
 | پروڈکشن بلڈ | `npm run build` | ✅ 0 وارننگ/ایرر |
 
@@ -281,7 +281,7 @@ cp .env.example .env.local   # اختیاری
 | ورک فلو | کیا چلاتا ہے |
 | --- | --- |
 | `.github/workflows/ci.yml` — job «Lint, unit tests and build» | `npm run lint` (`tsc --noEmit`)، `npm run test:unit`، `npm run build` |
-| `.github/workflows/ci.yml` — job «Firestore rules tests» | `npm run test:rules` (Firestore emulator + JDK 21) |
+| `.github/workflows/ci.yml` — job «Firestore rules tests» | `npm run test:rules` (Firestore emulator + JDK 25) |
 | `.github/workflows/e2e.yml` | `npm run test:e2e` (Chromium) — ناکامی پر `test-results/` artifact اپلوڈ ہوتا ہے |
 
 - `ci.yml` اور `e2e.yml` میں بلڈ سے پہلے `npm run config:init` چلتا ہے — اصل Firebase keys گٹ میں نہ ہونے کے باوجود بلڈ reproducible رہتا ہے (placeholder = لوکل موڈ)۔
