@@ -306,53 +306,6 @@ export function decodeQrPayload(rawInput: string): QrInvitePayload | null {
   return null;
 }
 
-export function buildQrMatrix(seedText: string): boolean[][] {
-  const size = 17;
-  const grid: boolean[][] = Array.from({ length: size }, () =>
-    Array<boolean>(size).fill(false)
-  );
-
-  const drawFinder = (r0: number, c0: number) => {
-    for (let r = 0; r < 5; r++) {
-      for (let c = 0; c < 5; c++) {
-        const rr = r0 + r;
-        const cc = c0 + c;
-        if (rr >= 0 && rr < size && cc >= 0 && cc < size) {
-          const isBorder = r === 0 || r === 4 || c === 0 || c === 4;
-          const isCenter = r >= 1 && r <= 3 && c >= 1 && c <= 3;
-          grid[rr][cc] = isBorder || isCenter;
-        }
-      }
-    }
-  };
-
-  drawFinder(0, 0);
-  drawFinder(0, size - 5);
-  drawFinder(size - 5, 0);
-
-  let hash = 2166136261;
-  const clean = String(seedText || "SAUTI-BAQAYA");
-  for (let i = 0; i < clean.length; i++) {
-    hash ^= clean.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-
-  for (let r = 0; r < size; r++) {
-    for (let c = 0; c < size; c++) {
-      const inTopLeft = r < 6 && c < 6;
-      const inTopRight = r < 6 && c >= size - 6;
-      const inBottomLeft = r >= size - 6 && c < 6;
-      if (inTopLeft || inTopRight || inBottomLeft) continue;
-
-      const mix =
-        (hash ^ Math.imul(r + 3, 73856093) ^ Math.imul(c + 7, 19349663)) >>> 0;
-      grid[r][c] = mix % 2 === 0;
-    }
-  }
-
-  return grid;
-}
-
 export function convertUrduDigits(rawText: string): string {
   const urduDigits = "۰۱۲۳۴۵۶۷۸۹";
   const arabicDigits = "٠١٢٣٤٥٦٧٨٩";
@@ -1024,30 +977,6 @@ function escapeCsv(text: string): string {
     return `"${value.replace(/"/g, '""')}"`;
   }
   return value;
-}
-
-/**
- * Export complete ledger data as CSV for backup purposes.
- */
-export function exportLedgerBackupCsv(monthKey: string, monthLabel: string, monthlyBudget: number, entries: LedgerEntry[], members: FamilyMember[]): string {
-  const bom = "\uFEFF";
-  const header = ["Date", "Type", "Title", "Amount (PKR)", "Member", "Note"].map(s => escapeCsv(s)).join(",");
-  const rows: string[] = [header];
-
-  const memberMap = new Map<string, string>();
-  members.forEach((m) => memberMap.set(m.id, m.name));
-
-  entries.forEach((entry) => {
-    const amount = formatPKR(entry.amount);
-    const typeLabel = entry.type === "jama" ? "جمع" : "خرچ";
-    const memberName = memberMap.get(entry.memberName) || entry.memberName;
-    const date = entry.dateTime || "";
-    const note = entry.note ? escapeCsv(entry.note) : "";
-    const row = [escapeCsv(date), escapeCsv(typeLabel), escapeCsv(entry.title), escapeCsv(amount), escapeCsv(memberName), escapeCsv(note)].join(",");
-    rows.push(row);
-  });
-
-  return bom + rows.join("\n");
 }
 
 export function buildArchivedMonthReportText(archive: ArchivedMonth): string {

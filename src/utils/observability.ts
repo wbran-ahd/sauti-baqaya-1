@@ -52,28 +52,6 @@ export function captureError(
   }
 }
 
-export function getErrorLog(): CapturedError[] {
-  try {
-    if (typeof window === "undefined") return [];
-    const raw = window.localStorage.getItem(ERROR_LOG_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as CapturedError[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-export function clearErrorLog(): void {
-  try {
-    if (typeof window !== "undefined") {
-      window.localStorage.removeItem(ERROR_LOG_KEY);
-    }
-  } catch {
-    // ignore
-  }
-}
-
 let observabilityInstalled = false;
 
 export function initObservability(): void {

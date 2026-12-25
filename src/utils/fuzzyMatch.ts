@@ -88,9 +88,3 @@ export function bestLabelMatch(
   }
   return best;
 }
-
-/** ensure minimum string length for reliable matching */
-export function minMatchLength(text: string, minLen: number = 2): string {
-  const t = String(text).trim();
-  return t.length >= minLen ? t : "";
-}

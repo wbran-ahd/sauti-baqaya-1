@@ -6,7 +6,6 @@ import {
   INITIAL_ENTRIES,
   INITIAL_MEMBERS,
   buildGrantClaim,
-  buildQrMatrix,
   buildReportText,
   buildWhatsAppShareUrl,
   computeMemberBreakdown,
@@ -247,17 +246,6 @@ test("getNextUrduMonthLabel and getNextMonthKeyAndLabel roll over month and year
     monthKey: "2027-01",
     label: "جنوری 2027",
   });
-});
-
-test("buildQrMatrix produces deterministic 17x17 matrix with finder patterns", () => {
-  const m1 = buildQrMatrix("SB-FAM-8821");
-  const m2 = buildQrMatrix("SB-FAM-8821");
-  assert.equal(m1.length, 17);
-  assert.equal(m1[0].length, 17);
-  assert.deepEqual(m1, m2);
-  assert.equal(m1[0][0], true);
-  assert.equal(m1[2][2], true);
-  assert.equal(m1[1][1], true);
 });
 
 test("encodeQrPayload and decodeQrPayload round-trip member permissions and invite code", () => {
