@@ -69,6 +69,37 @@ const openSyncTimeline = async (page: Page) => {
   await expect(syncModal(page)).toBeVisible();
 };
 
+// App.tsx prefetches the two modal chunks in an idle callback, so toggling
+// offline while they are still in flight aborts them and surfaces an unhandled
+// "Failed to fetch dynamically imported module" page error. Wait for that
+// prefetch and for the worker to be active before pulling the network; every
+// chunk error raised after this point still fails the test.
+const settleInitialLoads = async (page: Page) => {
+  await page.waitForLoadState("networkidle").catch(() => {});
+  await page
+    .waitForFunction(
+      () =>
+        ["FamilyMembersModal", "QrCodeModal"].every((name) =>
+          performance.getEntriesByType("resource").some((e) => e.name.includes(name))
+        ),
+      null,
+      { timeout: 20_000 }
+    )
+    .catch(() => {});
+  await page.evaluate(async () => {
+    if (!("serviceWorker" in navigator)) return;
+    await Promise.race([
+      navigator.serviceWorker.ready.then(() => undefined),
+      new Promise<void>((resolve) => setTimeout(resolve, 5000)),
+    ]);
+  });
+  await page
+    .waitForFunction(() => Boolean(navigator.serviceWorker?.controller), null, {
+      timeout: 5000,
+    })
+    .catch(() => {});
+};
+
 test("MonthlyOverview renders RTL on a phone viewport without horizontal overflow", async ({
   page,
 }) => {
@@ -111,6 +142,7 @@ test("going offline records a bounded network event and recovers online", async 
   const { pageErrors } = collectErrors(page);
   await page.goto("/");
   await expect(syncTrigger(page)).toBeVisible();
+  await settleInitialLoads(page);
 
   await context.setOffline(true);
   await openSyncTimeline(page);
