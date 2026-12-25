@@ -28,5 +28,23 @@ export default [
       globals: globals.node
     }
   },
+  {
+    // Codela's OpenCode plugin is a third-party file that Codela rewrites on
+    // update, so its three quirks are absorbed here instead of by editing it:
+    // it runs in Node (URL/process/timers), it strips CLAUDE_PROJECT_DIR and
+    // GEMINI_PROJECT_DIR through a rest-sibling destructure, and it swallows
+    // every error in `catch {}` on purpose so a broken check cannot fail a
+    // session.
+    files: ['**/.opencode/**/*.js'],
+    languageOptions: {
+      ecmaVersion: 'latest',
+      sourceType: 'module',
+      globals: globals.node
+    },
+    rules: {
+      'no-unused-vars': ['error', { ignoreRestSiblings: true }],
+      'no-empty': ['error', { allowEmptyCatch: true }]
+    }
+  },
   firebaseRulesPlugin.configs['flat/recommended']
 ];
