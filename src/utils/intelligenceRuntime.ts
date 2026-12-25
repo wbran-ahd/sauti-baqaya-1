@@ -60,54 +60,6 @@ export interface LedgerSnapshot {
   }>;
 }
 
-export function snapshotTotals(snap: LedgerSnapshot) {
-  return computeTotals(snap.entries);
-}
-
-export function snapshotMemberBreakdown(snap: LedgerSnapshot) {
-  return computeMemberBreakdown(snap.entries);
-}
-
-export function entryRowsForView(
-  snap: LedgerSnapshot,
-  view: ViewPreference,
-  sorting: SortingPreference,
-  searchQuery: string,
-  memberFilter: string
-) {
-  let rows = snap.entries;
-
-  if (view === "jama") rows = rows.filter((e) => e.type === "jama");
-  else if (view === "kharcha") rows = rows.filter((e) => e.type === "kharcha");
-  else if (view === "baqi") rows = rows.filter((e) => e.type === "kharcha"); // baqi derived from entries
-
-  if (memberFilter && memberFilter !== "all") {
-    rows = rows.filter((e) => e.memberName === memberFilter);
-  }
-
-  if (searchQuery.trim()) {
-    const q = searchQuery.trim().toLowerCase();
-    rows = rows.filter(
-      (e) =>
-        e.title.toLowerCase().includes(q) ||
-        e.memberName.toLowerCase().includes(q) ||
-        String(e.amount).includes(q)
-    );
-  }
-
-  rows = [...rows].sort((a, b) => {
-    const aMs = a.createdAtMs ?? 0;
-    const bMs = b.createdAtMs ?? 0;
-    if (sorting === "newest-first") return bMs - aMs;
-    if (sorting === "oldest-first") return aMs - bMs;
-    if (sorting === "highest-first") return b.amount - a.amount;
-    if (sorting === "lowest-first") return a.amount - b.amount;
-    return 0;
-  });
-
-  return rows;
-}
-
 // ---------------------------------------------------------------------------
 // AI Assistant — Urdu Q&A
 // ---------------------------------------------------------------------------

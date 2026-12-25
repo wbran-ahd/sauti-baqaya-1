@@ -132,15 +132,3 @@ export function getTranscriptionHub(): TranscriptionHub {
   if (!hubInstance) hubInstance = new TranscriptionHub();
   return hubInstance;
 }
-
-/** Clear the durable voice log (used by testing / privacy controls). */
-export function clearVoiceLog(): void {
-  try {
-    if (typeof window !== "undefined" && window.localStorage) {
-      window.localStorage.removeItem(STORAGE_KEY_VOICE_LOG);
-    }
-  } catch {
-    // no-op
-  }
-  if (hubInstance) hubInstance = null;
-}
