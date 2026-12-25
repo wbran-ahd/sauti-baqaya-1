@@ -3,6 +3,24 @@
 /* Self-hosted Noto Sans Arabic (variable, wght 100–900). Serving the font from
    our own origin removes a render-blocking third-party stylesheet and lets the
    service worker cache it for offline use. */
+/* Noto Nastaliq Urdu (variable, wght 400–700, OFL — see
+   public/fonts/OFL-Noto-Nastaliq-Urdu.txt). Subsetted to Urdu/Arabic coverage:
+   1119 glyphs, all six shaping features (ccmp/init/medi/fina/isol/rlig) kept.
+   Its natural line box is tall (upem 1000, ascender 1904, descender -596 =
+   2.5em), so every surface using it needs line-height ≥ 1.85 and extra
+   vertical padding — see --sb-urdu-leading below.
+   Digits, "Rs.", % and Latin punctuation are NOT in this subset on purpose:
+   they fall through to Noto Sans Arabic, which keeps numerals tabular. */
+@font-face {
+  font-family: "Noto Nastaliq Urdu";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/noto-nastaliq-urdu-arabic.woff2") format("woff2");
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+200C-200E,
+    U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FEFC, U+0020, U+00A0;
+}
+
 @font-face {
   font-family: "Noto Sans Arabic";
   font-style: normal;
@@ -36,6 +54,12 @@
   --sb-surface: #faf9f8;
   --sb-surface-alt: #f2f0ee;
   --sb-backdrop: rgb(15 23 42 / 0.25);
+  /* Nastaliq ascenders/descenders need more room than the 1.55 sans baseline,
+     so it is opt-in: headings and ≥12px body copy only. 10–11px chrome
+     (labels, chips, badges, numerals) keeps the sans stack and compact rows. */
+  --sb-font-urdu: "Noto Nastaliq Urdu", "Noto Sans Arabic", sans-serif;
+  --sb-font-ui: "Noto Sans Arabic", "Noto Naskh Arabic", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --sb-urdu-leading: 1.9;
   --sb-focus: #0f172a;
   --sb-focus-ring: rgb(15 23 42 / 0.16);
   --sb-shadow-card: 0 28px 70px -18px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.04);
@@ -132,4 +156,17 @@ body {
   .sb-aura-glow {
     animation: none;
   }
+}
+
+/* Nastaliq scoping. Left unlayered on purpose: Tailwind's `text-*`/`leading-*`
+   utilities are in `@layer utilities`, so an unlayered rule wins without
+   !important and headings cannot drift back to a 1.25 line box.
+   Anything at 10–11px is UI chrome and must keep --sb-font-ui. */
+h1,
+h2,
+h3,
+h4,
+.sb-urdu {
+  font-family: var(--sb-font-urdu);
+  line-height: var(--sb-urdu-leading);
 }

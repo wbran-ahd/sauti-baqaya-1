@@ -131,7 +131,7 @@ export function MonthlyOverview({
                 </span>
                 <span
                   dir="ltr"
-                  className={`sb-num block mt-1 text-xs sm:text-sm font-semibold truncate ${stat.tone}`}
+                  className={`sb-num block mt-1 text-xs sm:text-sm leading-[2] py-0.5 font-semibold truncate ${stat.tone}`}
                 >
                   {formatPKR(stat.value)}
                 </span>
@@ -244,7 +244,7 @@ export function MonthlyOverview({
             <p className="text-[11px] font-semibold text-slate-800">
               شروعات کیسے کریں؟ (3 آسان قدم)
             </p>
-            <ol className="space-y-1.5 text-[11px] text-slate-600 leading-6">
+            <ol className="space-y-1.5 text-[11px] text-slate-600">
               <li className="flex gap-2">
                 <span className="shrink-0 w-4 h-4 rounded-full bg-slate-900 text-white text-[9px] font-bold flex items-center justify-center mt-1">
                   1

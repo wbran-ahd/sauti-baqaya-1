@@ -136,7 +136,7 @@ export function SyncTimelineModal({
         <div className="mt-4 rounded-2xl bg-white border border-slate-200/80 p-3.5 flex items-center justify-between gap-3">
           <div>
             <div className="text-[11px] text-slate-500">آخری کامیاب سنک</div>
-            <div className="text-sm font-semibold text-slate-900 mt-0.5">
+            <div className="sb-urdu text-sm font-semibold text-slate-900 mt-0.5">
               {formatRelativeUrduTime(lastSyncAt)}
             </div>
             {lastSyncAt && (
@@ -173,7 +173,7 @@ export function SyncTimelineModal({
                 <button
                   type="button"
                   onClick={onRetry}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold cursor-pointer"
                 >
                   <RefreshCw className="w-3 h-3" />
                   <span>دوبارہ کوشش کریں</span>
@@ -195,7 +195,7 @@ export function SyncTimelineModal({
                       className={`absolute right-0 top-1.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#faf9f8] ${meta.dot}`}
                     />
                     <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="font-semibold text-slate-800 truncate">
+                      <span className="font-semibold text-slate-800 truncate py-0.5">
                         {describeItem(item.collection, item.operation)}
                       </span>
                       <span className={`shrink-0 font-medium ${meta.text}`}>
@@ -207,7 +207,7 @@ export function SyncTimelineModal({
                       {item.attempts > 0 ? ` • کوششیں: ${item.attempts}` : ""}
                     </div>
                     {item.status === "failed" && item.lastError && (
-                      <div className="text-[10px] text-rose-600 mt-0.5 truncate">
+                      <div className="text-[10px] text-rose-600 mt-0.5 truncate py-0.5">
                         {item.lastError}
                       </div>
                     )}
@@ -222,7 +222,7 @@ export function SyncTimelineModal({
         <div className="mt-5">
           <h4 className="text-xs font-semibold text-slate-800">حالیہ سنک</h4>
           {history.length === 0 ? (
-            <div className="mt-2 rounded-2xl border border-dashed border-slate-200 bg-white/60 px-4 py-5 text-center text-[11px] text-slate-500 leading-6">
+            <div className="mt-2 rounded-2xl border border-dashed border-slate-200 bg-white/60 px-4 py-5 text-center text-[11px] text-slate-500">
               ابھی تک کوئی آف لائن تبدیلی سنک نہیں ہوئی۔ جب بھی تبدیلی محفوظ
               ہوگی، یہیں وقت کے ساتھ نظر آئے گی۔
             </div>
@@ -244,7 +244,7 @@ export function SyncTimelineModal({
                     className="absolute right-0 top-1.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#faf9f8] bg-emerald-500"
                   />
                   <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="font-semibold text-slate-800 truncate">
+                    <span className="font-semibold text-slate-800 truncate py-0.5">
                       {describeEvent(event)}
                     </span>
                     <span
@@ -267,7 +267,7 @@ export function SyncTimelineModal({
           )}
         </div>
 
-        <p className="mt-4 text-[10px] text-slate-400 leading-5">
+        <p className="mt-4 text-[10px] text-slate-400">
           آف لائن ہونے پر تبدیلیاں محفوظ رہتی ہیں اور آن لائن ہوتے ہی خودکار سنک
           ہو جاتی ہیں۔
         </p>
