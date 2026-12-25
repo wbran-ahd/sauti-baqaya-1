@@ -196,6 +196,25 @@
     "check": "Does this change write every restored record in chunks of at most 500 per writeBatch, with no slice or fixed cap truncating entries, members or archives before the write?"
    },
    {
+    "id": "06b1e8f6-2a5c-4de8-8df4-68bae9c15e65",
+    "severity": "medium",
+    "summary": "A cleanup commit left gallery upload with no file input (its ref sat on the manual-code text box) and stopped saving the month label locally; browser tests failed and deploy never ran.",
+    "file": ".codela/lessons/cleanup-commit-dropped-file-input-and-month-label--7c63a7.md",
+    "keys": [
+     "fileInputRef",
+     "monthKey",
+     "monthMeta"
+    ],
+    "topics": [
+     "qr scanner",
+     "invite code entry",
+     "gallery upload",
+     "month label",
+     "deploy checks"
+    ],
+    "check": "Does the diff keep a real file input behind the gallery picker's ref, the manual invite-code form, and the saved month label, with browser tests passing? (picker ref on a text box → no)"
+   },
+   {
     "id": "edf417bf-922a-4c26-afd9-92f6fc451549",
     "severity": "medium",
     "summary": "The ?mode=member query parameter stays in the address bar after join, exit or leave unless removed; resetting the in-memory onboarding flag alone is not enough.",
@@ -322,6 +341,27 @@
      "local only mode"
     ],
     "check": "Does every new message that says data is saved in the cloud depend on IS_FIREBASE_CONFIGURED (and canWriteCloud for toasts), with local wording otherwise? (no Firebase config → 'on this device')"
+   }
+  ],
+  "src/components/QrScannerPanel.tsx": [
+   {
+    "id": "06b1e8f6-2a5c-4de8-8df4-68bae9c15e65",
+    "severity": "medium",
+    "summary": "A cleanup commit left gallery upload with no file input (its ref sat on the manual-code text box) and stopped saving the month label locally; browser tests failed and deploy never ran.",
+    "file": ".codela/lessons/cleanup-commit-dropped-file-input-and-month-label--7c63a7.md",
+    "keys": [
+     "fileInputRef",
+     "monthKey",
+     "monthMeta"
+    ],
+    "topics": [
+     "qr scanner",
+     "invite code entry",
+     "gallery upload",
+     "month label",
+     "deploy checks"
+    ],
+    "check": "Does the diff keep a real file input behind the gallery picker's ref, the manual invite-code form, and the saved month label, with browser tests passing? (picker ref on a text box → no)"
    }
   ],
   "src/declarations.d.ts": [
