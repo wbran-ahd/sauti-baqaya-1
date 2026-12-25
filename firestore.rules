@@ -31,12 +31,11 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
-    function isAdmin() {
-      return false;  // No global admin: owner is the admin of their own family
-    }
+    // No global admin exists: the family owner (uid == familyId) is the only
+    // administrator for its own family, so there is no admin-override helper.
 
     function isFamilyOwner(familyId) {
-      return isVerified() && (request.auth.uid == familyId || isAdmin());
+      return isVerified() && request.auth.uid == familyId;
     }
 
     function isParentFamilyOwner(familyId) {
@@ -92,7 +91,7 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/rate_limits/$(request.auth.uid)).data.lastRequest;
     }
 
-    // Sade rate limit: 1 invite get fi 1 second fi user.
+    // Simple rate limit: one invite get per second per user.
     function isRateLimited() {
       return isVerified() &&
         exists(/databases/$(database)/documents/rate_limits/$(request.auth.uid)) &&
@@ -257,8 +256,6 @@ service cloud.firestore {
         // Per-entry deep shape validation is performed when each entry is created
         // under families/{familyId}/entries/{entryId}; the archive is written only by
         // the family owner, so enforce the envelope here (list + count + size cap).
-        // Rules cannot iterate a list's elements, so no phantom '.all()' call.
-        (data.entries.size() == 0 || data.entries is list && data.entries.size() >= 0) &&
         data.archivedAtMs is number &&
         data.archivedAtMs > 0 &&
         data.archivedDateText is string &&
@@ -292,11 +289,11 @@ service cloud.firestore {
         isValidFamilyInvite(incoming(), inviteCode) &&
         incoming().ownerUid == request.auth.uid &&
         incoming().createdAt == request.time &&
-        (isParentFamilyOwner(incoming().familyId) || isAdmin());
+        isParentFamilyOwner(incoming().familyId);
       allow update: if isVerified() &&
         isValidInviteCode(inviteCode) &&
         isValidFamilyInvite(incoming(), inviteCode) &&
-        (existing().ownerUid == request.auth.uid || isAdmin()) &&
+        existing().ownerUid == request.auth.uid &&
         incoming().inviteCode == existing().inviteCode &&
         incoming().familyId == existing().familyId &&
         incoming().ownerUid == existing().ownerUid &&
@@ -304,10 +301,10 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt;
       allow delete: if isVerified() &&
         isValidInviteCode(inviteCode) &&
-        (existing().ownerUid == request.auth.uid || isAdmin());
+        existing().ownerUid == request.auth.uid;
     }
 
-    // Rate limit tracker: user apne uid par last request time store kar sakta hai.
+    // Rate-limit tracker: a user may store the last request time on their own uid.
     match /rate_limits/{uid} {
       allow get: if isVerified() && request.auth.uid == uid;
       allow create: if isVerified() && request.auth.uid == uid && !isRateLimited() && isValidRateLimitDoc(incoming());
@@ -318,26 +315,24 @@ service cloud.firestore {
 
     match /families/{familyId} {
       allow get: if isValidId(familyId) && (isFamilyOwner(familyId) || hasActiveGrant(familyId));
-      allow list: if isVerified() && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isVerified() && existing().ownerUid == request.auth.uid;
       allow create: if isValidId(familyId) && isFamilyOwner(familyId) && isValidFamilyAccount(incoming(), familyId);
       allow update: if isValidId(familyId) &&
         isFamilyOwner(familyId) &&
         isValidFamilyAccount(incoming(), familyId) &&
         incoming().ownerUid == existing().ownerUid &&
         incoming().diff(existing()).affectedKeys().hasOnly(['activeMonthKey', 'activeMonthLabel', 'monthlyBudget', 'updatedAt']);
-      allow delete: if isValidId(familyId) && ((isFamilyOwner(familyId) && existing().ownerUid == request.auth.uid) || isAdmin());
+      allow delete: if isValidId(familyId) && isFamilyOwner(familyId) && existing().ownerUid == request.auth.uid;
 
       match /entries/{entryId} {
         allow get: if isValidId(familyId) && isValidId(entryId) && (
           isParentFamilyOwner(familyId) ||
-          isAdmin() ||
           (hasActiveGrant(familyId) &&
             existing().ownerUid == grantData(familyId).ownerUid &&
             grantCanViewEntry(familyId, existing().type))
         );
         allow list: if isValidId(familyId) && isVerified() && (
           existing().ownerUid == request.auth.uid ||
-          isAdmin() ||
           (hasActiveGrant(familyId) &&
             existing().ownerUid == grantData(familyId).ownerUid &&
             grantCanViewEntry(familyId, existing().type))
@@ -346,7 +341,7 @@ service cloud.firestore {
           isValidId(entryId) &&
           isVerified() &&
           (
-            ((isParentFamilyOwner(familyId) || isAdmin()) && isValidFamilyEntry(incoming(), entryId, familyId)) ||
+            (isParentFamilyOwner(familyId) && isValidFamilyEntry(incoming(), entryId, familyId)) ||
             (
               hasActiveGrant(familyId) &&
               isValidFamilyEntry(incoming(), entryId, grantData(familyId).ownerUid) &&
@@ -361,7 +356,6 @@ service cloud.firestore {
           incoming().ownerUid == existing().ownerUid &&
           incoming().createdAt == existing().createdAt &&
           (
-            (isAdmin() && isValidFamilyEntryFields(incoming(), entryId, existing().ownerUid)) ||
             (isParentFamilyOwner(familyId) &&
               isValidFamilyEntryFields(incoming(), entryId, familyId) &&
               incoming().diff(existing()).affectedKeys().hasOnly(['type', 'title', 'amount', 'memberName', 'note'])) ||
@@ -379,20 +373,19 @@ service cloud.firestore {
           isValidId(entryId) &&
           (
             isParentFamilyOwner(familyId) ||
-            isAdmin() ||
             (hasActiveGrant(familyId) && grantData(familyId).permissions.canDeleteEntries == true)
           );
       }
 
       match /members/{memberId} {
         allow get: if isValidId(familyId) && isValidId(memberId) && isVerified() &&
-          (isParentFamilyOwner(familyId) || isAdmin() || isOwnMemberDoc(familyId, memberId));
-        allow list: if isValidId(familyId) && isVerified() && (existing().ownerUid == request.auth.uid || isAdmin());
+          (isParentFamilyOwner(familyId) || isOwnMemberDoc(familyId, memberId));
+        allow list: if isValidId(familyId) && isVerified() && existing().ownerUid == request.auth.uid;
         allow create: if isValidId(familyId) &&
           isValidId(memberId) &&
           isVerified() &&
           isValidFamilyMember(incoming(), memberId) &&
-          (isParentFamilyOwner(familyId) || isAdmin());
+          isParentFamilyOwner(familyId);
         allow update: if isValidId(familyId) &&
           isValidId(memberId) &&
           isVerified() &&
@@ -400,15 +393,13 @@ service cloud.firestore {
           incoming().id == existing().id &&
           incoming().ownerUid == existing().ownerUid &&
           incoming().createdAt == existing().createdAt &&
-          (
-            isAdmin() ||
-            (isParentFamilyOwner(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'active', 'permissions', 'inviteCode']))
-          );
-        allow delete: if isValidId(familyId) && isValidId(memberId) && (isParentFamilyOwner(familyId) || isAdmin());
+          isParentFamilyOwner(familyId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'active', 'permissions', 'inviteCode']);
+        allow delete: if isValidId(familyId) && isValidId(memberId) && isParentFamilyOwner(familyId);
       }
 
       match /grants/{memberUid} {
-        allow get: if isValidId(familyId) && isValidId(memberUid) && isVerified() && (request.auth.uid == memberUid || isParentFamilyOwner(familyId) || isAdmin());
+        allow get: if isValidId(familyId) && isValidId(memberUid) && isVerified() && (request.auth.uid == memberUid || isParentFamilyOwner(familyId));
         allow list: if isValidId(familyId) && isVerified() && (isFamilyOwner(familyId) || isParentFamilyOwner(familyId));
         allow create: if isValidId(familyId) &&
           isValidId(memberUid) &&
@@ -416,7 +407,7 @@ service cloud.firestore {
           isValidFamilyGrant(incoming(), familyId, memberUid) &&
           incoming().createdAt == request.time &&
           (
-            ((isParentFamilyOwner(familyId) || isAdmin()) && incoming().ownerUid == familyId) ||
+            (isParentFamilyOwner(familyId) && incoming().ownerUid == familyId) ||
             (
               request.auth.uid == memberUid &&
               incoming().active == true &&
@@ -432,42 +423,41 @@ service cloud.firestore {
         allow update: if isValidId(familyId) &&
           isValidId(memberUid) &&
           isVerified() &&
-          (isParentFamilyOwner(familyId) || isAdmin()) &&
+          isParentFamilyOwner(familyId) &&
           isValidFamilyGrant(incoming(), familyId, memberUid) &&
           incoming().memberUid == existing().memberUid &&
           incoming().familyId == existing().familyId &&
           incoming().ownerUid == existing().ownerUid &&
           incoming().createdAt == existing().createdAt;
-        allow delete: if isValidId(familyId) && isValidId(memberUid) && isVerified() && (request.auth.uid == memberUid || isParentFamilyOwner(familyId) || isAdmin());
+        allow delete: if isValidId(familyId) && isValidId(memberUid) && isVerified() && (request.auth.uid == memberUid || isParentFamilyOwner(familyId));
       }
 
       match /archives/{archiveId} {
         // Owner identity is familyId itself, so reads never need the parent
         // document to exist (a first-run query would otherwise fail with an
         // evaluation error before families/{uid} has been created).
-        allow get: if isValidId(familyId) && isValidId(archiveId) && (isFamilyOwner(familyId) || isAdmin() || (hasActiveGrant(familyId) && grantHasBothViewPermissions(familyId)));
-        allow list: if isValidId(familyId) && isVerified() && (isFamilyOwner(familyId) || isAdmin() || (hasActiveGrant(familyId) && grantHasBothViewPermissions(familyId)));
+        allow get: if isValidId(familyId) && isValidId(archiveId) && (isFamilyOwner(familyId) || (hasActiveGrant(familyId) && grantHasBothViewPermissions(familyId)));
+        allow list: if isValidId(familyId) && isVerified() && (isFamilyOwner(familyId) || (hasActiveGrant(familyId) && grantHasBothViewPermissions(familyId)));
         allow create: if isValidId(familyId) &&
           isValidId(archiveId) &&
           isVerified() &&
           isValidFamilyArchive(incoming(), archiveId) &&
-          (isParentFamilyOwner(familyId) || isAdmin());
+          isParentFamilyOwner(familyId);
         allow update: if false;
-        allow delete: if isValidId(familyId) && isValidId(archiveId) && (isParentFamilyOwner(familyId) || isAdmin());
+        allow delete: if isValidId(familyId) && isValidId(archiveId) && isParentFamilyOwner(familyId);
       }
 
       // Append-only آڈٹ لاگ۔
       match /audit/{auditId} {
         // آڈٹ میں اندراج کے عنوانات اور ممبروں کے نام ہوتے ہیں، اس لیے کلاؤڈ
         // آڈٹ صرف مالک پڑھتا ہے (ایپ ممبر کے لیے مقامی لاگ دکھاتی ہے)۔
-        allow get: if isValidId(familyId) && isValidId(auditId) && isVerified() && (isFamilyOwner(familyId) || isAdmin());
-        allow list: if isValidId(familyId) && isVerified() && (isFamilyOwner(familyId) || isAdmin());
+        allow get: if isValidId(familyId) && isValidId(auditId) && isVerified() && isFamilyOwner(familyId);
+        allow list: if isValidId(familyId) && isVerified() && isFamilyOwner(familyId);
         allow create: if isValidId(familyId) &&
           isVerified() &&
           isValidAudit(incoming(), auditId) &&
           (
             isParentFamilyOwner(familyId) ||
-            isAdmin() ||
             // ممبر صرف اپنے اندراج کے عمل ریکارڈ کر سکتا ہے — ممبر/بیک اپ/بجٹ
             // کے جعلی ریکارڈ نہیں بنا سکتا۔
             (hasActiveGrant(familyId) &&

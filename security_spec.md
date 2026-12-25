@@ -9,8 +9,8 @@
 4. Instant revocation: Deleting or deactivating a member's grant/member/invite immediately cuts off all Firestore reads and writes via `hasActiveGrant(familyId)`.
 5. All document IDs (`familyId`, `entryId`, `memberId`, `archiveId`, `memberUid`) must match `^[a-zA-Z0-9_\-]+$` and be `<= 128` chars; `inviteCode` must match `^[A-Z0-9\-]{4,32}$`.
 6. All writes require verified Google authentication (`request.auth != null && request.auth.token.email_verified == true`), strict field allowlists (`hasAll` + `hasOnly`), and server timestamps (`request.time`).
-7. No global admin exists: `isAdmin()` always returns `false`. The family owner (`ownerUid == familyId`) is the only administrator.
-8. Archive entries validation applies to ALL entries in the list, not just the first one.
+7. No global admin exists: the rules carry no admin-override helper, so every clause is a direct owner or grant check. The family owner (`ownerUid == familyId`) is the only administrator of its own family.
+8. An archive's `entries` list is validated as an envelope only: `entries is list`, `entriesCount == entries.size()` and at most 1000 entries. Security rules cannot iterate a list, so each entry's deep shape is enforced when it is written under `entries/{entryId}`, and an archive can only be written by the family owner (`isParentFamilyOwner`).
 9. Reads of `/archives` and `/audit` require **both** raw view permissions (`canViewJama` and `canViewKharcha`), because an archive embeds both entry types.
 10. A monthly archive holds at most 1000 entries (`entriesCount == entries.size()`).
 
