@@ -27,6 +27,10 @@ import {
   KharchaTransferHandsIcon,
 } from "./components/SketchIcons";
 import { LedgerDetailCard } from "./components/LedgerDetailCard";
+import { MonthlyOverview } from "./components/MonthlyOverview";
+// Static on purpose: the offline sync timeline must open while the network is
+// down, so it cannot wait on a lazy chunk fetch.
+import { SyncTimelineModal } from "./components/SyncTimelineModal";
 import {
   ManualAddModal,
   VoiceInputModal,
@@ -92,6 +96,7 @@ export default function App() {
   const setIsMembersModalOpen = panelState.setIsMembersModalOpen;
   const selectedQrMember = panelState.selectedQrMember;
   const setSelectedQrMember = panelState.setSelectedQrMember;
+  const [isSyncTimelineOpen, setIsSyncTimelineOpen] = useState(false);
 
   const { toastMessage, showToast } = useToast();
   const {
@@ -274,6 +279,14 @@ export default function App() {
       setIsAddModalOpen(true);
     },
     [activeMemberSession, memberOptionsList]
+  );
+
+  const handleOpenManualAdd = useCallback(
+    (type: "jama" | "kharcha") => {
+      fillEntryForm(null);
+      setNewType(type);
+    },
+    [fillEntryForm, setNewType]
   );
 
   const {
@@ -504,7 +517,7 @@ export default function App() {
   ]);
 
   // Cloud Firestore Real-Time Listeners (ایڈمن اور QR ممبر دونوں کے لیے)
-  useFamilyCloudSync({
+  const { syncHistory, lastSyncAt } = useFamilyCloudSync({
     user,
     activeMemberSession,
     seededUidRef,
@@ -702,9 +715,18 @@ export default function App() {
               </span>
             </span>
           )}
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/40 backdrop-blur-xs border border-white/50 text-[11px] font-semibold text-slate-600">
+          <button
+            type="button"
+            data-testid="sync-status-trigger"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsSyncTimelineOpen(true);
+            }}
+            title="سنک ٹائم لائن دیکھیں"
+            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/40 backdrop-blur-xs border border-white/50 text-[11px] font-semibold text-slate-600 hover:bg-white/60 cursor-pointer"
+          >
             {user && user.emailVerified ? "کلاؤڈ سنک" : "لوکل محفوظ"}
-          </span>
+          </button>
           {isFeatureEnabled("auditLog") && (
             <button
               type="button"
@@ -847,6 +869,21 @@ export default function App() {
                 <div className="w-16" aria-hidden="true" />
               )}
             </nav>
+
+            {!activeTab && (
+              <MonthlyOverview
+                monthLabel={currentMonthLabel}
+                totalJama={totalJama}
+                totalKharcha={totalKharcha}
+                totalBaqi={totalBaqi}
+                monthlyBudget={monthlyBudget}
+                entries={entries}
+                permissions={activePermissions}
+                onSelectTab={handleSelectTab}
+                onStartVoice={startVoiceRecording}
+                onOpenManualAdd={handleOpenManualAdd}
+              />
+            )}
 
             {activeTab && (
               <LedgerDetailCard
@@ -1104,6 +1141,19 @@ export default function App() {
             </button>
           </div>
         </div>
+      )}
+
+      {/* آف لائن سنک ٹائم لائن — ہیڈر کے سنک اسٹیٹس سے کھلتی ہے */}
+      {isSyncTimelineOpen && (
+        <SyncTimelineModal
+          isOpen={isSyncTimelineOpen}
+          queue={syncQueue}
+          history={syncHistory}
+          lastSyncAt={lastSyncAt}
+          isOnline={isOnline}
+          onRetry={retryCloudSync}
+          onClose={() => setIsSyncTimelineOpen(false)}
+        />
       )}
 
       {/* فیملی ممبران، اختیارات، QR کوڈ اور رسائی کنٹرول پینل */}

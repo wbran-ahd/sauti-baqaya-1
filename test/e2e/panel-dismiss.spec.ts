@@ -5,7 +5,7 @@ import { test, expect } from "@playwright/test";
 
 const openLedgerPanel = async (page: import("@playwright/test").Page) => {
   await page.goto("/");
-  await page.getByRole("button", { name: /جمع/, exact: true }).click();
+  await page.getByRole("button", { name: "جمع", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "آپشنز نیچے کھولیں" })
   ).toBeVisible();
