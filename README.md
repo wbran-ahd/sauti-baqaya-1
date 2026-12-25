@@ -272,7 +272,7 @@ cp .env.example .env.local   # اختیاری
 | --- | --- | --- |
 | ٹائپ چیک | `npm run lint` | ✅ 0 غلطیاں |
 | یونٹ | `npm run test:unit` | ✅ 161/161 |
-| Firestore rules | `npm run test:rules` (JDK 21+) | ✅ 55/55 |
+| Firestore rules | `npm run test:rules` (JDK 21+) | ✅ 56/56 |
 | E2E (Chromium) | `npm run test:e2e` | ✅ 13/13 (browserless spec skips without a token) |
 | پروڈکشن بلڈ | `npm run build` | ✅ 0 وارننگ/ایرر |
 
