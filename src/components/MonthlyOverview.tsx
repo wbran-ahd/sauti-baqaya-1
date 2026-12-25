@@ -102,6 +102,7 @@ export function MonthlyOverview({
 
   return (
     <section
+      data-testid="monthly-overview"
       onClick={(e) => e.stopPropagation()}
       aria-label="اس ماہ کا خلاصہ"
       className="w-full max-w-xl sb-fade-up"

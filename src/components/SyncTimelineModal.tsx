@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { X, History, RefreshCw, Wifi, WifiOff } from "lucide-react";
 import {
   SyncHistoryEvent,
@@ -18,6 +18,8 @@ interface SyncTimelineModalProps {
 
 const COLLECTION_LABELS: Record<string, string> = {
   entries: "اندراج",
+  families: "فیملی",
+  network: "نیٹ ورک",
   members: "فرد",
   budget: "ماہانہ بجٹ",
   archives: "محفوظ مہینہ",
@@ -38,6 +40,24 @@ const STATUS_META: Record<
   failed: { label: "ناکام", dot: "bg-rose-500", text: "text-rose-700" },
   done: { label: "مکمل", dot: "bg-emerald-500", text: "text-emerald-700" },
 };
+
+/** ٹائم لائن کے واقعات کی حالت — ہر واقعہ "مکمل" نہیں ہوتا۔ */
+const EVENT_STATUS: Record<
+  string,
+  { label: string; tone: string }
+> = {
+  "sync-offline": { label: "آف لائن", tone: "text-amber-700" },
+  "sync-online": { label: "آن لائن", tone: "text-emerald-700" },
+  "sync-start": { label: "شروع", tone: "text-sky-700" },
+  "sync-error": { label: "ناکام", tone: "text-rose-700" },
+};
+
+function describeEvent(event: SyncHistoryEvent): string {
+  // نیٹ ورک کی تبدیلی کا کوئی "کلیکشن — آپریشن" مفہوم نہیں ہوتا۔
+  return event.collection === "network"
+    ? COLLECTION_LABELS.network
+    : describeItem(event.collection, event.operation);
+}
 
 function describeItem(collection: string, operation: string): string {
   const collectionLabel = COLLECTION_LABELS[collection] || collection;
@@ -63,19 +83,35 @@ export function SyncTimelineModal({
   onRetry,
   onClose,
 }: SyncTimelineModalProps) {
+  // Escape سے بند ہونا ضروری ہے: یہ پینل ہیڈر سے کھلتا ہے، صارف پھنسا نہ رہے۔
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const failedCount = queue.filter((item) => item.status === "failed").length;
 
   return (
     <div
-      onClick={(e) => e.stopPropagation()}
+      data-testid="sync-timeline-backdrop"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClose();
+      }}
       className="fixed inset-0 z-50 bg-slate-900/25 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="آف لائن سنک ٹائم لائن"
+        data-testid="sync-timeline-modal"
+        onClick={(e) => e.stopPropagation()}
         className="w-full max-w-lg rounded-3xl bg-[#faf9f8] border border-white shadow-2xl p-5 sm:p-6 max-h-[90vh] overflow-y-auto"
       >
         <div className="flex items-center justify-between pb-3 border-b border-slate-200/70">
@@ -88,6 +124,7 @@ export function SyncTimelineModal({
           <button
             type="button"
             aria-label="سنک ٹائم لائن بند کریں"
+            data-testid="sync-timeline-close"
             onClick={onClose}
             className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 cursor-pointer"
           >
@@ -109,6 +146,7 @@ export function SyncTimelineModal({
             )}
           </div>
           <span
+            data-testid="sync-connection-state"
             className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold whitespace-nowrap ${
               isOnline
                 ? "bg-emerald-50 text-emerald-800 border-emerald-200"
@@ -195,20 +233,32 @@ export function SyncTimelineModal({
                 className="absolute right-[5px] top-2 bottom-2 w-px bg-slate-200"
               />
               {history.map((event) => (
-                <div key={event.id} className="relative pr-6">
+                <div
+                  key={event.id}
+                  data-testid="sync-history-entry"
+                  data-collection={event.collection}
+                  className="relative pr-6"
+                >
                   <span
                     aria-hidden="true"
                     className="absolute right-0 top-1.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#faf9f8] bg-emerald-500"
                   />
                   <div className="flex items-center justify-between gap-2 text-[11px]">
                     <span className="font-semibold text-slate-800 truncate">
-                      {describeItem(event.collection, event.operation)}
+                      {describeEvent(event)}
                     </span>
-                    <span className="shrink-0 font-medium text-emerald-700">
-                      مکمل
+                    <span
+                      className={`shrink-0 font-medium ${
+                        EVENT_STATUS[event.id]?.tone ?? "text-emerald-700"
+                      }`}
+                    >
+                      {EVENT_STATUS[event.id]?.label ?? "مکمل"}
                     </span>
                   </div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">
+                  <div
+                    data-testid="sync-history-time"
+                    className="text-[10px] text-slate-400 mt-0.5"
+                  >
                     {formatRelativeUrduTime(event.at)}
                   </div>
                 </div>

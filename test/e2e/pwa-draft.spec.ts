@@ -6,7 +6,7 @@ test("an unsaved manual entry draft survives a page reload", async ({ page }) =>
   const optionsButton = page.getByRole("button", { name: "آپشنز نیچے کھولیں" });
 
   // Open the ledger card.
-  await page.getByRole("button", { name: /جمع/, exact: true }).click();
+  await page.getByRole("button", { name: "جمع", exact: true }).click();
 
   // Open the options menu, then the manual add modal.
   await optionsButton.click();
@@ -20,7 +20,7 @@ test("an unsaved manual entry draft survives a page reload", async ({ page }) =>
   await page.reload();
 
   // Reopen the ledger card, options menu, and the manual add modal.
-  await page.getByRole("button", { name: /جمع/, exact: true }).click();
+  await page.getByRole("button", { name: "جمع", exact: true }).click();
   await optionsButton.click();
   await page.getByRole("button", { name: "نیا اندراج" }).click();
 

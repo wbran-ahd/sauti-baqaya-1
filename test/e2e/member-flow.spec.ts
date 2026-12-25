@@ -60,7 +60,7 @@ test("member link shows the QR welcome screen and ?mode=member is cleared after 
 
   await expect(welcomeHeading(page)).toBeHidden();
   await expect(page).not.toHaveURL(/mode=member/);
-  await expect(page.getByRole("button", { name: /جمع/, exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "جمع", exact: true })).toBeVisible();
 });
 
 test("joined member session survives a reload without showing the welcome screen again", async ({
@@ -75,7 +75,7 @@ test("joined member session survives a reload without showing the welcome screen
 
   await expect(welcomeHeading(page)).toBeHidden();
   await expect(page).not.toHaveURL(/mode=member/);
-  await expect(page.getByRole("button", { name: /جمع/, exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "جمع", exact: true })).toBeVisible();
 });
 
 test("leaving the family from the members panel clears the session and the query param", async ({
@@ -109,7 +109,7 @@ test("the owner can open admin mode from ?mode=member and it stays cleared after
 
   await expect(welcomeHeading(page)).toBeHidden();
   await expect(page).not.toHaveURL(/mode=member/);
-  await expect(page.getByRole("button", { name: /جمع/, exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "جمع", exact: true })).toBeVisible();
 
   await page.reload();
 

@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { User as FirebaseUser } from "firebase/auth";
 import {
   collection,
@@ -34,7 +34,14 @@ import {
   normalizePermissions,
   getSystemCurrentMonthInfo,
 } from "../utils/ledger";
+import {
+  SyncHistoryEvent,
+  SyncOperationType,
+  appendSyncHistory,
+} from "../utils/syncQueue";
 
+/** سنک ٹائم لائن کی سخت حد — میموری میں بھی اور نظر آنے والی فہرست میں بھی۔ */
+const MAX_SYNC_HISTORY = 50;
 
 // Re-defined here to avoid importing the component module.
 export interface ActiveMemberSession {
@@ -75,7 +82,59 @@ export interface UseFamilyCloudSyncArgs {
   setIsAddModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
-export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
+export interface FamilyCloudSyncState {
+  /** Bounded timeline shown in the sync modal; newest first, at most MAX_SYNC_HISTORY rows. */
+  syncHistory: SyncHistoryEvent[];
+  lastSyncAt: number | null;
+}
+
+export function useFamilyCloudSync(
+  args: UseFamilyCloudSyncArgs
+): FamilyCloudSyncState {
+  // State رکھا جاتا ہے (اسٹوریج میں نہیں) تاکہ ٹائم لائن ہر سیشن تازہ رہے اور
+  // کبھی بے قابو نہ بڑھے۔ ایک ہی id کا واقعہ نئے وقت کے ساتھ اوپر آ جاتا ہے۔
+  const [syncHistory, setSyncHistory] = useState<SyncHistoryEvent[]>([]);
+  const [lastSyncAt, setLastSyncAt] = useState<number | null>(null);
+
+  const recordSyncEvent = useCallback(
+    (collection: string, id: string, operation: SyncOperationType = "update") => {
+      setSyncHistory((prev) =>
+        appendSyncHistory(
+          prev,
+          { id, collection, operation, at: Date.now() },
+          MAX_SYNC_HISTORY
+        )
+      );
+    },
+    []
+  );
+
+  const recordSyncSuccess = useCallback(
+    (collection: string) => {
+      recordSyncEvent(collection, `sync-${collection}`);
+      setLastSyncAt(Date.now());
+    },
+    [recordSyncEvent]
+  );
+
+  // نیٹ ورک کی حالت کی تبدیلی — آف لائن تبدیلیاں قطار میں رہتی ہیں،
+  // اس لیے ٹائم لائن یہ بھی دکھاتی ہے کہ کنکشن کب ٹوٹا اور کب لوٹا۔
+  useEffect(() => {
+    const markOffline = () => recordSyncEvent("network", "sync-offline");
+    const markOnline = () => recordSyncEvent("network", "sync-online");
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      markOffline();
+    } else {
+      markOnline();
+    }
+    window.addEventListener("offline", markOffline);
+    window.addEventListener("online", markOnline);
+    return () => {
+      window.removeEventListener("offline", markOffline);
+      window.removeEventListener("online", markOnline);
+    };
+  }, [recordSyncEvent]);
+
   const {
     user,
     activeMemberSession,
@@ -117,6 +176,7 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
     const archivesCol = collection(db, "families", familyId, "archives");
     setIsCloudFamilyReady(false);
     setIsCloudEntriesReady(false);
+    recordSyncEvent("families", "sync-start");
 
     // مہمان کھاتے کو کلاؤڈ میں اتارتا ہے (ایک ہی بار)۔
     const uploadGuestLedger = async (
@@ -288,6 +348,7 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
           familyDocRef,
           (docSnap) => {
             setIsCloudFamilyReady(true);
+            recordSyncSuccess("families");
             if (docSnap.exists()) {
               const data = docSnap.data();
               if (data?.activeMonthKey) setActiveMonthKey(data.activeMonthKey);
@@ -307,6 +368,7 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
               setIsCurrentUserRevoked(true);
               return;
             }
+            recordSyncEvent("families", "sync-error");
             reportFirestoreError(error, OperationType.GET, `families/${familyId}`);
           }
         )
@@ -341,6 +403,7 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
           ];
           setEntries(sortEntries(merged));
           setIsCloudEntriesReady(true);
+          recordSyncSuccess("entries");
         };
         if (allowedTypes.length === 0) {
           setEntries([]);
@@ -372,6 +435,7 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
             query(entriesCol, where("ownerUid", "==", familyId)),
             (snapshot) => {
               setIsCloudEntriesReady(true);
+              recordSyncSuccess("entries");
               const liveList = snapshot.docs.map(
                 (d: any) => ({ id: d.id, ...d.data() }) as LedgerEntry
               );
@@ -407,6 +471,7 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
                 };
               });
               setMembers(liveMembers);
+              recordSyncSuccess("members");
             },
             (error) => {
               reportFirestoreError(
@@ -438,6 +503,7 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
                   (Number(b.archivedAtMs) || 0) - (Number(a.archivedAtMs) || 0)
               );
               setArchivedMonths(list.slice(0, MAX_ARCHIVED_MONTHS));
+              recordSyncSuccess("archives");
             },
             (error) => {
               if (!isCrossFamilyMember) {
@@ -469,5 +535,9 @@ export function useFamilyCloudSync(args: UseFamilyCloudSyncArgs): void {
     reportFirestoreError,
     showToast,
     cloudSyncNonce,
+    recordSyncEvent,
+    recordSyncSuccess,
   ]);
+
+  return { syncHistory, lastSyncAt };
 }
