@@ -582,6 +582,8 @@ export function useBackupTransfer({
         } catch {
           rollbackLocalState();
         }
+        // Local-only mode can never show this: `useAuthSession` returns no user while
+        // IS_FIREBASE_CONFIGURED is false, and this toast sits inside the verified-user guard.
         showToast(
           `بیک اپ کا کلاؤڈ سنک ادھورا رہ گیا — کچھ تبدیلیاں کلاؤڈ میں محفوظ ہو چکی ہیں۔ دوبارہ کوشش کریں یا صفحہ ریفریش کریں۔`
         );
