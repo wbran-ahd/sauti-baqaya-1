@@ -164,7 +164,7 @@ export function LedgerDetailCard({
       >
         {/* کارڈ کا اوپری بار: کارڈ کا عنوان + تیر کا نشان (نیچے کھولنے/بند کرنے کے لیے) اور بند کرنے کا بٹن */}
         <div className="px-5 py-3 bg-[#f2f0ee] border-b border-slate-200/70 flex items-center justify-between gap-2">
-          <h2 className="text-sm sm:text-base font-semibold tracking-tight text-slate-900 truncate">
+          <h2 className="text-sm sm:text-base leading-[1.9] py-1 font-semibold tracking-tight text-slate-900 truncate">
             {currentMeta.cardHeader}
           </h2>
 
@@ -495,7 +495,7 @@ export function LedgerDetailCard({
                         key={item.memberName}
                         className="flex items-center justify-between text-[11px] py-1 border-b border-slate-100 last:border-b-0"
                       >
-                        <span className="font-medium text-slate-800 truncate">
+                        <span className="font-medium text-slate-800 truncate py-0.5">
                           {item.memberName}
                         </span>
                         <div dir="ltr" className="flex items-center gap-2.5 shrink-0">
