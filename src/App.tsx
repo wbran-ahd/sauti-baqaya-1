@@ -814,7 +814,7 @@ export default function App() {
             <nav
               onClick={(e) => e.stopPropagation()}
               aria-label="کھاتے کے بنیادی حصے"
-              className="w-full flex items-center justify-between pt-2"
+              className="w-full max-w-xl mx-auto flex items-center justify-between pt-2"
             >
               {activePermissions.canViewJama ? (
                 <button
