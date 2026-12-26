@@ -338,8 +338,21 @@ test("30+ archived months restore intact instead of being sliced at 24", () => {
   assert.equal(preview.counts?.archives, 35);
 });
 
-test("the archive cap matches the months the app keeps", () => {
-  assert.equal(MAX_BACKUP_ARCHIVES, MAX_ARCHIVED_MONTHS);
+test("the backup archive cap is independent of the UI retention (UI keeps 60)", () => {
+  assert.ok(
+    MAX_BACKUP_ARCHIVES > MAX_ARCHIVED_MONTHS,
+    "a backup must not be capped by the UI retention"
+  );
+});
+
+test("backups with more than the UI's 60 months restore in full", () => {
+  const count = MAX_ARCHIVED_MONTHS + 30; // e.g. 90 archived months
+  const archives = Array.from({ length: count }, (_, index) => archiveRow(index));
+  const result = parseLedgerBackup(backupWith({ archivedMonths: archives }));
+
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.data.archivedMonths.length, count);
 });
 
 test("more archived months than the app keeps is rejected loudly, not sliced", () => {

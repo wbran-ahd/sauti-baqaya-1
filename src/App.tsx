@@ -361,6 +361,7 @@ export default function App() {
     handleDeleteArchive,
   } = useBackupTransfer({
     user,
+    familyId: targetFamilyId,
     isAdminMode,
     activePermissions,
     entries,
