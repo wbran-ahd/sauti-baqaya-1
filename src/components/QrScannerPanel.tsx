@@ -228,7 +228,7 @@ export function QrScannerPanel({
     // decodeQrPayload enforces the same code format as firestore.rules
     // (isValidInviteCode) and rejects malformed or oversized input.
     if (!decodeQrPayload(val)) {
-      setGalleryError("درست انوائٹ کوڈ درج کریں۔ مثلاً SB-FAM-4109");
+      setGalleryError("درست انوائٹ کوڈ درج کریں۔ مثلاً SB-FAM-ABCD2345");
       return;
     }
     stopCamera();
@@ -320,7 +320,7 @@ export function QrScannerPanel({
                 setManualCode(e.target.value);
                 setGalleryError("");
               }}
-              placeholder="مثلاً SB-FAM-4109"
+              placeholder="مثلاً SB-FAM-ABCD2345"
               className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-900 placeholder-slate-400 bg-white font-mono"
             />
             <div className="flex gap-2">

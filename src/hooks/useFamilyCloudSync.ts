@@ -183,20 +183,26 @@ export function useFamilyCloudSync(
       guest: ReturnType<typeof readGuestLedgerSnapshot>
     ) => {
       const payloads = buildGuestMigrationPayloads(familyId, guest);
-      // قواعد ہر کلیکشن میں مخصوص ٹائم اسٹیمپ چاہتے ہیں (کوئی اضافی فیلڈ نہیں)۔
+
+      // The parent family document must be created in its own write BEFORE the
+      // batched subcollection upload. Firestore evaluates rules against the
+      // pre-batch state, so batching families/{id} together with its
+      // members/invites/entries/archives would leave the parent "missing" and
+      // make isParentFamilyOwner(...) reject the entire batch — which is why a
+      // first sign-in with guest data could never sync.
+      await setDoc(familyDocRef, {
+        ownerUid: familyId,
+        activeMonthKey: payloads.family.activeMonthKey,
+        activeMonthLabel: payloads.family.activeMonthLabel,
+        ...(payloads.family.monthlyBudget > 0
+          ? { monthlyBudget: payloads.family.monthlyBudget }
+          : {}),
+        updatedAt: serverTimestamp(),
+      });
+      if (cancelled) return;
+
+      // Per-collection rule timestamps are required (no extra fields allowed).
       const writes: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown> }> = [
-        {
-          ref: familyDocRef,
-          data: {
-            ownerUid: familyId,
-            activeMonthKey: payloads.family.activeMonthKey,
-            activeMonthLabel: payloads.family.activeMonthLabel,
-            ...(payloads.family.monthlyBudget > 0
-              ? { monthlyBudget: payloads.family.monthlyBudget }
-              : {}),
-            updatedAt: serverTimestamp(),
-          },
-        },
         ...payloads.members.map((item) => ({
           ref: doc(membersCol, item.id),
           data: { ...item.data, createdAt: serverTimestamp() },
@@ -484,12 +490,14 @@ export function useFamilyCloudSync(
         );
       }
 
-      // Archives embed raw entries, so rules only allow members with a raw
-      // entry view permission (jama or kharcha) to read them.
+      // firestore.rules requires BOTH raw view permissions to read archives
+      // (an archive embeds jama and kharcha entries). Matching that condition
+      // here avoids a guaranteed permission-denied listener for members who
+      // hold only one of the two view permissions.
       const canReadArchives =
         !isCrossFamilyMember ||
-        activeMemberSession?.permissions?.canViewJama === true ||
-        activeMemberSession?.permissions?.canViewKharcha === true;
+        (activeMemberSession?.permissions?.canViewJama === true &&
+          activeMemberSession?.permissions?.canViewKharcha === true);
       if (canReadArchives) {
         unsubscribers.push(
           onSnapshot(

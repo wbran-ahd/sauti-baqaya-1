@@ -222,6 +222,14 @@ test("parseVoiceCommand never invents an amount (no phantom 2500)", () => {
   assert.equal(res.detectedType, "kharcha");
 });
 
+test("parseVoiceCommand does not invent a member when none was spoken", () => {
+  const res = parseVoiceCommand("5000 روپے راشن پر خرچ");
+  assert.ok(res);
+  assert.equal(res.detectedMember, "");
+  assert.equal(res.extractedAmount, 5000);
+  assert.equal(res.detectedType, "kharcha");
+});
+
 test("sanitizeText strips angle brackets and truncates cleanly", () => {
   assert.equal(
     sanitizeText("  <script>hello</script>  ", 50),

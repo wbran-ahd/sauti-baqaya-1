@@ -6,7 +6,7 @@ import {
   sanitizeText,
 } from "./ledger";
 
-/** حافظے/کلاؤڈ کی حد: ایک محفوظ مہینے میں زیادہ سے زیادہ 500 اندراجات۔ */
+/** حافظے/کلاؤڈ کی حد: ایک محفوظ مہینے میں زیادہ سے زیادہ 1000 اندراجات۔ */
 // firestore.rules allows up to 1000 entries inside one archive document.
 export const MAX_ARCHIVE_ENTRIES = 1000;
 

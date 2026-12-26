@@ -16,14 +16,14 @@ import type {
 } from "./intelligence";
 
 // ---------------------------------------------------------------------------
-// Timeframe resolver (relative time → exact UTC bounds)
+// Timeframe resolver (relative time → exact local-time bounds)
 // ---------------------------------------------------------------------------
 
 const DAY_MS = 86400000;
 
-function midnightUtc(dateMs: number): number {
+function startOfLocalDay(dateMs: number): number {
   const d = new Date(dateMs);
-  d.setUTCHours(0, 0, 0, 0);
+  d.setHours(0, 0, 0, 0);
   return d.getTime();
 }
 
@@ -31,10 +31,10 @@ function normalizeUrduWhitespace(s: string): string {
   return String(s || "").trim().replace(/\s+/g, " ");
 }
 
-/** "آج" → full current day in UTC. */
+/** "آج" → current local day (matches the local month budget/rollover clock). */
 function todayBounds(): TimeframeBounds {
   const now = Date.now();
-  const start = midnightUtc(now);
+  const start = startOfLocalDay(now);
   return {
     labelUrdu: "آج",
     startMs: start,
@@ -42,10 +42,10 @@ function todayBounds(): TimeframeBounds {
   };
 }
 
-/** "کل" (گزشتہ روز) → previous day window. */
+/** "کل" (گزشتہ روز) → previous local day window. */
 function yesterdayBounds(): TimeframeBounds {
   const now = Date.now();
-  const start = midnightUtc(now) - DAY_MS;
+  const start = startOfLocalDay(now) - DAY_MS;
   return {
     labelUrdu: "پچھلے کل",
     startMs: start,
@@ -53,11 +53,11 @@ function yesterdayBounds(): TimeframeBounds {
   };
 }
 
-/** "اس مہینے" → current calendar month so far. */
+/** "اس مہینے" → current local calendar month so far. */
 function thisMonthBounds(): TimeframeBounds {
   const now = new Date();
-  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0));
-  const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0, 23, 59, 59, 999));
+  const start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+  const end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
   return {
     labelUrdu: "اس مہینے",
     startMs: start.getTime(),
@@ -65,15 +65,13 @@ function thisMonthBounds(): TimeframeBounds {
   };
 }
 
-/** "پچھلے مہینے" → previous calendar month. */
+/** "پچھلے مہینے" → previous local calendar month. */
 function lastMonthBounds(): TimeframeBounds {
   const now = new Date();
-  const year = now.getUTCFullYear();
-  const month = now.getUTCMonth();
-  const prevMonth = month === 0 ? 11 : month - 1;
-  const prevYear = month === 0 ? year - 1 : year;
-  const start = new Date(Date.UTC(prevYear, prevMonth, 1, 0, 0, 0, 0));
-  const end = new Date(Date.UTC(prevYear, prevMonth + 1, 0, 23, 59, 59, 999));
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const start = new Date(year, month - 1, 1, 0, 0, 0, 0);
+  const end = new Date(year, month, 0, 23, 59, 59, 999);
   return {
     labelUrdu: "پچھلے مہینے",
     startMs: start.getTime(),

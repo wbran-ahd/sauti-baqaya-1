@@ -75,7 +75,9 @@ export function useLedgerStore({ user }: UseLedgerStoreArgs) {
   useEffect(() => {
     const uid = user?.uid ?? null;
     if (previousUidRef.current && !uid) {
-      purgeCloudDerivedLocalState();
+      // Keep the offline queue on an unexpected session loss; an explicit
+      // sign-out purges it via the auth handler.
+      purgeCloudDerivedLocalState(true);
       const systemMonth = getSystemCurrentMonthInfo();
       setEntries([]);
       setMembers([]);

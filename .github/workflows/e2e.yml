@@ -5,6 +5,9 @@ name: E2E tests (Playwright)
 # نظام کی libraries بھی نصب کرتا ہے، اسی لیے مقامی VM کے برعکس یہاں واقعی چلتا ہے۔
 
 on:
+  # Also gate `main` itself after a merge, so the merged result is tested.
+  push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 

@@ -161,7 +161,9 @@ export function VoiceInputModal({
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span>فرد:</span>
-                <span className="font-semibold">{parsed.detectedMember}</span>
+                <span className="font-semibold">
+                  {parsed.detectedMember || "طے نہیں"}
+                </span>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span>کیٹیگری:</span>

@@ -167,8 +167,12 @@ export function clearGuestLedgerLocalState(): void {
  * Remove every trace of the previous account from localStorage. Called on
  * sign-out so a shared device cannot expose the previous account's ledger,
  * its audit trail, a half-typed entry, the member session or queued writes.
+ *
+ * `keepSyncQueue` keeps the offline sync queue when the loss of the session was
+ * not an explicit sign-out (e.g. an expired/revoked token). Otherwise edits made
+ * while offline would be discarded before they could ever be flushed.
  */
-export function purgeCloudDerivedLocalState(): void {
+export function purgeCloudDerivedLocalState(keepSyncQueue = false): void {
   removeLocalString(STORAGE_KEYS.entries);
   removeLocalString(STORAGE_KEYS.members);
   removeLocalString(STORAGE_KEYS.archives);
@@ -178,7 +182,9 @@ export function purgeCloudDerivedLocalState(): void {
   removeLocalString(STORAGE_KEYS.memberSession);
   removeLocalString(STORAGE_KEYS.revoked);
   removeLocalString(AUDIT_LOG_STORAGE_KEY);
-  removeLocalString(SYNC_QUEUE_STORAGE_KEY);
+  if (!keepSyncQueue) {
+    removeLocalString(SYNC_QUEUE_STORAGE_KEY);
+  }
 }
 
 export interface EntryFormDraft {

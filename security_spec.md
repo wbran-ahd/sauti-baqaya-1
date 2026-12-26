@@ -22,9 +22,10 @@
 2. **Guest ledger is uploaded once**: a signed-out ledger (entries, members, invites, archives, budget, month) is moved
    into the account exactly once, and only when that cloud family is still empty; afterwards the local copy is removed.
    If the account already holds data nothing is overwritten — the user is told to restore a JSON backup instead.
-3. **Backup restore replaces, never merges**: restoring a JSON backup rebuilds entries, members, invites and archives and
-   deletes cloud documents the backup does not contain (including the grants and invite codes of removed members).
-   Rows dropped by validation or by the size cap are reported in the toast, never silently lost.
+3. **Backup restore is non-destructive by default**: restoring a JSON backup upserts entries and members (existing
+   documents only receive the editable fields, archives are never rewritten) and creates any invites. Cloud documents
+   that the backup does not contain are kept, and are deleted only when the user explicitly opts in after the preview
+   shows those counts. Rows dropped by validation or by a hard size cap fail loudly / are reported, never silently lost.
 4. **One save at a time**: the manual entry form takes a submit lock, so a double tap or a slow network cannot create the
    same entry twice. A strongly similar existing entry produces a warning toast after the save.
 5. **Free-text hygiene**: `sanitizeText()` strips angle brackets, bidi override marks (U+202A–U+202E, U+2066–U+2069,
@@ -33,6 +34,14 @@
    guest work travels through the one-time migration instead.
 7. **Archive limits**: 1000 entries per monthly archive (matches the rules) and 60 archived months kept in the UI, so a
    busy month is no longer blocked and old months are not silently dropped after twelve.
+8. **On-behalf entries are auditable, not blocked**: a granted member records an entry under a `memberName` of their
+   choosing (a family ledger legitimately logs an expense on another member's behalf). The immutable audit record
+   always attributes the action to the writing account's `uid` (`actor == request.auth.uid`), so attribution is
+   traceable even when the display name is someone else's.
+9. **Invite rate limiting is best-effort at the rules layer**: the `rate_limits/{uid}` throttle is written by the
+   client and only bounds honest clients (~1 invite lookup/second). True abuse protection relies on invite-code
+   entropy (8 chars from a 31-char alphabet) plus **Firebase App Check** and API-key referrer restrictions, which are
+   deployment (Console) settings, not rule logic.
 
 ## 1b. Production Transport & Browser Hardening (Firebase Hosting headers)
 

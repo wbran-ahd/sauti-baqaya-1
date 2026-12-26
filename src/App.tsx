@@ -275,6 +275,13 @@ export default function App() {
         setNewMember(activeMemberSession.memberName);
       } else if (draft?.memberName && memberOptionsList.includes(draft.memberName)) {
         setNewMember(draft.memberName);
+      } else if (!activeMemberSession) {
+        // Never leave the demo default ("نبیل") preselected for a real family:
+        // keep the current name if it is valid, otherwise pick the first real
+        // member. Visual layout is unchanged.
+        setNewMember((prev) =>
+          memberOptionsList.includes(prev) ? prev : memberOptionsList[0] || prev
+        );
       }
       setIsAddModalOpen(true);
     },
@@ -947,6 +954,13 @@ export default function App() {
                     if (activeMemberSession) {
                       setNewMember(activeMemberSession.memberName);
                     }
+                  }
+                  if (!activeMemberSession) {
+                    setNewMember((prev) =>
+                      memberOptionsList.includes(prev)
+                        ? prev
+                        : memberOptionsList[0] || prev
+                    );
                   }
                   setIsAddModalOpen(true);
                 }}

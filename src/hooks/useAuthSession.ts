@@ -40,6 +40,13 @@ export function useAuthSession(
         const previousUid = lastUidRef.current;
         lastUidRef.current = currentUser?.uid ?? null;
         if (previousUid && !currentUser) {
+          // Keep the offline sync queue: an expired/revoked session must not
+          // discard writes queued while offline. They flush when the same
+          // account signs back in; an explicit sign-out still purges fully.
+          purgeCloudDerivedLocalState(true);
+        } else if (previousUid && currentUser && previousUid !== currentUser.uid) {
+          // A different account took over this device: purge everything,
+          // including the previous account's queued writes.
           purgeCloudDerivedLocalState();
         }
         setUser(currentUser);
