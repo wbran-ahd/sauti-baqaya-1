@@ -476,7 +476,7 @@ export function parseUrduSpokenNumber(rawText: string): number | null {
   return null;
 }
 
-export function extractSafeAmount(rawText: string, fallback = 2500): number {
+export function extractSafeAmount(rawText: string, fallback = 0): number {
   try {
     const spoken = parseUrduSpokenNumber(rawText);
     if (spoken !== null && spoken > 0 && spoken <= 100000000) {
@@ -822,7 +822,9 @@ export function parseVoiceCommand(rawText: string): {
 
   const detectedType: EntryType = isJama ? "jama" : "kharcha";
 
-  let detectedMember = "نبیل";
+  // No fabricated member: if no member was named, stay empty so the caller can
+  // ask or fall back to a neutral "دیگر" instead of billing a specific person.
+  let detectedMember = "";
   if (
     cleanText.includes("والد") ||
     cleanText.includes("ابو") ||

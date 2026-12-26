@@ -8,6 +8,10 @@ name: CI (lint, unit tests, build)
 # rules ٹیسٹ کے لیے JDK 25 درکار ہے (Firestore emulator کی شرط)۔
 
 on:
+  # Also gate `main` itself after a merge (deploy only builds; it does not run
+  # lint/tests). A squash-merged result is therefore re-verified on main.
+  push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 

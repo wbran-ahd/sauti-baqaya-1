@@ -29,6 +29,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from "firebase/firestore";
 
 import { buildGrantClaim } from "../../src/utils/ledger";
@@ -466,6 +467,43 @@ describe("positive controls (so the denials below are meaningful)", () => {
         )
       )
     );
+  });
+
+  test("guest upload: parent family doc must exist before its batched subcollection writes", async () => {
+    // Regression guard for the guest-ledger migration: Firestore evaluates
+    // rules against the pre-batch state, so creating families/{id} together
+    // with its invites in ONE batch fails (isParentFamilyOwner sees no parent).
+    const BATCH_OWNER = "owner-batch-uid-012";
+    const db = authed(BATCH_OWNER).firestore();
+    const inviteCode = "SB-FAM-BATCH01";
+    const familyData = {
+      ownerUid: BATCH_OWNER,
+      activeMonthKey: "2026-12",
+      activeMonthLabel: "دسمبر 2026",
+      updatedAt: serverTimestamp(),
+    };
+    const inviteData = {
+      inviteCode,
+      familyId: BATCH_OWNER,
+      ownerUid: BATCH_OWNER,
+      memberId: "mem-batch",
+      memberName: "نیا رکن",
+      permissions: { ...RESTRICTED_PERMISSIONS },
+      active: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
+    const sameBatch = writeBatch(db);
+    sameBatch.set(doc(db, "families", BATCH_OWNER), familyData);
+    sameBatch.set(doc(db, "invites", inviteCode), inviteData);
+    await assertFails(sameBatch.commit());
+
+    // Parent first, then the subcollection write in its own batch: succeeds.
+    await assertSucceeds(setDoc(doc(db, "families", BATCH_OWNER), familyData));
+    const afterParent = writeBatch(db);
+    afterParent.set(doc(db, "invites", inviteCode), inviteData);
+    await assertSucceeds(afterParent.commit());
   });
 
   test("member with an active grant can read the family entries", async () => {

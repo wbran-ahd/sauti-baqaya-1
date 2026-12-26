@@ -337,9 +337,11 @@ export function useEntryActions({
       return;
     }
 
+    // Never bill a specific person who was not named: unknown members fall back
+    // to the neutral "دیگر" label instead of the old hardcoded "نبیل" default.
     const memberDisplay = activeMemberSession
       ? activeMemberSession.memberName
-      : parsed.detectedMember;
+      : parsed.detectedMember || "دیگر";
 
     const newItem: LedgerEntry = {
       id: createEntryId(),
