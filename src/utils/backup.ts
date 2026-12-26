@@ -2,7 +2,6 @@ import {
   ArchivedMonth,
   FamilyMember,
   LedgerEntry,
-  MAX_ARCHIVED_MONTHS,
   computeTotals,
   createEntryId,
   createInviteCode,
@@ -41,9 +40,13 @@ export const SUPPORTED_BACKUP_SCHEMA_MAJOR = 1;
 // used to delete the rows the cap dropped).
 export const MAX_BACKUP_ENTRIES = 10_000;
 export const MAX_BACKUP_MEMBERS = 100;
-// Same retention the UI keeps (ledger.ts MAX_ARCHIVED_MONTHS), so a backup taken
-// by this app always restores in full.
-export const MAX_BACKUP_ARCHIVES = MAX_ARCHIVED_MONTHS;
+// Backup/restore data cap — deliberately independent of the UI retention
+// (ledger.ts MAX_ARCHIVED_MONTHS = 60, which only limits what the UI renders).
+// A backup must never be truncated to the months the UI happens to keep, so the
+// export paginates every archived month and this cap is only a loud safety bound
+// (the 5 MB file limit is the real constraint). Above it we reject loudly rather
+// than slice.
+export const MAX_BACKUP_ARCHIVES = 600;
 export const MAX_ARCHIVE_RESTORE_ENTRIES = 1000;
 
 const MAX_AMOUNT = 100000000;

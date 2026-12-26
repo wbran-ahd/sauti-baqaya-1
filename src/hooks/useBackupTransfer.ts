@@ -7,13 +7,21 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   query,
   serverTimestamp,
+  startAfter,
   updateDoc,
   where,
   writeBatch,
 } from "firebase/firestore";
-import type { DocumentReference } from "firebase/firestore";
+import type {
+  DocumentData,
+  DocumentReference,
+  Query,
+  QueryDocumentSnapshot,
+  QuerySnapshot,
+} from "firebase/firestore";
 import { db, OperationType } from "../firebase";
 import {
   ADMIN_PERMISSIONS,
@@ -45,6 +53,7 @@ import type { AuditAction } from "../utils/auditLog";
 
 export interface UseBackupTransferArgs {
   user: FirebaseUser | null;
+  familyId: string;
   isAdminMode: boolean;
   activePermissions: MemberPermissions;
   entries: LedgerEntry[];
@@ -81,6 +90,7 @@ type ReportTabType = "jama" | "kharcha" | "baqi";
  */
 export function useBackupTransfer({
   user,
+  familyId,
   isAdminMode,
   activePermissions,
   entries,
@@ -149,19 +159,69 @@ export function useBackupTransfer({
     }
   };
 
-  const handleExportJson = () => {
+  // Read EVERY archived month from Firestore with a bounded, paginated query so
+  // a backup is never limited to the newest MAX_ARCHIVED_MONTHS the UI keeps.
+  // Equality on ownerUid + implicit __name__ ordering needs no composite index.
+  const collectAllArchives = async (): Promise<{
+    archives: ArchivedMonth[];
+    usedCloud: boolean;
+  }> => {
+    if (!familyId) {
+      return { archives: archivedMonths, usedCloud: false };
+    }
+    const archivesCol = collection(db, "families", familyId, "archives");
+    const pageSize = 300;
+    const collected: ArchivedMonth[] = [];
+    let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+    // Safety bound: 200 pages * 300 = 60k archives, far beyond any real use.
+    for (let page = 0; page < 200; page += 1) {
+      const q: Query<DocumentData> = cursor
+        ? query(
+            archivesCol,
+            where("ownerUid", "==", familyId),
+            limit(pageSize),
+            startAfter(cursor)
+          )
+        : query(archivesCol, where("ownerUid", "==", familyId), limit(pageSize));
+      const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+      snap.forEach((d: QueryDocumentSnapshot<DocumentData>) =>
+        collected.push({ id: d.id, ...d.data() } as ArchivedMonth)
+      );
+      if (snap.size < pageSize) break;
+      cursor = snap.docs[snap.size - 1];
+    }
+    // Union with the in-memory snapshot so a month that just streamed in (or a
+    // local-only install) is never dropped from the export.
+    const byId = new Map<string, ArchivedMonth>();
+    for (const archive of collected) byId.set(archive.id, archive);
+    for (const archive of archivedMonths) {
+      if (!byId.has(archive.id)) byId.set(archive.id, archive);
+    }
+    return { archives: [...byId.values()], usedCloud: collected.length > 0 };
+  };
+
+  const handleExportJson = async () => {
     if (!activePermissions.canDownloadReport) {
       showToast("آپ کو ڈیٹا Export کرنے کی اجازت نہیں ہے۔");
       return;
     }
     try {
+      let fullArchives = archivedMonths;
+      let usedCloud = false;
+      try {
+        const collected = await collectAllArchives();
+        fullArchives = collected.archives;
+        usedCloud = collected.usedCloud;
+      } catch {
+        // Offline / insufficient permission: fall back to the in-memory snapshot.
+      }
       const jsonData = buildLedgerBackupJson(
         activeMonthKey,
         currentMonthLabel,
         monthlyBudget,
         entries,
         members,
-        archivedMonths
+        fullArchives
       );
       const timestamp = new Date().toISOString().slice(0, 10);
       downloadTextFile(
@@ -169,7 +229,19 @@ export function useBackupTransfer({
         `Sauti-Baqaya-Backup-${timestamp}.json`,
         "application/json;charset=utf-8"
       );
-      showToast("مکمل ڈیٹا کا JSON بیک اپ ڈاؤن لوڈ ہو گیا!");
+      const bytes = new TextEncoder().encode(jsonData).length;
+      if (bytes > MAX_BACKUP_FILE_BYTES) {
+        const mb = (bytes / (1024 * 1024)).toFixed(1);
+        showToast(
+          `بیک اپ ${mb} MB ہے (حد 5 MB) — اتنی بڑی فائل بحال (restore) نہیں ہو سکتی۔ حصوں میں تقسیم کریں یا پرانے مہینے الگ کریں۔`
+        );
+      } else {
+        showToast(
+          usedCloud
+            ? "مکمل ڈیٹا (تمام محفوظ مہینوں سمیت) کا JSON بیک اپ ڈاؤن لوڈ ہو گیا!"
+            : "مکمل ڈیٹا کا JSON بیک اپ ڈاؤن لوڈ ہو گیا!"
+        );
+      }
     } catch {
       showToast("JSON Export کرنے میں مسئلہ آیا۔");
     }
