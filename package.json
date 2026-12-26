@@ -15,6 +15,7 @@
     "clean": "rm -rf dist server.js",
     "config:init": "node scripts/init-firebase-config.mjs",
     "lint": "tsc --noEmit && eslint . --max-warnings=0",
+    "verify:fixes": "node scripts/verify-fixes.mjs",
     "test": "npm run test:unit && npm run test:rules",
     "test:unit": "tsx --test \"src/**/*.test.ts\"",
     "test:e2e": "bash scripts/with-pwlibs.sh playwright test",
