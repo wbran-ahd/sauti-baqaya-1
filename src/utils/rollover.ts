@@ -10,6 +10,23 @@ import {
 // firestore.rules allows up to 1000 entries inside one archive document.
 export const MAX_ARCHIVE_ENTRIES = 1000;
 
+/**
+ * Firestore rejects a document larger than 1 MiB. One archive embeds the whole
+ * month, and Urdu text takes 2 bytes per character in UTF-8, so 1000 entries of
+ * maximum-length text can pass the count cap but still fail the write. Keep a
+ * margin below the hard limit and block the rollover with a clear message.
+ */
+export const MAX_ARCHIVE_JSON_BYTES = 900_000;
+
+export function archiveEntriesByteSize(entries: LedgerEntry[]): number {
+  const json = JSON.stringify(entries);
+  if (typeof TextEncoder !== "undefined") {
+    return new TextEncoder().encode(json).length;
+  }
+  // UTF-16 fallback: pronounced Urdu text is ~2 bytes per code unit.
+  return json.length * 2;
+}
+
 export interface MonthlyRolloverInput {
   entries: LedgerEntry[];
   closingMonthKey: string;
@@ -74,6 +91,8 @@ export function buildMonthlyRolloverPlan(
   const currentEntries = input.entries.filter((e) => e.id !== openingEntryId);
   const totalInput = currentEntries.length;
   const overCap = totalInput > MAX_ARCHIVE_ENTRIES;
+  const archiveBytes = archiveEntriesByteSize(currentEntries);
+  const overBytes = archiveBytes > MAX_ARCHIVE_JSON_BYTES;
 
   // Archive is built from the whole month when allowed. This keeps totals,
   // oldIds, and carryAmount exactly in sync with what actually gets archived.
@@ -134,7 +153,12 @@ export function buildMonthlyRolloverPlan(
         }
       : null;
 
-  if (overCap) {
+  if (overCap || overBytes) {
+    const blockedReason = overCap
+      ? `ماہانہ ریکارڈ میں اندراجات زیادہ ہیں (${totalInput}/${MAX_ARCHIVE_ENTRIES})۔ ` +
+        `پہلے ریکارڈ صاف کریں یا پُرانا مہینہ مشق/بیک اپ کے بعد حذف کریں۔`
+      : `ماہانہ ریکارڈ کا حجم زیادہ ہے (${Math.round(archiveBytes / 1024)} KB)۔ ` +
+        `کچھ طویل نوٹ مختصر کریں یا پُرانا مہینہ الگ بیک اپ کر کے اندراجات حذف کریں، پھر دوبارہ کوشش کریں۔`;
     return {
       archiveId,
       archiveRecord,
@@ -145,13 +169,9 @@ export function buildMonthlyRolloverPlan(
       nextMonthLabel: safeNextMonthLabel,
       totals: archivedTotals,
       blocked: true,
-      blockedReason:
-        `ماہانہ ریکارڈ میں اندراجات زیادہ ہیں (${totalInput}/${MAX_ARCHIVE_ENTRIES})۔ ` +
-        `پہلے ریکارڈ صاف کریں یا پُرانا مہینہ مشق/بیک اپ کے بعد حذف کریں۔`,
+      blockedReason,
       alreadyApplied: false,
-      outcomeNote:
-        `ماہانہ ریکارڈ میں اندراجات زیادہ ہیں (${totalInput}/${MAX_ARCHIVE_ENTRIES})۔ ` +
-        `پہلے ریکارڈ صاف کریں یا پُرانا مہینہ مشق/بیک اپ کے بعد حذف کریں۔`,
+      outcomeNote: blockedReason,
     };
   }
 

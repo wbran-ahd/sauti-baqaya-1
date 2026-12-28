@@ -81,6 +81,45 @@ const checks = [
     area: 'Backup/restore archive cap decoupled from UI (600)',
     file: 'src/utils/backup.ts',
     must: ['MAX_BACKUP_ARCHIVES = 600']
+  },
+  {
+    id: 'P1',
+    area: 'Revocation is server-enforced (inactive/missing member doc denies)',
+    file: 'firestore.rules',
+    must: ['grantMemberId(familyId)', 'data.active == true']
+  },
+  {
+    id: 'P2',
+    area: 'Archives listener is bounded to the newest months',
+    file: 'src/hooks/useFamilyCloudSync.ts',
+    must: ['orderBy("archivedAtMs", "desc")', 'limit(MAX_ARCHIVED_MONTHS)'],
+    not: ['d: any']
+  },
+  {
+    id: 'P3',
+    area: 'Firestore documents are parsed into typed values (no any casts)',
+    file: 'src/hooks/useFamilyCloudSync.ts',
+    must: ['toLedgerEntry(', 'toFamilyMember(', 'toArchivedMonth('],
+    not: [' as LedgerEntry', ' as ArchivedMonth']
+  },
+  {
+    id: 'P4',
+    area: 'Monthly archive blocks before the 1 MiB document limit',
+    file: 'src/utils/rollover.ts',
+    must: ['MAX_ARCHIVE_JSON_BYTES']
+  },
+  {
+    id: 'P5',
+    area: 'App Check starts automatically once a reCAPTCHA site key is present',
+    file: 'src/firebase.ts',
+    must: ['initializeAppCheck', 'ReCaptchaV3Provider(recaptchaSiteKey)']
+  },
+  {
+    id: 'P6',
+    area: 'CSP drops unused font hosts and allows App Check when enabled',
+    file: 'firebase.json',
+    must: ['recaptcha.google.com'],
+    not: ['fonts.googleapis.com', 'fonts.gstatic.com']
   }
 ];
 
@@ -104,6 +143,13 @@ console.log(
   `${indexesOk ? 'PASS' : 'FAIL'}  IDX   Firestore indexes config referenced  (firestore.indexes.json, firebase.json)`
 );
 if (!indexesOk) failed += 1;
+
+const indexesDeployed =
+  read('.github/workflows/deploy-rules.yml').includes('firestore:indexes');
+console.log(
+  `${indexesDeployed ? 'PASS' : 'FAIL'}  IDX2  Rules workflow also deploys indexes  (.github/workflows/deploy-rules.yml)`
+);
+if (!indexesDeployed) failed += 1;
 
 console.log(
   `\n${failed === 0 ? 'ALL TRACKED FIXES PRESENT ✅' : `${failed} CHECK(S) FAILED ❌`}`

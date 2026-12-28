@@ -8,6 +8,7 @@ import {
 } from "../utils/ledger";
 import { deleteDoc, doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
 import { db } from "../firebase";
+import { toInviteRecord } from "../utils/firestoreDocs";
 import {
   STORAGE_KEYS,
   readLocalMemberSession,
@@ -132,12 +133,12 @@ export function useMemberSession({
           // ignore rate limit write errors
         }
         if (inviteSnap.exists()) {
-          const inv = inviteSnap.data() as any;
-          if (inv?.active !== true) {
+          const inv = toInviteRecord(inviteSnap.data());
+          if (!inv.active) {
             showToast("ایڈمن نے یہ QR کوڈ معطل یا ختم کر دیا ہے۔");
             return;
           }
-          const perms = normalizePermissions(inv.permissions);
+          const perms = inv.permissions;
           // ایپ اور Firestore rules ٹیسٹ ایک ہی payload بلڈر استعمال کرتے ہیں۔
           const grantClaim =
             inv.familyId && inv.familyId !== user.uid
@@ -170,8 +171,8 @@ export function useMemberSession({
             );
           }
           setActiveMemberSession({
-            memberId: inv.memberId,
-            memberName: inv.memberName,
+            memberId: inv.memberId ?? "",
+            memberName: inv.memberName ?? "",
             inviteCode: inv.inviteCode,
             familyId: inv.familyId !== user.uid ? inv.familyId : undefined,
             permissions: perms,

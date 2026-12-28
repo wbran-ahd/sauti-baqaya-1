@@ -1,7 +1,12 @@
-name: Deploy Firestore rules
+name: Deploy Firestore rules and indexes
 
-# `firestore.rules` میں تبدیلی main پر پش ہونے پر Firestore security rules
-# کو پروجیکٹ `family-ai-management` پر ڈپلائے کرتا ہے۔
+# `firestore.rules` یا `firestore.indexes.json` میں تبدیلی main پر پش ہونے پر
+# Firestore security rules اور composite indexes کو پروجیکٹ
+# `family-ai-management` پر ڈپلائے کرتا ہے۔
+#
+# نوٹ: rules اور indexes ایک ہی ڈپلائے میں جاتے ہیں۔ اگر کوئی نئی کوئری
+# composite index مانگتی ہے تو اسے یہیں شامل کرنا لازمی ہے، ورنہ production
+# میں `failed-precondition` آئے گا۔
 #
 # درکار secret (Settings → Secrets and variables → Actions):
 #   FIREBASE_SERVICE_ACCOUNT – service account JSON (تجویز کردہ)
@@ -15,6 +20,7 @@ on:
     branches: [main]
     paths:
       - 'firestore.rules'
+      - 'firestore.indexes.json'
       - '.github/workflows/deploy-rules.yml'
   workflow_dispatch:
 
@@ -88,13 +94,13 @@ jobs:
           chmod 600 "$RUNNER_TEMP/firebase-service-account.json"
           node -e "const k=require(process.argv[1]); console.log('service account project:', k.project_id); console.log('service account email:', k.client_email); console.log('::notice title=Rules deploy identity::project ' + k.project_id + ', service account ' + k.client_email)" "$RUNNER_TEMP/firebase-service-account.json"
 
-      - name: Deploy Firestore rules (service account)
+      - name: Deploy Firestore rules and indexes (service account)
         if: env.FIREBASE_SERVICE_ACCOUNT != ''
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
         run: |
           set +e
-          npx firebase deploy --only firestore:rules --project "$FIREBASE_RULES_PROJECT_ID" --non-interactive 2>&1 | tee "$RUNNER_TEMP/rules-deploy.log"
+          npx firebase deploy --only firestore:rules,firestore:indexes --project "$FIREBASE_RULES_PROJECT_ID" --non-interactive 2>&1 | tee "$RUNNER_TEMP/rules-deploy.log"
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             echo "::error::Firestore rules deploy failed (exit ${status})."
@@ -104,11 +110,11 @@ jobs:
             exit "$status"
           fi
 
-      - name: Deploy Firestore rules (token)
+      - name: Deploy Firestore rules and indexes (token)
         if: env.FIREBASE_SERVICE_ACCOUNT == '' && env.FIREBASE_TOKEN != ''
         run: |
           set +e
-          npx firebase deploy --only firestore:rules --project "$FIREBASE_RULES_PROJECT_ID" --non-interactive --token "$FIREBASE_TOKEN" 2>&1 | tee "$RUNNER_TEMP/rules-deploy.log"
+          npx firebase deploy --only firestore:rules,firestore:indexes --project "$FIREBASE_RULES_PROJECT_ID" --non-interactive --token "$FIREBASE_TOKEN" 2>&1 | tee "$RUNNER_TEMP/rules-deploy.log"
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             echo "::error::Firestore rules deploy failed (exit ${status})."
@@ -120,4 +126,4 @@ jobs:
 
       - name: Summary
         run: |
-          echo "Firestore rules deployed to \`$FIREBASE_RULES_PROJECT_ID\`." >> "$GITHUB_STEP_SUMMARY"
+          echo "Firestore rules and indexes deployed to \`$FIREBASE_RULES_PROJECT_ID\`." >> "$GITHUB_STEP_SUMMARY"

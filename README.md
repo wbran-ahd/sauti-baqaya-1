@@ -426,10 +426,14 @@ invites/{inviteCode}                     # صرف exact-code get (list نہیں)
 **P2 (اگلی ترجیح):**
 
 - Firebase Console میں `apiKey` پر **HTTP referrer restriction** (localhost + `family-ai-management.web.app`)
-- **App Check** (reCAPTCHA v3) فعال کرنا — script شدہ abuse روکنے کے لیے
+- **App Check** (reCAPTCHA v3) **enforce** کرنا — کوڈ تیار ہے: `firebase-applet-config.json` میں
+  `recaptchaSiteKey` ڈالتے ہی App Check خود شروع ہو جاتا ہے؛ پھر Console سے Firestore پر Enforce کریں
 - کلاؤڈ آڈٹ لاگ صرف مالک پڑھ سکتا ہے (ڈیزائن کے مطابق)؛ ممبر اپنا مقامی لاگ دیکھتا ہے
 - JSON بیک اپ سادہ (غیر مرموز) ہے، 5 MB حد کے ساتھ — صارف خود ڈاؤن لوڈ کرتا ہے
-- `firestore.indexes.json` موجود نہیں؛ ابھی تک کوئی composite index درکار نہیں ہوا
+- `firestore.indexes.json` میں archives کا composite index (`ownerUid` + `archivedAtMs`) شامل ہے اور
+  `Deploy Firestore rules and indexes` workflow اسے rules کے ساتھ ڈپلائے کرتا ہے
+- روزانہ Firestore managed backup (`.github/workflows/firestore-backup.yml`) — opt-in:
+  repo variable `FIREBASE_BACKUP_BUCKET` (+ `FIREBASE_SERVICE_ACCOUNT`) سیٹ کریں
 
 **P3 (بہتری):**
 
