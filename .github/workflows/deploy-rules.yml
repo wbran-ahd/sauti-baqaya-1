@@ -4,9 +4,12 @@ name: Deploy Firestore rules and indexes
 # Firestore security rules اور composite indexes کو پروجیکٹ
 # `family-ai-management` پر ڈپلائے کرتا ہے۔
 #
-# نوٹ: rules اور indexes ایک ہی ڈپلائے میں جاتے ہیں۔ اگر کوئی نئی کوئری
-# composite index مانگتی ہے تو اسے یہیں شامل کرنا لازمی ہے، ورنہ production
-# میں `failed-precondition` آئے گا۔
+# نوٹ: rules اور indexes الگ الگ steps میں جاتے ہیں۔ نئی composite index
+# `firestore.indexes.json` میں شامل کریں، ورنہ production میں
+# `failed-precondition` آ سکتا ہے (ایپ fallback سے چلتی رہتی ہے)۔
+# indexes ڈپلائے کرنے کے لیے deploy identity کو `roles/datastore.indexAdmin`
+# چاہیے؛ یہ اجازت نہ ہو تو rules پھر بھی ڈپلائے ہوتے ہیں اور indexes step
+# warning دیتا ہے (job fail نہیں ہوتا)۔
 #
 # درکار secret (Settings → Secrets and variables → Actions):
 #   FIREBASE_SERVICE_ACCOUNT – service account JSON (تجویز کردہ)
@@ -94,13 +97,18 @@ jobs:
           chmod 600 "$RUNNER_TEMP/firebase-service-account.json"
           node -e "const k=require(process.argv[1]); console.log('service account project:', k.project_id); console.log('service account email:', k.client_email); console.log('::notice title=Rules deploy identity::project ' + k.project_id + ', service account ' + k.client_email)" "$RUNNER_TEMP/firebase-service-account.json"
 
-      - name: Deploy Firestore rules and indexes (service account)
+      # Rules and indexes are separate deploys on purpose: managing indexes
+      # needs `roles/datastore.indexAdmin`, which the hosting deploy account
+      # does not necessarily have. A missing index permission must never stop
+      # a security-rules release.
+      - name: Deploy Firestore rules (service account)
+        id: rules-sa
         if: env.FIREBASE_SERVICE_ACCOUNT != ''
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
         run: |
           set +e
-          npx firebase deploy --only firestore:rules,firestore:indexes --project "$FIREBASE_RULES_PROJECT_ID" --non-interactive 2>&1 | tee "$RUNNER_TEMP/rules-deploy.log"
+          npx firebase deploy --only firestore:rules --project "$FIREBASE_RULES_PROJECT_ID" --non-interactive 2>&1 | tee "$RUNNER_TEMP/rules-deploy.log"
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             echo "::error::Firestore rules deploy failed (exit ${status})."
@@ -110,11 +118,30 @@ jobs:
             exit "$status"
           fi
 
-      - name: Deploy Firestore rules and indexes (token)
+      - name: Deploy Firestore indexes (service account)
+        id: indexes-sa
+        if: env.FIREBASE_SERVICE_ACCOUNT != ''
+        continue-on-error: true
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
+        run: |
+          set +e
+          npx firebase deploy --only firestore:indexes --project "$FIREBASE_RULES_PROJECT_ID" --non-interactive 2>&1 | tee "$RUNNER_TEMP/indexes-deploy.log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::warning title=Firestore indexes not deployed::Service account کو roles/datastore.indexAdmin دیں، یا Console → Firestore → Indexes میں index بنائیں۔ ایپ index کے بغیر بھی fallback query سے چلتی ہے۔"
+            tail -n 10 "$RUNNER_TEMP/indexes-deploy.log" | while IFS= read -r line; do
+              echo "::warning::${line}"
+            done
+          fi
+          exit "$status"
+
+      - name: Deploy Firestore rules (token)
+        id: rules-token
         if: env.FIREBASE_SERVICE_ACCOUNT == '' && env.FIREBASE_TOKEN != ''
         run: |
           set +e
-          npx firebase deploy --only firestore:rules,firestore:indexes --project "$FIREBASE_RULES_PROJECT_ID" --non-interactive --token "$FIREBASE_TOKEN" 2>&1 | tee "$RUNNER_TEMP/rules-deploy.log"
+          npx firebase deploy --only firestore:rules --project "$FIREBASE_RULES_PROJECT_ID" --non-interactive --token "$FIREBASE_TOKEN" 2>&1 | tee "$RUNNER_TEMP/rules-deploy.log"
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             echo "::error::Firestore rules deploy failed (exit ${status})."
@@ -124,6 +151,38 @@ jobs:
             exit "$status"
           fi
 
-      - name: Summary
+      - name: Deploy Firestore indexes (token)
+        id: indexes-token
+        if: env.FIREBASE_SERVICE_ACCOUNT == '' && env.FIREBASE_TOKEN != ''
+        continue-on-error: true
         run: |
-          echo "Firestore rules and indexes deployed to \`$FIREBASE_RULES_PROJECT_ID\`." >> "$GITHUB_STEP_SUMMARY"
+          set +e
+          npx firebase deploy --only firestore:indexes --project "$FIREBASE_RULES_PROJECT_ID" --non-interactive --token "$FIREBASE_TOKEN" 2>&1 | tee "$RUNNER_TEMP/indexes-deploy.log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::warning title=Firestore indexes not deployed::Firebase token/owner کو indexes کی اجازت نہیں ملی؛ Console → Firestore → Indexes میں index بنائیں۔"
+            tail -n 10 "$RUNNER_TEMP/indexes-deploy.log" | while IFS= read -r line; do
+              echo "::warning::${line}"
+            done
+          fi
+          exit "$status"
+
+      - name: Summary
+        if: always()
+        env:
+          RULES_SA: ${{ steps.rules-sa.outcome }}
+          RULES_TOKEN: ${{ steps.rules-token.outcome }}
+          INDEXES_SA: ${{ steps.indexes-sa.outcome }}
+          INDEXES_TOKEN: ${{ steps.indexes-token.outcome }}
+        run: |
+          if [ "$RULES_SA" = "success" ] || [ "$RULES_TOKEN" = "success" ]; then
+            echo "Firestore **rules** deployed to \`$FIREBASE_RULES_PROJECT_ID\`." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Firestore **rules** deploy did not run or failed." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "$INDEXES_SA" = "success" ] || [ "$INDEXES_TOKEN" = "success" ]; then
+            echo "Composite **indexes** deployed." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Composite **indexes** were not deployed — grant \`roles/datastore.indexAdmin\` to the deploy identity, or create them in the Firebase Console. The app falls back to an unbounded read meanwhile." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
