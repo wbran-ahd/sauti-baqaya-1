@@ -430,8 +430,9 @@ invites/{inviteCode}                     # صرف exact-code get (list نہیں)
   `recaptchaSiteKey` ڈالتے ہی App Check خود شروع ہو جاتا ہے؛ پھر Console سے Firestore پر Enforce کریں
 - کلاؤڈ آڈٹ لاگ صرف مالک پڑھ سکتا ہے (ڈیزائن کے مطابق)؛ ممبر اپنا مقامی لاگ دیکھتا ہے
 - JSON بیک اپ سادہ (غیر مرموز) ہے، 5 MB حد کے ساتھ — صارف خود ڈاؤن لوڈ کرتا ہے
-- `firestore.indexes.json` میں archives کا composite index (`ownerUid` + `archivedAtMs`) شامل ہے اور
-  `Deploy Firestore rules and indexes` workflow اسے rules کے ساتھ ڈپلائے کرتا ہے
+- `firestore.indexes.json` میں archives کا composite index (`ownerUid` + `archivedAtMs`) شامل ہے؛
+  `Deploy Firestore rules and indexes` workflow rules ضرور ڈپلائے کرتا ہے اور indexes الگ step میں
+  (deploy identity کو `roles/datastore.indexAdmin` چاہیے، ورنہ warning + Console سے index بنائیں)
 - روزانہ Firestore managed backup (`.github/workflows/firestore-backup.yml`) — opt-in:
   repo variable `FIREBASE_BACKUP_BUCKET` (+ `FIREBASE_SERVICE_ACCOUNT`) سیٹ کریں
 

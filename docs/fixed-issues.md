@@ -5,10 +5,10 @@
 >
 > ایک کمانڈ سے تصدیق: **`npm run verify:fixes`**
 
-- آخری تصدیق: **2026-12-26**
-- `main` commits: `cefb032` (A-to-Z hardening, PR #64) + `265919b` (backup + indexes, PR #66)
-- Live: <https://family-ai-management.web.app> (bundle `index-Db0p08Zt.js`)
-- Gates: `tsc` ✅ · `eslint` ✅ · unit **174/174** ✅ · Firestore rules **57/57** ✅ · build ✅ · CI/E2E/Deploy on `main` ✅
+- آخری تصدیق: **2026-12-28**
+- `main` commits: `cefb032` (#64) + `265919b` (#66) + `a1cb4de` (Firebase hardening, #68) + `eeb36c4` (rules/indexes deploy split, #69)
+- Live: <https://family-ai-management.web.app> (bundle `index-BZsx3vMn.js`)
+- Gates: `tsc` ✅ · `eslint` ✅ · unit **185/185** ✅ · Firestore rules **61/61** ✅ · build ✅ · E2E **20 passed** ✅ · CI/E2E/Deploy on `main` ✅ · `verify:fixes` **20/20** ✅
 
 ## حل شدہ مسائل (Fixed)
 
@@ -35,10 +35,12 @@
 | H3 | Invite trial کی مکمل روک تھام rules میں نہیں۔ | **CONSOLE/BEST-EFFORT** | مکمل تحفظ Firebase Console میں **App Check + API-key restriction** سے آتا ہے (کوڈ/ریپو سے نہیں)۔ |
 | M4 | `*.ts` / `*.tsx` پر ESLint نہیں چلتا۔ | **KNOWN LIMITATION** | `typescript-eslint` اس repo کے native TypeScript 7 build سے مطابقت نہیں رکھتا؛ اسی لیے `tsc --noEmit` (strict) لازمی gate ہے۔ `eslint.config.mjs` میں واضح طور پر درج ہے۔ |
 
-## 2026-12-28 hardening batch (verified locally — deploy pending)
+## 2026-12-28 hardening batch (merged + deployed)
 
-یہ batch پچھلی فہرست کے بعد آیا ہے۔ تمام gates مقامی طور پر پاس ہیں؛ GitHub Actions
-پر ڈپلائے merge کے بعد ہوگا۔
+PR #68 (`a1cb4de`) merge ہوا؛ `Deploy to Firebase Hosting` اور `Deploy Firestore rules`
+دونوں کامیاب رہے، یعنی نئے rules اور نئی UI/CSP live ہیں۔ صرف **composite index** ابھی
+ڈپلائے نہیں ہوا: deploy identity کے پاس `roles/datastore.indexAdmin` نہیں (workflow warning دیتا ہے)۔
+index نہ ہونے تک ایپ unbounded fallback query سے چلتی ہے (درست، صرف بھاری)۔
 
 | ID | مسئلہ / شعبہ | حیثیت | شواہد (کوڈ + ٹیسٹ) |
 | --- | --- | --- | --- |
@@ -49,7 +51,8 @@
 | P5 | App Check بالکل شامل نہیں تھا۔ | **FIXED (opt-in)** | `firebase.ts` — `initializeAppCheck` + `ReCaptchaV3Provider` (key موجود ہو تو خود فعال)؛ CSP میں reCAPTCHA hosts |
 | P6 | CSP میں غیر استعمال شدہ Google Fonts hosts کھلے تھے (fonts خود hosted ہیں)۔ | **FIXED** | `firebase.json` — `fonts.googleapis.com` / `fonts.gstatic.com` نکالے، `firebaseio.com` / `cloudfunctions.net` بھی؛ CSP test اپ ڈیٹ |
 | P7 | Startup connectivity probe ایک denied path (`_health`) پڑھتا تھا۔ | **FIXED** | `firebase.ts` — `testConnection()` اب اپنی `families/{uid}` پڑھتا ہے اور signed-out پر skip |
-| P8 | Rules workflow indexes ڈپلائے نہیں کرتا تھا۔ | **FIXED** | `.github/workflows/deploy-rules.yml` — `--only firestore:rules,firestore:indexes` + `firestore.indexes.json` path trigger |
+| P8 | Rules workflow indexes ڈپلائے نہیں کرتا تھا۔ | **FIXED** | `.github/workflows/deploy-rules.yml` — rules اور indexes الگ steps (`#69`)؛ rules hard-fail، indexes soft-fail + warning؛ `firestore.indexes.json` path trigger |
+| P8b | Service account کو index اجازت نہیں (403) → پہلے پورا rules deploy سرخ ہو گیا۔ | **MITIGATED** (owner action) | workflow اب rules ضرور ڈپلائے کرتا ہے اور indexes پر warning دیتا ہے؛ index بنانے کے لیے `roles/datastore.indexAdmin` یا Console |
 | P9 | Firestore کا کوئی خودکار backup نہیں تھا۔ | **FIXED (opt-in)** | `.github/workflows/firestore-backup.yml` — روزانہ managed export (bucket variable سیٹ نہ ہو تو skip) |
 | P10 | `.env.example` میں پرانا GitHub Pages ہدایات تھے۔ | **FIXED** | `.env.example` — Firebase Hosting + App Check رہنمائی |
 
