@@ -63,6 +63,10 @@ const REVOKED_UID = "member-revoked-uid-004";
 const STRANGER_UID = "stranger-uid-005";
 // Signed in with an unverified email.
 const UNVERIFIED_UID = "unverified-uid-006";
+// Active grant whose member document was later deactivated (revoke half-done).
+const STALE_UID = "member-stale-uid-012";
+// Active grant whose member document was deleted.
+const GHOST_UID = "member-ghost-uid-013";
 
 // Same code that src/utils/ledger.ts seeds into /invites for every new family.
 const LEAKED_INVITE_CODE = "SB-FAM-4109";
@@ -267,6 +271,22 @@ async function seed() {
       })
     );
 
+    // Every granted member needs its own member document: rules now derive
+    // access from the member's `active` flag as well as from the grant.
+    for (const [memberId, name, code] of [
+      ["mem-full", "مکمل اجازت والا رکن", "SB-FAM-MFULL01"],
+      ["mem-jama-only", "صرف جمع دیکھنے والا", "SB-FAM-MJAMA01"],
+      ["mem-kharcha-only", "صرف خرچ دیکھنے والا", "SB-FAM-MKHAR01"],
+      ["mem-edit-only", "صرف ترمیم کرنے والا", "SB-FAM-MEDIT01"],
+      ["mem-no-view", "بغیر دیکھنے والا", "SB-FAM-MNOVW01"],
+      ["mem-baqi-only", "صرف بقایا دیکھنے والا", "SB-FAM-MBAQI01"],
+    ] as const) {
+      await setDoc(
+        doc(db, "families", OWNER_UID, "members", memberId),
+        memberDoc(OWNER_UID, { id: memberId, name, inviteCode: code })
+      );
+    }
+
     await setDoc(doc(db, "invites", LEAKED_INVITE_CODE), inviteDoc());
     await setDoc(
       doc(db, "invites", SECOND_INVITE_CODE),
@@ -342,6 +362,27 @@ async function seed() {
         memberName: "صرف بقایا دیکھنے والا",
         permissions: BAQI_ONLY_PERMISSIONS,
       })
+    );
+
+    // Revocation must be enforced by the rules, not by the app finishing a
+    // second write: an inactive member document and a deleted member document
+    // both neutralize an otherwise active grant.
+    await setDoc(
+      doc(db, "families", OWNER_UID, "members", "mem-stale"),
+      memberDoc(OWNER_UID, {
+        id: "mem-stale",
+        name: "معطل رکن",
+        active: false,
+        inviteCode: "SB-FAM-MSTALE1",
+      })
+    );
+    await setDoc(
+      doc(db, "families", OWNER_UID, "grants", STALE_UID),
+      seededGrant(STALE_UID, { memberId: "mem-stale" })
+    );
+    await setDoc(
+      doc(db, "families", OWNER_UID, "grants", GHOST_UID),
+      seededGrant(GHOST_UID, { memberId: "mem-ghost" })
     );
 
     // One archive and one audit record so view-gating reads can be tested.
@@ -1640,6 +1681,87 @@ describe("P0-4 hardening — view permissions, type changes and rate limits", ()
     );
     await assertFails(
       getDoc(doc(db, "families", OWNER_UID, "audit", "a-seed"))
+    );
+  });
+});
+
+describe("P0-5 revocation and family metadata hardening", () => {
+  test("an inactive member document blocks an otherwise active grant", async () => {
+    const db = authed(STALE_UID).firestore();
+    await assertFails(
+      getDoc(doc(db, "families", OWNER_UID, "entries", "e-jama-001"))
+    );
+    await assertFails(
+      getDocs(
+        query(
+          collection(db, "families", OWNER_UID, "entries"),
+          where("ownerUid", "==", OWNER_UID)
+        )
+      )
+    );
+    await assertFails(getDoc(doc(db, "families", OWNER_UID)));
+  });
+
+  test("a grant whose member document is gone grants nothing", async () => {
+    const db = authed(GHOST_UID).firestore();
+    await assertFails(
+      getDoc(doc(db, "families", OWNER_UID, "entries", "e-jama-001"))
+    );
+    await assertFails(getDoc(doc(db, "families", OWNER_UID)));
+  });
+
+  test("owner can update only the allowed family metadata fields", async () => {
+    const db = ownerDb();
+    await assertSucceeds(
+      updateDoc(doc(db, "families", OWNER_UID), {
+        activeMonthKey: "2026-12",
+        activeMonthLabel: "دسمبر 2026",
+        monthlyBudget: 50000,
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertFails(
+      updateDoc(doc(db, "families", OWNER_UID), {
+        ownerUid: MEMBER_UID,
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertFails(
+      updateDoc(doc(db, "families", OWNER_UID), {
+        activeMonthKey: "2026-12",
+        activeMonthLabel: "دسمبر 2026",
+        extraKey: true,
+        updatedAt: serverTimestamp(),
+      })
+    );
+  });
+
+  test("only the owner can delete an archived month", async () => {
+    await assertSucceeds(
+      deleteDoc(
+        doc(ownerDb(), "families", OWNER_UID, "archives", "2026-10-seed")
+      )
+    );
+    await assertSucceeds(
+      setDoc(doc(ownerDb(), "families", OWNER_UID, "archives", "2026-10-seed"), {
+        id: "2026-10-seed",
+        ownerUid: OWNER_UID,
+        monthKey: "2026-10",
+        monthLabel: "اکتوبر 2026",
+        totalJama: 0,
+        totalKharcha: 0,
+        closingBaqi: 0,
+        entriesCount: 0,
+        entries: [],
+        archivedAtMs: 1700000000000,
+        archivedDateText: "2026-10-31",
+        createdAt: serverTimestamp(),
+      })
+    );
+    await assertFails(
+      deleteDoc(
+        doc(memberDb(), "families", OWNER_UID, "archives", "2026-10-seed")
+      )
     );
   });
 });

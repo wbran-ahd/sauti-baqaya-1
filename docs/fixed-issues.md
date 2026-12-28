@@ -35,6 +35,24 @@
 | H3 | Invite trial کی مکمل روک تھام rules میں نہیں۔ | **CONSOLE/BEST-EFFORT** | مکمل تحفظ Firebase Console میں **App Check + API-key restriction** سے آتا ہے (کوڈ/ریپو سے نہیں)۔ |
 | M4 | `*.ts` / `*.tsx` پر ESLint نہیں چلتا۔ | **KNOWN LIMITATION** | `typescript-eslint` اس repo کے native TypeScript 7 build سے مطابقت نہیں رکھتا؛ اسی لیے `tsc --noEmit` (strict) لازمی gate ہے۔ `eslint.config.mjs` میں واضح طور پر درج ہے۔ |
 
+## 2026-12-28 hardening batch (verified locally — deploy pending)
+
+یہ batch پچھلی فہرست کے بعد آیا ہے۔ تمام gates مقامی طور پر پاس ہیں؛ GitHub Actions
+پر ڈپلائے merge کے بعد ہوگا۔
+
+| ID | مسئلہ / شعبہ | حیثیت | شواہد (کوڈ + ٹیسٹ) |
+| --- | --- | --- | --- |
+| P1 | Revocation صرف grant پر منحصر تھی؛ member doc inactive ہونے پر بھی رسائی رہ سکتی تھی۔ | **FIXED** | `firestore.rules` — `hasActiveGrant()` + `grantMemberId()`؛ `test/rules/firestore.rules.test.ts` میں inactive/ghost member کے 2 نئے deny tests |
+| P2 | Archives listener غیر محدود تھا (ہر بار پوری تاریخ) اور composite index نہ ہونے پر ناکام ہو سکتا تھا۔ | **FIXED** | `useFamilyCloudSync.ts` — `orderBy("archivedAtMs","desc") + limit(MAX_ARCHIVED_MONTHS)`، index-building پر unbounded fallback؛ `firestore.indexes.json` composite index |
+| P3 | Firestore documents `any` cast سے پڑھے جاتے تھے (runtime shape پر بھروسہ)۔ | **FIXED** | `src/utils/firestoreDocs.ts` + `*.test.ts`؛ sync/member-session hooks اب typed parsers استعمال کرتے ہیں |
+| P4 | 1000 اندراجات کی گنتی حد 1 MiB document limit سے نہیں بچاتی تھی (اردو = 2 bytes/char)۔ | **FIXED** | `rollover.ts` — `MAX_ARCHIVE_JSON_BYTES = 900_000` + 3 نئے unit tests |
+| P5 | App Check بالکل شامل نہیں تھا۔ | **FIXED (opt-in)** | `firebase.ts` — `initializeAppCheck` + `ReCaptchaV3Provider` (key موجود ہو تو خود فعال)؛ CSP میں reCAPTCHA hosts |
+| P6 | CSP میں غیر استعمال شدہ Google Fonts hosts کھلے تھے (fonts خود hosted ہیں)۔ | **FIXED** | `firebase.json` — `fonts.googleapis.com` / `fonts.gstatic.com` نکالے، `firebaseio.com` / `cloudfunctions.net` بھی؛ CSP test اپ ڈیٹ |
+| P7 | Startup connectivity probe ایک denied path (`_health`) پڑھتا تھا۔ | **FIXED** | `firebase.ts` — `testConnection()` اب اپنی `families/{uid}` پڑھتا ہے اور signed-out پر skip |
+| P8 | Rules workflow indexes ڈپلائے نہیں کرتا تھا۔ | **FIXED** | `.github/workflows/deploy-rules.yml` — `--only firestore:rules,firestore:indexes` + `firestore.indexes.json` path trigger |
+| P9 | Firestore کا کوئی خودکار backup نہیں تھا۔ | **FIXED (opt-in)** | `.github/workflows/firestore-backup.yml` — روزانہ managed export (bucket variable سیٹ نہ ہو تو skip) |
+| P10 | `.env.example` میں پرانا GitHub Pages ہدایات تھے۔ | **FIXED** | `.env.example` — Firebase Hosting + App Check رہنمائی |
+
 ## تصدیق کیسے کریں (How to verify)
 
 ```bash
