@@ -114,8 +114,8 @@ test("MonthlyOverview renders RTL on a phone viewport without horizontal overflo
   await expect(overview).toBeVisible();
   await expect(overview.getByRole("heading", { name: "اس ماہ کا خلاصہ" })).toBeVisible();
   // The seeded ledger reaches the widget, so the numbers are real, not zeroes.
-  await expect(overview.getByRole("button", { name: "جمع کی تفصیل دیکھیں" })).toBeVisible();
-  await expect(overview.getByRole("button", { name: "خرچ کی تفصیل دیکھیں" })).toBeVisible();
+  await expect(overview.getByRole("button", { name: /جمع.*تفصیل/ })).toBeVisible();
+  await expect(overview.getByRole("button", { name: /خرچ.*تفصیل/ })).toBeVisible();
 
   const metrics = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,

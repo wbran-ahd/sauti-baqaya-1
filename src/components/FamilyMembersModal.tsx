@@ -1,4 +1,4 @@
-import React, { useEffect, useState, lazy, Suspense } from "react";
+import React, { useEffect, useRef, useState, lazy, Suspense } from "react";
 import type { User as FirebaseUser } from "firebase/auth";
 import {
   X,
@@ -90,6 +90,8 @@ export function FamilyMembersModal({
   );
   const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
   const [showIosGuide, setShowIosGuide] = useState(false);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const previouslyFocusedRef = useRef<Element | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -97,6 +99,22 @@ export function FamilyMembersModal({
       setEditingMemberId(null);
     }
   }, [isOpen, activeMemberSession]);
+
+  // WAI-ARIA dialog: move focus into the panel on open and restore it to the
+  // trigger on close (Escape is handled by the app-level handler).
+  useEffect(() => {
+    if (!isOpen) return;
+    previouslyFocusedRef.current = document.activeElement;
+    const timer = window.setTimeout(
+      () => closeButtonRef.current?.focus({ preventScroll: true }),
+      0
+    );
+    return () => {
+      window.clearTimeout(timer);
+      const previous = previouslyFocusedRef.current as HTMLElement | null;
+      previous?.focus?.({ preventScroll: true });
+    };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -142,6 +160,7 @@ export function FamilyMembersModal({
           </div>
           <button
             type="button"
+            ref={closeButtonRef}
             aria-label="ممبران پینل بند کریں"
             onClick={onClose}
             className="p-1.5 rounded-full text-slate-500 hover:text-slate-700 cursor-pointer"

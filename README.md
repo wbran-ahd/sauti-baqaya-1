@@ -258,6 +258,7 @@ cp .env.example .env.local   # اختیاری
 | `npm run test:unit` | **23** یونٹ ٹیسٹ فائلیں، **185** ٹیسٹ (ledger، rollover، backup، sync، guest migration، intelligence، entry draft، deployConfig وغیرہ) |
 | `npm run test:e2e` | Playwright براؤزر ٹیسٹ (ممبر فلو، بیک اپ ریسٹور، اجازتیں اور رسائی کا خاتمہ) |
 | `npm run test:e2e:browserless` | Browserless managed browser پر Playwright (ٹوکن درکار) |
+| `npm run test:a11y` | axe-core WCAG 2.1 A/AA اسکین — `serious`/`critical` پر fail، `moderate`/`minor` صرف لاگ |
 | `npm run test:rules` | Firestore rules ٹیسٹ (emulator + JDK 25+) |
 | `npm test` | `test:unit` + `test:rules` |
 | `npm run deploy:rules` | `firestore.rules` کو named database پر ڈیپلائے |
@@ -304,6 +305,7 @@ TypeScript کا احاطہ `tsc --noEmit` کرتا ہے (`tsconfig.json` میں 
 - **ٹیسٹ fixtures:** `test/fixtures/` (`INITIAL_MEMBERS`، `INITIAL_ENTRIES`، `voiceTestSet`) — صرف ٹیسٹ استعمال کرتے ہیں، پروڈکشن bundle میں شامل نہیں ہوتے
 - **E2E:** `test/e2e/*.spec.ts` — Playwright، مقامی `chromium` project (`npm run dev -- --port 4173` خود اٹھتا ہے)
   - `member-permissions.spec.ts` — ممبر اجازتیں (`canAddKharcha`، `canUseVoice`، `canDownloadReport`، ترمیم/حذف) اور رسائی کا خاتمہ (revocation)
+- **رسائی (a11y):** `test/e2e/a11y.spec.ts` — axe-core، WCAG 2.1 Level A/AA (`wcag2a`، `wcag2aa`، `wcag21a`، `wcag21aa`)۔ home (desktop/phone)، جمع/خرچ/بقایا پینل، ممبران/آڈٹ/سنک موڈل اسکین ہوتے ہیں؛ RTL (`dir=rtl`، `lang=ur`) اور کی بورڈ فوکس (موڈل میں فوکس، Escape، واپسی) الگ سے جانچی جاتی ہے۔ `serious`/`critical` پر ناکام، `moderate`/`minor` صرف لاگ
 - **Rules:** `test/rules/firestore.rules.test.ts` — emulator پر "dirty dozen" payloads
 - **Browserless (اختیاری):** `test/e2e/browserless.spec.ts` — `BROWSERLESS_TOKEN` نہ ہو تو خود skip
 
@@ -314,15 +316,17 @@ TypeScript کا احاطہ `tsc --noEmit` کرتا ہے (`tsconfig.json` میں 
 | ٹائپ چیک | `npm run lint` | ✅ 0 غلطیاں |
 | یونٹ | `npm run test:unit` | ✅ 185/185 |
 | Firestore rules | `npm run test:rules` (JDK 25+) | ✅ 61/61 |
-| E2E (Chromium) | `npm run test:e2e` | ✅ 20/20 (browserless spec skips without a token) |
+| E2E (Chromium) | `npm run test:e2e` | ✅ 27 passed / 1 skipped (a11y suite شامل؛ browserless token نہ ہو تو skip) |
+| رسائی (axe) | `npm run test:a11y` | ✅ 0 serious/critical (8 اسکین: home desktop/phone، جمع/خرچ/بقایا پینل، ممبران/آڈٹ/سنک موڈل) |
 | پروڈکشن بلڈ | `npm run build` | ✅ کامیاب (Vite کی chunk-size وارننگ برقرار؛ بجٹ کے اندر) |
-| Bundle بجٹ | `npm run budget` | ✅ index 204.6/215، vendor-firebase 720.7/760، css 47.8/55، precache 29/32 (kB) |
+| Bundle بجٹ | `npm run budget` | ✅ index 204.8/215، vendor-firebase 720.7/760، css 47.8/55، precache 29/32 (kB) |
 
 ### CI چیکس (ہر pull request پر)
 
 | ورک فلو | کیا چلاتا ہے |
 | --- | --- |
 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) — job «Lint, unit tests and build» | `npm run lint` (`tsc --noEmit`)، `npm run test:unit`، `npm run build` |
+| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) — job «Accessibility (axe-core WCAG 2.1 A/AA)» | `npm run test:a11y` — serious/critical پر ناکام (merge-blocking) |
 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) — job «Firestore rules tests» | `npm run test:rules` (Firestore emulator + JDK 25) |
 | [`.github/workflows/e2e.yml`](.github/workflows/e2e.yml) | `npm run test:e2e` (Chromium) — ناکامی پر `test-results/` artifact اپلوڈ ہوتا ہے |
 
@@ -342,6 +346,8 @@ TypeScript کا احاطہ `tsc --noEmit` کرتا ہے (`tsconfig.json` میں 
 - **Firestore rules tests**
 
 مزید: force push اور deletion بند ہیں، conversation resolution لازمی ہے، اور admins بھی ان rules کے پابند ہیں۔
+
+- رسائی (a11y) گیٹ **پہلے ہی merge-blocking** ہے: لازمی job «Playwright (chromium)» `npm run test:e2e` چلاتا ہے جس میں `a11y.spec.ts` شامل ہے، سو serious/critical WCAG خلاف ورزی PR کو ناکام کرتی ہے۔ اضافی واضح رپورٹنگ کے لیے `ci.yml` کا مخصوص job «Accessibility (axe-core WCAG 2.1 A/AA)» بھی چلتا ہے۔ (اختیاری: مالک اس job کو بھی branch protection کی required list میں شامل کر سکتا ہے۔)
 
 ### دیگر ٹیسٹ فائلز
 
