@@ -1,0 +1,23 @@
+version: 2
+
+# Weekly dependency PRs: Firebase packages travel together (they must be
+# upgraded in lockstep), other patch/minor bumps arrive as one PR, and majors
+# come as individual PRs so each can be verified on its own.
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      firebase:
+        patterns:
+          - firebase
+          - firebase-admin
+          - firebase-tools
+      patch-and-minor:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
