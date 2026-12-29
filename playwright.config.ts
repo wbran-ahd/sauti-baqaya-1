@@ -35,7 +35,9 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `npm run dev -- --port ${PORT}`,
+    // --bypass-lock: Playwright teardown kills the dev server without SIGTERM,
+    // leaving a stale Vite 8.4 lock that blocks the next `npm run dev`.
+    command: `npm run dev -- --port ${PORT} --bypass-lock`,
     url: BASE_URL,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

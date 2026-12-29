@@ -263,6 +263,8 @@ cp .env.example .env.local   # اختیاری
 
 **نوٹ:** `test:rules` کے لیے **JDK 25+** درکار ہے (Firestore emulator کی شرط)۔ اگر Java نہ ہو تو یہ صرف ماحول کی کمی ہے، ایپ کی خرابی نہیں — CI میں Java 25 سیٹ اپ ہوتا ہے۔
 
+**نوٹ (ڈیو سرور lock):** Vite 8.4+ `node_modules/.vite/lock/` میں lock لکھتا ہے اور اگلا dev server شروع نہیں ہونے دیتا۔ سرور اگر بغیر SIGTERM بند ہو (Playwright کا webServer، IDE کا stop button) تو فائل رہ جاتی ہے اور `npm run dev` `vite:command-lock` پر رک جاتا ہے؛ `predev` ہک ([`scripts/clean-stale-vite-lock.mjs`](scripts/clean-stale-vite-lock.mjs)) مردہ یا zombie PID کی lock خود صاف کرتا ہے، اور E2E کا webServer `--bypass-lock` کے ساتھ چلتا ہے۔
+
 <a id="eslint-scope"></a>
 
 ### ESLint کا دائرہ — TypeScript فائلیں کیوں شامل نہیں؟
