@@ -248,7 +248,8 @@ cp .env.example .env.local   # اختیاری
 | سکرپٹ | کام |
 | --- | --- |
 | `npm run dev` | Vite ڈیو سرور (0.0.0.0:3000) |
-| `npm run build` | پروڈکشن بلڈ (`dist`، base path `/`) |
+| `npm run build` | پروڈکشن بلڈ (`dist`، base path `/`) — آخر میں bundle بجٹ گیٹ بھی چلاتا ہے اور حد بڑھنے پر fail ہوتا ہے |
+| `npm run budget` | موجودہ `dist` پر bundle بجٹ گیٹ (`scripts/check-bundle-budget.mjs`) — دوبارہ بلڈ کے بغیر |
 | `npm run preview` | بلڈ شدہ ایپ کا مقامی پریویو |
 | `npm run clean` | `dist` اور `server.js` ہٹانا |
 | `npm run config:init` | `firebase-applet-config.json` تیار کرنا (secret، موجودہ فائل، یا مثال) |
@@ -266,6 +267,21 @@ cp .env.example .env.local   # اختیاری
 **نوٹ (ڈیو سرور lock):** Vite 8.4+ `node_modules/.vite/lock/` میں lock لکھتا ہے اور اگلا dev server شروع نہیں ہونے دیتا۔ سرور اگر بغیر SIGTERM بند ہو (Playwright کا webServer، IDE کا stop button) تو فائل رہ جاتی ہے اور `npm run dev` `vite:command-lock` پر رک جاتا ہے؛ `predev` ہک ([`scripts/clean-stale-vite-lock.mjs`](scripts/clean-stale-vite-lock.mjs)) مردہ یا zombie PID کی lock خود صاف کرتا ہے، اور E2E کا webServer `--bypass-lock` کے ساتھ چلتا ہے۔
 
 **نوٹ (emulator یتیم ہو جائے تو):** اگر `test:rules` «Could not start Firestore Emulator, port taken» دے تو کوئی پرانا emulator عمل ابھی زندہ ہے — `pkill -f 'cloud-firestore-emulator.*\.jar'` چلا کر دوبارہ کوشش کریں (CI پر ہر job نیا ماحول ہونے کی وجہ سے یہ مسئلہ نہیں آتا)۔
+
+<a id="bundle-budget"></a>
+
+### Bundle بجٹ — خاموش اضافے کو روکنے والا گیٹ
+
+`npm run build` کے آخر میں [`scripts/check-bundle-budget.mjs`](scripts/check-bundle-budget.mjs) چلتا ہے اور `dist/` میں پیدا شدہ فائلوں کے سائز جانچتا ہے۔ کوئی بھی حد بڑھے تو command غیر صفر کوڈ کے ساتھ fail ہوتی ہے، اس لیے CI (`ci.yml`) اور hosting deploy دونوں رک جاتے ہیں۔
+
+| پیمانہ | حد | baseline (2026-12-29) |
+| --- | --- | --- |
+| entry `index-*.js` (minified، kB=1000 bytes) | ≤ 215 kB | 204.6 kB |
+| `vendor-firebase-*.js` | ≤ 760 kB | 720.7 kB |
+| سب سے بڑی خام `.css` فائل | ≤ 55 kB | 47.8 kB |
+| precache اندراجات (`dist/sw.js`) | ≤ 32 | 29 |
+
+حد عبور ہو تو چنک توڑیں یا size کم کریں — حد بڑھانا صرف ریکارڈ شدہ استثنا کے ساتھ۔ عارضی جانچ کے لیے `BUDGET_MAX_INDEX_KB`، `BUDGET_MAX_VENDOR_FIREBASE_KB`، `BUDGET_MAX_CSS_KB` اور `BUDGET_MAX_PRECACHE` ماحولیاتی متغیرات سے حد بدلی جا سکتی ہے (مثلاً `BUDGET_MAX_INDEX_KB=1 node scripts/check-bundle-budget.mjs` ناکامی دکھاتا ہے)۔
 
 <a id="eslint-scope"></a>
 
@@ -298,7 +314,8 @@ TypeScript کا احاطہ `tsc --noEmit` کرتا ہے (`tsconfig.json` میں 
 | یونٹ | `npm run test:unit` | ✅ 185/185 |
 | Firestore rules | `npm run test:rules` (JDK 25+) | ✅ 61/61 |
 | E2E (Chromium) | `npm run test:e2e` | ✅ 20/20 (browserless spec skips without a token) |
-| پروڈکشن بلڈ | `npm run build` | ✅ 0 وارننگ/ایرر |
+| پروڈکشن بلڈ | `npm run build` | ✅ کامیاب (Vite کی chunk-size وارننگ برقرار؛ بجٹ کے اندر) |
+| Bundle بجٹ | `npm run budget` | ✅ index 204.6/215، vendor-firebase 720.7/760، css 47.8/55، precache 29/32 (kB) |
 
 ### CI چیکس (ہر pull request پر)
 
