@@ -469,8 +469,11 @@ service cloud.firestore {
             isParentFamilyOwner(familyId) ||
             // ممبر صرف اپنے اندراج کے عمل ریکارڈ کر سکتا ہے — ممبر/بیک اپ/بجٹ
             // کے جعلی ریکارڈ نہیں بنا سکتا۔
+            // Members may audit only their own ledger writes. Voice/agent
+            // audit entries are owner-only so a read-only member cannot spam
+            // the owner's audit collection.
             (hasActiveGrant(familyId) &&
-              incoming().action in ['entry.create', 'entry.update', 'entry.delete', 'agent.preview', 'agent.confirm'])
+              incoming().action in ['entry.create', 'entry.update', 'entry.delete'])
           );
         // Append-only: کوئی ترمیم یا حذف نہیں۔
         allow update, delete: if false;

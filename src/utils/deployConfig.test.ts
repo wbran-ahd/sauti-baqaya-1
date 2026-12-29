@@ -69,7 +69,10 @@ test("index.html stays compatible with the strict policy", () => {
   // Self-hosted fonts: no Google Fonts <link> may come back.
   assert.match(html, /href="\/fonts\/noto-sans-arabic-arabic\.woff2"/);
   assert.doesNotMatch(html, /fonts\.googleapis\.com/);
-  assert.match(html, /property="og:image" content="pwa-512x512\.png"/);
+  assert.match(
+    html,
+    /property="og:image" content="https:\/\/family-ai-management\.web\.app\/pwa-512x512\.png"/
+  );
 });
 
 test("package metadata describes this app, not the template", () => {

@@ -5,6 +5,7 @@ import {
   FamilyMember,
   LedgerEntry,
   MemberPermissions,
+  detectMemberFromList,
   parseVoiceCommand,
   sanitizeText,
 } from "../utils/ledger";
@@ -443,10 +444,12 @@ export function useVoiceAssistant({
       const preview = agentPreviewFromUtterance(parsed, snap, activePermissions);
       // فزی میچ صرف نام، عنوان اور کیٹیگری پر — رقم پر کبھی نہیں۔
       const rawDraft = buildEntryDraft(entryParse);
+      const spokenMember = detectMemberFromList(contextText, memberOptionsList);
       const draft = rawDraft
         ? {
             ...rawDraft,
             memberName:
+              spokenMember ||
               bestLabelMatch(rawDraft.memberName, memberOptionsList)?.value ||
               rawDraft.memberName,
             category:

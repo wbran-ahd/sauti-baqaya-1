@@ -203,14 +203,20 @@ export default function App() {
     });
     entries.forEach((entry) => addName(entry.memberName));
     addName(activeMemberSession?.memberName);
-    if (names.size === 0) FAMILY_MEMBERS.forEach(addName);
+    if (names.size === 0) {
+      // Demo names only exist for a local/guest install; a signed-in family
+      // gets the neutral label instead of recording "نبیل" in a real ledger.
+      if (user) addName("دیگر");
+      else FAMILY_MEMBERS.forEach(addName);
+    }
     return Array.from(names);
-  }, [members, entries, activeMemberSession]);
+  }, [members, entries, activeMemberSession, user]);
 
   const { syncQueue, enqueueSync } = useOfflineSyncQueue({
     isOnline,
     user,
     targetFamilyId,
+    onStorageError: showToast,
   });
 
   const {
@@ -335,6 +341,7 @@ export default function App() {
     entries,
     activePermissions,
     activeMemberSession,
+    memberOptions: memberOptionsList,
     form,
     setEntries,
     setActiveTab,
@@ -1089,7 +1096,7 @@ export default function App() {
         <div
           role="alert"
           onClick={(e) => e.stopPropagation()}
-          className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[55] w-[min(92vw,26rem)] rounded-2xl bg-[#faf9f8] border border-amber-300 shadow-[0_18px_45px_-12px_rgba(15,23,42,0.35)] px-4 py-3 text-right space-y-2"
+          className="fixed bottom-[calc(env(safe-area-inset-bottom)+8.5rem)] left-1/2 -translate-x-1/2 z-[55] w-[min(92vw,26rem)] rounded-2xl bg-[#faf9f8] border border-amber-300 shadow-[0_18px_45px_-12px_rgba(15,23,42,0.35)] px-4 py-3 text-right space-y-2"
         >
           <div className="flex items-start justify-between gap-2">
             <p className="text-xs text-slate-800 leading-6">
@@ -1120,7 +1127,7 @@ export default function App() {
       {googleDomainHint && (
         <div
           role="alert"
-          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] w-[min(92vw,30rem)] rounded-2xl bg-[#faf9f8] border border-amber-300 shadow-[0_18px_45px_-12px_rgba(15,23,42,0.35)] px-4 py-3.5 text-right space-y-2"
+          className="fixed bottom-[calc(env(safe-area-inset-bottom)+8.5rem)] left-1/2 -translate-x-1/2 z-[60] w-[min(92vw,30rem)] rounded-2xl bg-[#faf9f8] border border-amber-300 shadow-[0_18px_45px_-12px_rgba(15,23,42,0.35)] px-4 py-3.5 text-right space-y-2"
         >
           <div className="flex items-start justify-between gap-2">
             <p className="text-xs font-bold text-slate-800 leading-6">

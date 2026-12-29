@@ -57,6 +57,12 @@ http
       return;
     }
     if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+      // A missing asset must 404; serving index.html hid broken chunks.
+      if (path.extname(urlPath)) {
+        res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end("not found");
+        return;
+      }
       filePath = path.join(distDir, "index.html");
     }
     const body = fs.readFileSync(filePath);

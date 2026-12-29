@@ -197,15 +197,21 @@ export function useFamilyCloudSync(
       // members/invites/entries/archives would leave the parent "missing" and
       // make isParentFamilyOwner(...) reject the entire batch — which is why a
       // first sign-in with guest data could never sync.
-      await setDoc(familyDocRef, {
-        ownerUid: familyId,
-        activeMonthKey: payloads.family.activeMonthKey,
-        activeMonthLabel: payloads.family.activeMonthLabel,
-        ...(payloads.family.monthlyBudget > 0
-          ? { monthlyBudget: payloads.family.monthlyBudget }
-          : {}),
-        updatedAt: serverTimestamp(),
-      });
+      // merge: the family document may already exist (empty cloud + guest
+      // ledger); a plain setDoc there silently deleted its monthly budget.
+      await setDoc(
+        familyDocRef,
+        {
+          ownerUid: familyId,
+          activeMonthKey: payloads.family.activeMonthKey,
+          activeMonthLabel: payloads.family.activeMonthLabel,
+          ...(payloads.family.monthlyBudget > 0
+            ? { monthlyBudget: payloads.family.monthlyBudget }
+            : {}),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
       if (cancelled) return;
 
       // Per-collection rule timestamps are required (no extra fields allowed).

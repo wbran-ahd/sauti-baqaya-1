@@ -8,6 +8,7 @@ import {
 } from "../utils/ledger";
 import { deleteDoc, doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
 import { db } from "../firebase";
+import { captureError } from "../utils/observability";
 import { toInviteRecord } from "../utils/firestoreDocs";
 import {
   STORAGE_KEYS,
@@ -18,7 +19,7 @@ import {
   writeLocalString,
 } from "../utils/localStore";
 import type { ActiveMemberSession } from "./useFamilyCloudSync";
-import type { FamilyMember } from "../utils/ledger";
+import type { FamilyMember, MemberPermissions } from "../utils/ledger";
 
 type LedgerTab = "jama" | "kharcha" | "baqi";
 
@@ -154,28 +155,63 @@ export function useMemberSession({
                   user.uid
                 )
               : null;
+          let effectivePermissions = perms;
           if (grantClaim) {
-            await setDoc(
-              doc(
-                db,
-                "families",
-                grantClaim.familyId,
-                "grants",
-                grantClaim.memberUid
-              ),
-              {
+            const grantRef = doc(
+              db,
+              "families",
+              grantClaim.familyId,
+              "grants",
+              grantClaim.memberUid
+            );
+            // Re-joining from a new device must not write an existing grant:
+            // setDoc would become an update, which only the owner may perform.
+            const existingGrant = await getDoc(grantRef);
+            if (!existingGrant.exists()) {
+              await setDoc(grantRef, {
                 ...grantClaim,
                 createdAt: serverTimestamp(),
                 updatedAt: serverTimestamp(),
+              });
+            } else {
+              const grantData = existingGrant.data() as Record<string, unknown>;
+              if (grantData?.active === true) {
+                if (
+                  grantData.permissions &&
+                  typeof grantData.permissions === "object"
+                ) {
+                  effectivePermissions = normalizePermissions(
+                    grantData.permissions as Partial<MemberPermissions>
+                  );
+                }
+              } else {
+                // Deactivated grant: a member may delete their own grant and
+                // re-claim it only while the member doc is still active.
+                try {
+                  await deleteDoc(grantRef);
+                  await setDoc(grantRef, {
+                    ...grantClaim,
+                    createdAt: serverTimestamp(),
+                    updatedAt: serverTimestamp(),
+                  });
+                } catch (refreshError) {
+                  captureError(refreshError, "member-session:grant-refresh");
+                  setIsCurrentUserRevoked(true);
+                  writeLocalString(STORAGE_KEYS.revoked, "1");
+                  showToast(
+                    "ایڈمن نے آپ کی رسائی بند کر دی ہے۔ دوبارہ رسائی کے لیے ایڈمن سے رابطہ کریں۔"
+                  );
+                  return;
+                }
               }
-            );
+            }
           }
           setActiveMemberSession({
             memberId: inv.memberId ?? "",
             memberName: inv.memberName ?? "",
             inviteCode: inv.inviteCode,
             familyId: inv.familyId !== user.uid ? inv.familyId : undefined,
-            permissions: perms,
+            permissions: effectivePermissions,
           });
           setIsCurrentUserRevoked(false);
           setIsMemberOnboardingUrl(false);
@@ -184,8 +220,9 @@ export function useMemberSession({
           showToast(`${inv.memberName} کے QR سے ایپ کامیابی سے فعال ہو گئی!`);
           return;
         }
-      } catch {
-        // fallback to local matching if offline or local preview
+      } catch (error) {
+        // Offline / local preview falls back to matching the in-memory list.
+        captureError(error, "member-session:invite-join");
       }
     }
 

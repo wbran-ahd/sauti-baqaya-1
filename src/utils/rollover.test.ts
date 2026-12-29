@@ -699,3 +699,42 @@ test("a normal month is not blocked by the size guard", () => {
   assert.equal(plan.blocked, false);
   assert.equal(plan.archiveRecord.entriesCount, 2);
 });
+
+test("interrupted rollover reuses the saved archive and deletes only its leftovers", () => {
+  const saved: ArchivedMonth = {
+    id: "2026-11",
+    monthKey: "2026-11",
+    monthLabel: "نومبر 2026",
+    totalJama: 9000,
+    totalKharcha: 4000,
+    closingBaqi: 5000,
+    entriesCount: 2,
+    entries: [
+      { id: "e1", type: "jama", title: "تنخواہ", amount: 5000, memberName: "نبیل", dateTime: "x", createdAtMs: NOW },
+      { id: "e2", type: "jama", title: "اضافی", amount: 4000, memberName: "نبیل", dateTime: "x", createdAtMs: NOW },
+    ],
+    archivedAtMs: NOW,
+    archivedDateText: "x",
+  };
+  const plan = buildMonthlyRolloverPlan({
+    entries: [
+      entry({ id: "e1", type: "jama", amount: 5000 }),
+      entry({ id: "e2", type: "jama", amount: 4000 }),
+      entry({ id: "new-entry", type: "kharcha", amount: 100 }),
+    ],
+    closingMonthKey: "2026-11",
+    closingMonthLabel: "نومبر 2026",
+    nextMonthKey: "2026-12",
+    nextMonthLabel: "دسمبر 2026",
+    existingArchive: saved,
+    now: NOW,
+  });
+
+  assert.equal(plan.blocked, false);
+  assert.equal(plan.archiveId, "2026-11");
+  assert.equal(plan.archiveRecord, saved);
+  assert.deepEqual(plan.oldIds, ["e1", "e2"]);
+  assert.equal(plan.carryAmount, 5000);
+  assert.equal(plan.openingEntry?.amount, 5000);
+  assert.equal(plan.openingEntry?.type, "jama");
+});

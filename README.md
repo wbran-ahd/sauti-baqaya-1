@@ -255,7 +255,7 @@ cp .env.example .env.local   # اختیاری
 | `npm run config:init` | `firebase-applet-config.json` تیار کرنا (secret، موجودہ فائل، یا مثال) |
 | `npm run serve:dist` | `dist` کو `firebase.json` کے اصل headers (CSP وغیرہ) کے ساتھ پیش کرنا (port 12001) |
 | `npm run lint` | `tsc --noEmit` + `eslint .` (TypeScript فائلیں [`eslint.config.mjs`](eslint.config.mjs) میں مستثنیٰ ہیں — وجہ نیچے [«ESLint کا دائرہ»](#eslint-scope) میں) |
-| `npm run test:unit` | **28** یونٹ/پراپرٹی ٹیسٹ فائلیں، **210** ٹیسٹ (ledger، rollover، backup، sync، guest migration، intelligence، entry draft، deployConfig، fast-check properties وغیرہ) |
+| `npm run test:unit` | **28** یونٹ/پراپرٹی ٹیسٹ فائلیں، **218** ٹیسٹ (ledger، rollover، backup، sync، guest migration، intelligence، entry draft، deployConfig، fast-check properties وغیرہ) |
 | `npm run test:coverage` | Node coverage + thresholds (lines 89، branches 78، functions 88) — CI کا لازمی یونٹ قدم |
 | `npm run test:e2e` | Playwright براؤزر ٹیسٹ (ممبر فلو، بیک اپ ریسٹور، اجازتیں اور رسائی کا خاتمہ) |
 | `npm run test:e2e:browserless` | Browserless managed browser پر Playwright (ٹوکن درکار) |
@@ -317,9 +317,9 @@ TypeScript کا احاطہ `tsc --noEmit` کرتا ہے (`tsconfig.json` میں 
 | گیٹ | کمانڈ | نتیجہ |
 | --- | --- | --- |
 | ٹائپ چیک | `npm run lint` | ✅ 0 غلطیاں |
-| یونٹ | `npm run test:unit` | ✅ 210/210 |
-| Coverage | `npm run test:coverage` | ✅ lines 90.50 / branches 80.11 / functions 89.63 (floors 89/78/88) |
-| Firestore rules | `npm run test:rules` (JDK 25+) | ✅ 61/61 |
+| یونٹ | `npm run test:unit` | ✅ 218/218 |
+| Coverage | `npm run test:coverage` | ✅ lines 90.82 / branches 81.06 / functions 90.07 (floors 89/78/88) |
+| Firestore rules | `npm run test:rules` (JDK 25+) | ✅ 62/62 |
 | E2E (Chromium) | `npm run test:e2e` | ✅ 27 passed / 1 skipped (a11y suite شامل؛ browserless token نہ ہو تو skip) |
 | رسائی (axe) | `npm run test:a11y` | ✅ 0 serious/critical (8 اسکین: home desktop/phone، جمع/خرچ/بقایا پینل، ممبران/آڈٹ/سنک موڈل) |
 | پروڈکشن بلڈ | `npm run build` | ✅ کامیاب (Vite کی chunk-size وارننگ برقرار؛ بجٹ کے اندر) |
