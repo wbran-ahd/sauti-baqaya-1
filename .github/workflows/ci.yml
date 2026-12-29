@@ -47,8 +47,10 @@ jobs:
       - name: Lint (tsc --noEmit + eslint)
         run: npm run lint
 
-      - name: Unit tests
-        run: npm run test:unit
+      - name: Unit tests (with coverage thresholds)
+        # Floor: lines 89 / branches 78 / functions 88 (measured 90.5 / 80.1 / 89.6).
+        # No include/exclude filters: every module the unit suite loads is counted.
+        run: npm run test:coverage
 
       - name: Build
         run: npm run build

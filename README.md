@@ -255,7 +255,8 @@ cp .env.example .env.local   # اختیاری
 | `npm run config:init` | `firebase-applet-config.json` تیار کرنا (secret، موجودہ فائل، یا مثال) |
 | `npm run serve:dist` | `dist` کو `firebase.json` کے اصل headers (CSP وغیرہ) کے ساتھ پیش کرنا (port 12001) |
 | `npm run lint` | `tsc --noEmit` + `eslint .` (TypeScript فائلیں [`eslint.config.mjs`](eslint.config.mjs) میں مستثنیٰ ہیں — وجہ نیچے [«ESLint کا دائرہ»](#eslint-scope) میں) |
-| `npm run test:unit` | **23** یونٹ ٹیسٹ فائلیں، **185** ٹیسٹ (ledger، rollover، backup، sync، guest migration، intelligence، entry draft، deployConfig وغیرہ) |
+| `npm run test:unit` | **28** یونٹ/پراپرٹی ٹیسٹ فائلیں، **210** ٹیسٹ (ledger، rollover، backup، sync، guest migration، intelligence، entry draft، deployConfig، fast-check properties وغیرہ) |
+| `npm run test:coverage` | Node coverage + thresholds (lines 89، branches 78، functions 88) — CI کا لازمی یونٹ قدم |
 | `npm run test:e2e` | Playwright براؤزر ٹیسٹ (ممبر فلو، بیک اپ ریسٹور، اجازتیں اور رسائی کا خاتمہ) |
 | `npm run test:e2e:browserless` | Browserless managed browser پر Playwright (ٹوکن درکار) |
 | `npm run test:a11y` | axe-core WCAG 2.1 A/AA اسکین — `serious`/`critical` پر fail، `moderate`/`minor` صرف لاگ |
@@ -302,6 +303,8 @@ TypeScript کا احاطہ `tsc --noEmit` کرتا ہے (`tsconfig.json` میں 
 ## 8. ٹیسٹنگ
 
 - **یونٹ:** `src/utils/*.test.ts` — منطق، رول اوور، بیک اپ، قطار، کیٹیگریز
+- **Property-based tests:** `src/utils/property*.test.ts` — `fast-check`، مقررہ seeds (ہر رن یکساں): amount parser (range، lakh/hazar composition، missing amount کبھی fabricate نہیں ہوتا)، CSV escaping/round-trip (quotes، `=+-@`، CR/LF)، rollover determinism/completeness/byte-boundary (899999 vs 900001)، month key/date boundaries، اور JSON backup export→import round-trip (100 محفوظ مہینے بھی شامل)
+- **Coverage:** `test:coverage` — Node built-in coverage؛ floors lines 89 / branches 78 / functions 88 (ماپا گیا 90.5 / 80.1 / 89.6)۔ کوئی include/exclude فلٹر نہیں — یونٹ سوٹ جو ماڈیول لوڈ کرتا ہے سب گنے جاتے ہیں؛ UI Playwright + axe سے ڈھکی ہوئی ہے
 - **ٹیسٹ fixtures:** `test/fixtures/` (`INITIAL_MEMBERS`، `INITIAL_ENTRIES`، `voiceTestSet`) — صرف ٹیسٹ استعمال کرتے ہیں، پروڈکشن bundle میں شامل نہیں ہوتے
 - **E2E:** `test/e2e/*.spec.ts` — Playwright، مقامی `chromium` project (`npm run dev -- --port 4173` خود اٹھتا ہے)
   - `member-permissions.spec.ts` — ممبر اجازتیں (`canAddKharcha`، `canUseVoice`، `canDownloadReport`، ترمیم/حذف) اور رسائی کا خاتمہ (revocation)
@@ -314,7 +317,8 @@ TypeScript کا احاطہ `tsc --noEmit` کرتا ہے (`tsconfig.json` میں 
 | گیٹ | کمانڈ | نتیجہ |
 | --- | --- | --- |
 | ٹائپ چیک | `npm run lint` | ✅ 0 غلطیاں |
-| یونٹ | `npm run test:unit` | ✅ 185/185 |
+| یونٹ | `npm run test:unit` | ✅ 210/210 |
+| Coverage | `npm run test:coverage` | ✅ lines 90.50 / branches 80.11 / functions 89.63 (floors 89/78/88) |
 | Firestore rules | `npm run test:rules` (JDK 25+) | ✅ 61/61 |
 | E2E (Chromium) | `npm run test:e2e` | ✅ 27 passed / 1 skipped (a11y suite شامل؛ browserless token نہ ہو تو skip) |
 | رسائی (axe) | `npm run test:a11y` | ✅ 0 serious/critical (8 اسکین: home desktop/phone، جمع/خرچ/بقایا پینل، ممبران/آڈٹ/سنک موڈل) |
@@ -325,7 +329,7 @@ TypeScript کا احاطہ `tsc --noEmit` کرتا ہے (`tsconfig.json` میں 
 
 | ورک فلو | کیا چلاتا ہے |
 | --- | --- |
-| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) — job «Lint, unit tests and build» | `npm run lint` (`tsc --noEmit`)، `npm run test:unit`، `npm run build` |
+| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) — job «Lint, unit tests and build» | `npm run lint` (`tsc --noEmit`)، `npm run test:coverage` (floors 89/78/88)، `npm run build` |
 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) — job «Accessibility (axe-core WCAG 2.1 A/AA)» | `npm run test:a11y` — serious/critical پر ناکام (merge-blocking) |
 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) — job «Firestore rules tests» | `npm run test:rules` (Firestore emulator + JDK 25) |
 | [`.github/workflows/e2e.yml`](.github/workflows/e2e.yml) | `npm run test:e2e` (Chromium) — ناکامی پر `test-results/` artifact اپلوڈ ہوتا ہے |
