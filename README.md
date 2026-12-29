@@ -477,6 +477,12 @@ invites/{inviteCode}                     # صرف exact-code get (list نہیں)
 
 ## 13. باقی کام (P2 / P3)
 
+### دستاویزات (Architecture & Ops)
+
+- [docs/adr/](docs/adr/) — فیصلوں کا ریکارڈ: [0001 quality gates & static analysis](docs/adr/0001-quality-gates-and-static-analysis.md)، [0002 resolved findings & Firebase invariants](docs/adr/0002-resolved-findings-and-firebase-invariants.md)
+- [docs/runbooks/](docs/runbooks/) — [release verification & rollback](docs/runbooks/release-verification-and-rollback.md)، [P0-2 App Check](docs/runbooks/p0-2-app-check-and-invite-abuse.md) (`PENDING_OWNER_ACTION`)، [P0-4 index IAM](docs/runbooks/p0-4-composite-index-iam-and-fallback-removal.md) (`PENDING_OWNER_ACTION`)
+- [`docs/fixed-issues.md`](docs/fixed-issues.md) — حل شدہ مسائل کی واحد سند؛ [`docs/security-audit-exceptions.md`](docs/security-audit-exceptions.md) — dev/build advisories کا ریکارڈ
+
 ### P2 — اگلی ترجیح
 
 - Firebase Console میں `apiKey` پر **HTTP referrer restriction** (localhost + `family-ai-management.web.app`)
