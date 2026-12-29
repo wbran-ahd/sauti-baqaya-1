@@ -684,7 +684,7 @@ export function LedgerDetailCard({
                       </span>
 
                       <div className="flex items-center gap-1.5">
-                        <span className="inline-flex items-center gap-1 text-slate-400">
+                        <span className="inline-flex items-center gap-1 text-slate-500">
                           <Clock className="w-3 h-3" />
                           {item.dateTime}
                         </span>

@@ -21,6 +21,7 @@
     "test": "npm run test:unit && npm run test:rules",
     "test:unit": "tsx --test \"src/**/*.test.ts\"",
     "test:e2e": "bash scripts/with-pwlibs.sh playwright test",
+    "test:a11y": "bash scripts/with-pwlibs.sh playwright test test/e2e/a11y.spec.ts --project=chromium",
     "test:e2e:browserless": "playwright test --project=browserless",
     "test:rules": "firebase emulators:exec --only firestore --project demo-sauti-baqaya \"tsx --test test/rules/firestore.rules.test.ts\"",
     "deploy:rules": "firebase deploy --only firestore:rules",
@@ -35,6 +36,7 @@
     "react-dom": "^19.0.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@firebase/rules-unit-testing": "^6.0.0",

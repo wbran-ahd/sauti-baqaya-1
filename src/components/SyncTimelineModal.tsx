@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { X, History, RefreshCw, Wifi, WifiOff } from "lucide-react";
 import {
   SyncHistoryEvent,
@@ -83,6 +83,9 @@ export function SyncTimelineModal({
   onRetry,
   onClose,
 }: SyncTimelineModalProps) {
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const previouslyFocusedRef = useRef<Element | null>(null);
+
   // Escape سے بند ہونا ضروری ہے: یہ پینل ہیڈر سے کھلتا ہے، صارف پھنسا نہ رہے۔
   useEffect(() => {
     if (!isOpen) return;
@@ -92,6 +95,21 @@ export function SyncTimelineModal({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, onClose]);
+
+  // WAI-ARIA dialog: focus into the panel on open, restore to the trigger on close.
+  useEffect(() => {
+    if (!isOpen) return;
+    previouslyFocusedRef.current = document.activeElement;
+    const timer = window.setTimeout(
+      () => closeButtonRef.current?.focus({ preventScroll: true }),
+      0
+    );
+    return () => {
+      window.clearTimeout(timer);
+      const previous = previouslyFocusedRef.current as HTMLElement | null;
+      previous?.focus?.({ preventScroll: true });
+    };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -123,6 +141,7 @@ export function SyncTimelineModal({
           </div>
           <button
             type="button"
+            ref={closeButtonRef}
             aria-label="سنک ٹائم لائن بند کریں"
             data-testid="sync-timeline-close"
             onClick={onClose}
