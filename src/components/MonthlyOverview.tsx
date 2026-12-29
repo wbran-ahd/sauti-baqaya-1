@@ -123,7 +123,6 @@ export function MonthlyOverview({
                 key={stat.key}
                 type="button"
                 onClick={() => onSelectTab(stat.key)}
-                aria-label={`${stat.label} کی تفصیل دیکھیں`}
                 className="group rounded-2xl bg-white border border-slate-200/80 hover:border-slate-300 px-2.5 py-3 text-right transition-all duration-200 hover:-translate-y-[1px] hover:shadow-[0_8px_20px_rgba(15,23,42,0.06)] cursor-pointer"
               >
                 <span className="block text-[11px] font-medium text-slate-500">
@@ -135,7 +134,7 @@ export function MonthlyOverview({
                 >
                   {formatPKR(stat.value)}
                 </span>
-                <span className="mt-1 inline-flex items-center gap-0.5 text-[10px] text-slate-400 group-hover:text-slate-600 transition-colors">
+                <span className="mt-1 inline-flex items-center gap-0.5 text-[10px] text-slate-500 group-hover:text-slate-700 transition-colors">
                   تفصیل
                   <ArrowLeft className="w-3 h-3" />
                 </span>
@@ -222,7 +221,7 @@ export function MonthlyOverview({
                       className={`sb-num text-[9px] leading-none ${
                         isToday
                           ? "font-bold text-slate-800"
-                          : "text-slate-400"
+                          : "text-slate-500"
                       }`}
                       dir="ltr"
                     >
@@ -232,7 +231,7 @@ export function MonthlyOverview({
                 );
               })}
             </div>
-            <p className="mt-2 text-[10px] text-slate-400">
+            <p className="mt-2 text-[10px] text-slate-500">
               آخری ستون آج کا خرچ ہے۔
             </p>
           </div>

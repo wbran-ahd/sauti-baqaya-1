@@ -1,12 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  INITIAL_ENTRIES,
-  INITIAL_MEMBERS,
   ArchivedMonth,
   MAX_ARCHIVED_MONTHS,
   buildLedgerBackupJson,
 } from "./ledger";
+import { INITIAL_ENTRIES, INITIAL_MEMBERS } from "../../test/fixtures/ledgerFixtures";
 import {
   MAX_ARCHIVE_RESTORE_ENTRIES,
   MAX_BACKUP_ARCHIVES,
@@ -581,4 +580,29 @@ test("write chunks never exceed Firestore's 500-write batch limit", () => {
     Array.from({ length: 1001 }, (_, index) => `extra-${index}`)
   );
   assert.ok(deleteChunks.every((chunk) => chunk.length <= MAX_BATCH_WRITES));
+});
+
+test("restored members always get a non-empty joinedAt for the rules", () => {
+  const backup = {
+    version: "1.0.0",
+    monthKey: "2026-12",
+    monthLabel: "دسمبر 2026",
+    monthlyBudget: 0,
+    entries: [
+      {
+        id: "e1",
+        type: "jama",
+        title: "تنخواہ",
+        amount: 5000,
+        memberName: "نبیل",
+        dateTime: "1 دسمبر",
+      },
+    ],
+    members: [{ id: "m1", name: "نبیل", role: "رکن", inviteCode: "SB-FAM-AAAABBBB" }],
+    archivedMonths: [],
+  };
+  const parsed = parseLedgerBackup(JSON.stringify(backup));
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  assert.equal(parsed.data.members[0].joinedAt, "شروع سے فعال");
 });

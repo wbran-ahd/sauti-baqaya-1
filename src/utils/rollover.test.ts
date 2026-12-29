@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { LedgerEntry, ArchivedMonth } from "./ledger";
 import {
   MAX_ARCHIVE_ENTRIES,
+  archiveEntriesByteSize,
   MonthlyRolloverIO,
   buildMonthlyRolloverPlan,
   performMonthlyArchiveAndRollover,
@@ -648,4 +649,92 @@ test("batch safety: idempotency key is stable per closing/next month pair", () =
     rolloverIdempotencyKey("2026-11", "2026-12"),
     rolloverIdempotencyKey("2026-11", "2027-01")
   );
+});
+
+test("archive size guard: a month that fits the count cap but not the 1 MiB doc limit is blocked", () => {
+  const longText = "ب".repeat(140);
+  const longNote = "ن".repeat(240);
+  const heavy = Array.from({ length: 900 }, (_, index) =>
+    entry({
+      id: `heavy-${index}`,
+      title: longText,
+      note: longNote,
+      memberName: "م".repeat(64),
+    })
+  );
+
+  const plan = buildMonthlyRolloverPlan({
+    entries: heavy,
+    closingMonthKey: "2026-11",
+    closingMonthLabel: "نومبر 2026",
+    nextMonthKey: "2026-12",
+    nextMonthLabel: "دسمبر 2026",
+    now: NOW,
+  });
+
+  assert.equal(plan.blocked, true);
+  assert.match(plan.blockedReason ?? "", /حجم/);
+  // Nothing is deleted or carried when the month is blocked.
+  assert.deepEqual(plan.oldIds, []);
+  assert.equal(plan.openingEntry, null);
+});
+
+test("archiveEntriesByteSize counts UTF-8 bytes, not UTF-16 code units", () => {
+  const urdu = [entry({ title: "ا".repeat(500) })];
+  const ascii = [entry({ title: "a".repeat(500) })];
+  const difference = archiveEntriesByteSize(urdu) - archiveEntriesByteSize(ascii);
+  // 500 Urdu characters cost 2 bytes each; the same ASCII text costs 1 byte.
+  assert.equal(difference, 500);
+});
+
+test("a normal month is not blocked by the size guard", () => {
+  const plan = buildMonthlyRolloverPlan({
+    entries: sampleEntries,
+    closingMonthKey: "2026-11",
+    closingMonthLabel: "نومبر 2026",
+    nextMonthKey: "2026-12",
+    nextMonthLabel: "دسمبر 2026",
+    now: NOW,
+  });
+  assert.equal(plan.blocked, false);
+  assert.equal(plan.archiveRecord.entriesCount, 2);
+});
+
+test("interrupted rollover reuses the saved archive and deletes only its leftovers", () => {
+  const saved: ArchivedMonth = {
+    id: "2026-11",
+    monthKey: "2026-11",
+    monthLabel: "نومبر 2026",
+    totalJama: 9000,
+    totalKharcha: 4000,
+    closingBaqi: 5000,
+    entriesCount: 2,
+    entries: [
+      { id: "e1", type: "jama", title: "تنخواہ", amount: 5000, memberName: "نبیل", dateTime: "x", createdAtMs: NOW },
+      { id: "e2", type: "jama", title: "اضافی", amount: 4000, memberName: "نبیل", dateTime: "x", createdAtMs: NOW },
+    ],
+    archivedAtMs: NOW,
+    archivedDateText: "x",
+  };
+  const plan = buildMonthlyRolloverPlan({
+    entries: [
+      entry({ id: "e1", type: "jama", amount: 5000 }),
+      entry({ id: "e2", type: "jama", amount: 4000 }),
+      entry({ id: "new-entry", type: "kharcha", amount: 100 }),
+    ],
+    closingMonthKey: "2026-11",
+    closingMonthLabel: "نومبر 2026",
+    nextMonthKey: "2026-12",
+    nextMonthLabel: "دسمبر 2026",
+    existingArchive: saved,
+    now: NOW,
+  });
+
+  assert.equal(plan.blocked, false);
+  assert.equal(plan.archiveId, "2026-11");
+  assert.equal(plan.archiveRecord, saved);
+  assert.deepEqual(plan.oldIds, ["e1", "e2"]);
+  assert.equal(plan.carryAmount, 5000);
+  assert.equal(plan.openingEntry?.amount, 5000);
+  assert.equal(plan.openingEntry?.type, "jama");
 });

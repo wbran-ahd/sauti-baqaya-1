@@ -47,7 +47,16 @@ service cloud.firestore {
     function hasActiveGrant(familyId) {
       return isVerified() &&
         exists(/databases/$(database)/documents/families/$(familyId)/grants/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/families/$(familyId)/grants/$(request.auth.uid)).data.active == true;
+        get(/databases/$(database)/documents/families/$(familyId)/grants/$(request.auth.uid)).data.active == true &&
+        // Revoking a member must not depend on the app completing a second
+        // write that flips the grant: if the member document is missing or
+        // inactive, the grant grants nothing.
+        exists(/databases/$(database)/documents/families/$(familyId)/members/$(grantMemberId(familyId))) &&
+        get(/databases/$(database)/documents/families/$(familyId)/members/$(grantMemberId(familyId))).data.active == true;
+    }
+
+    function grantMemberId(familyId) {
+      return get(/databases/$(database)/documents/families/$(familyId)/grants/$(request.auth.uid)).data.memberId;
     }
 
     function grantData(familyId) {
@@ -460,8 +469,11 @@ service cloud.firestore {
             isParentFamilyOwner(familyId) ||
             // ممبر صرف اپنے اندراج کے عمل ریکارڈ کر سکتا ہے — ممبر/بیک اپ/بجٹ
             // کے جعلی ریکارڈ نہیں بنا سکتا۔
+            // Members may audit only their own ledger writes. Voice/agent
+            // audit entries are owner-only so a read-only member cannot spam
+            // the owner's audit collection.
             (hasActiveGrant(familyId) &&
-              incoming().action in ['entry.create', 'entry.update', 'entry.delete', 'agent.preview', 'agent.confirm'])
+              incoming().action in ['entry.create', 'entry.update', 'entry.delete'])
           );
         // Append-only: کوئی ترمیم یا حذف نہیں۔
         allow update, delete: if false;

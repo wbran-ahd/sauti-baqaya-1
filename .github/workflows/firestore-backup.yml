@@ -1,0 +1,76 @@
+name: Firestore backup
+
+# روزانہ Firestore کا managed export GCS میں۔ یہ workflow opt-in ہے:
+# repository variable `FIREBASE_BACKUP_BUCKET` (مثلاً family-ai-backups)
+# سیٹ نہ ہو تو کچھ نہیں کرتا، صرف ایک notice دکھا کر ختم ہو جاتا ہے۔
+#
+# درکار:
+#   secrets.FIREBASE_SERVICE_ACCOUNT  — service account JSON
+#   vars.FIREBASE_BACKUP_BUCKET       — GCS bucket (بغیر gs://)
+#   vars.FIREBASE_BACKUP_PROJECT      — اختیاری (ڈیفالٹ family-ai-management)
+#
+# service account کو یہ اجازتیں چاہیے:
+#   - roles/datastore.importExportAdmin
+#   - roles/storage.objectAdmin (صرف اس bucket پر، storage.objectCreator کافی نہیں)
+#
+# retention کے لیے GCS bucket پر lifecycle rule لگائیں (مثلاً 30 دن بعد
+# delete) — یہ workflow پرانی فائلیں خود حذف نہیں کرتا تاکہ ڈیٹا غلطی سے
+# ضائع نہ ہو۔
+
+on:
+  schedule:
+    - cron: '15 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firestore-backup
+  cancel-in-progress: false
+
+jobs:
+  export:
+    name: Export Firestore to GCS
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check backup configuration
+        id: config
+        env:
+          BACKUP_BUCKET: ${{ vars.FIREBASE_BACKUP_BUCKET }}
+          SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$BACKUP_BUCKET" ]; then
+            echo "::notice title=Firestore backup skipped::FIREBASE_BACKUP_BUCKET variable set نہیں ہے۔"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          elif [ -z "$SERVICE_ACCOUNT" ]; then
+            echo "::notice title=Firestore backup skipped::FIREBASE_SERVICE_ACCOUNT secret set نہیں ہے۔"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Authenticate to Google Cloud
+        if: steps.config.outputs.enabled == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        if: steps.config.outputs.enabled == 'true'
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Export Firestore
+        if: steps.config.outputs.enabled == 'true'
+        env:
+          BACKUP_BUCKET: ${{ vars.FIREBASE_BACKUP_BUCKET }}
+          PROJECT_ID: ${{ vars.FIREBASE_BACKUP_PROJECT || 'family-ai-management' }}
+        run: |
+          set -euo pipefail
+          stamp="$(date -u +%Y-%m-%dT%H-%M-%SZ)"
+          destination="gs://${BACKUP_BUCKET}/firestore/${stamp}"
+          echo "Exporting Firestore to ${destination}"
+          gcloud firestore export "${destination}" \
+            --project "${PROJECT_ID}" \
+            --quiet
+          echo "Firestore export complete: \`${destination}\`" >> "$GITHUB_STEP_SUMMARY"

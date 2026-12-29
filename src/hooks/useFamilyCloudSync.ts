@@ -9,8 +9,11 @@ import {
   getDoc,
   query,
   where,
+  orderBy,
+  limit,
   serverTimestamp,
   writeBatch,
+  type Query,
 } from "firebase/firestore";
 import { db, IS_FIREBASE_CONFIGURED } from "../firebase";
 import {
@@ -29,8 +32,6 @@ import {
   ArchivedMonth,
   MAX_ARCHIVED_MONTHS,
   MemberPermissions,
-  ADMIN_PERMISSIONS,
-  DEFAULT_MEMBER_PERMISSIONS,
   normalizePermissions,
   getSystemCurrentMonthInfo,
 } from "../utils/ledger";
@@ -39,6 +40,12 @@ import {
   SyncOperationType,
   appendSyncHistory,
 } from "../utils/syncQueue";
+import { isMissingIndexError } from "../utils/firestoreErrors";
+import {
+  toArchivedMonth,
+  toFamilyMember,
+  toLedgerEntry,
+} from "../utils/firestoreDocs";
 
 /** سنک ٹائم لائن کی سخت حد — میموری میں بھی اور نظر آنے والی فہرست میں بھی۔ */
 const MAX_SYNC_HISTORY = 50;
@@ -190,15 +197,21 @@ export function useFamilyCloudSync(
       // members/invites/entries/archives would leave the parent "missing" and
       // make isParentFamilyOwner(...) reject the entire batch — which is why a
       // first sign-in with guest data could never sync.
-      await setDoc(familyDocRef, {
-        ownerUid: familyId,
-        activeMonthKey: payloads.family.activeMonthKey,
-        activeMonthLabel: payloads.family.activeMonthLabel,
-        ...(payloads.family.monthlyBudget > 0
-          ? { monthlyBudget: payloads.family.monthlyBudget }
-          : {}),
-        updatedAt: serverTimestamp(),
-      });
+      // merge: the family document may already exist (empty cloud + guest
+      // ledger); a plain setDoc there silently deleted its monthly budget.
+      await setDoc(
+        familyDocRef,
+        {
+          ownerUid: familyId,
+          activeMonthKey: payloads.family.activeMonthKey,
+          activeMonthLabel: payloads.family.activeMonthLabel,
+          ...(payloads.family.monthlyBudget > 0
+            ? { monthlyBudget: payloads.family.monthlyBudget }
+            : {}),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
       if (cancelled) return;
 
       // Per-collection rule timestamps are required (no extra fields allowed).
@@ -382,8 +395,7 @@ export function useFamilyCloudSync(
 
       const sortEntries = (list: LedgerEntry[]) => {
         list.sort(
-          (a: any, b: any) =>
-            (Number(b.createdAtMs) || 0) - (Number(a.createdAtMs) || 0)
+          (a, b) => (Number(b.createdAtMs) || 0) - (Number(a.createdAtMs) || 0)
         );
         return list;
       };
@@ -424,8 +436,8 @@ export function useFamilyCloudSync(
                 where("type", "==", entryType)
               ),
               (snapshot) => {
-                entriesByType[entryType] = snapshot.docs.map(
-                  (d: any) => ({ id: d.id, ...d.data() }) as LedgerEntry
+                entriesByType[entryType] = snapshot.docs.map((d) =>
+                  toLedgerEntry(d.id, d.data())
                 );
                 publishEntries();
               },
@@ -442,8 +454,8 @@ export function useFamilyCloudSync(
             (snapshot) => {
               setIsCloudEntriesReady(true);
               recordSyncSuccess("entries");
-              const liveList = snapshot.docs.map(
-                (d: any) => ({ id: d.id, ...d.data() }) as LedgerEntry
+              const liveList = snapshot.docs.map((d) =>
+                toLedgerEntry(d.id, d.data())
               );
               setEntries(sortEntries(liveList));
             },
@@ -463,19 +475,9 @@ export function useFamilyCloudSync(
           onSnapshot(
             query(membersCol, where("ownerUid", "==", familyId)),
             (snapshot) => {
-              const liveMembers = snapshot.docs.map((d: any) => {
-                const raw = d.data() as FamilyMember;
-                return {
-                  ...raw,
-                  id: d.id,
-                  permissions: normalizePermissions(
-                    raw.permissions,
-                    raw.role === "ایڈمن"
-                      ? ADMIN_PERMISSIONS
-                      : DEFAULT_MEMBER_PERMISSIONS
-                  ),
-                };
-              });
+              const liveMembers = snapshot.docs.map((d) =>
+                toFamilyMember(d.id, d.data())
+              );
               setMembers(liveMembers);
               recordSyncSuccess("members");
             },
@@ -499,21 +501,45 @@ export function useFamilyCloudSync(
         (activeMemberSession?.permissions?.canViewJama === true &&
           activeMemberSession?.permissions?.canViewKharcha === true);
       if (canReadArchives) {
-        unsubscribers.push(
+        // Each archive document embeds every entry of its month, so an
+        // unbounded listener re-downloaded the family's complete history on
+        // every app open. Only the newest months the UI can show are needed.
+        const limitedArchivesQuery = query(
+          archivesCol,
+          where("ownerUid", "==", familyId),
+          orderBy("archivedAtMs", "desc"),
+          limit(MAX_ARCHIVED_MONTHS)
+        );
+        const unlimitedArchivesQuery = query(
+          archivesCol,
+          where("ownerUid", "==", familyId)
+        );
+        let usedUnlimitedFallback = false;
+
+        const publishArchives = (
+          docs: ReadonlyArray<{ id: string; data: () => unknown }>
+        ) => {
+          const list = docs.map((d) => toArchivedMonth(d.id, d.data()));
+          list.sort(
+            (a, b) =>
+              (Number(b.archivedAtMs) || 0) - (Number(a.archivedAtMs) || 0)
+          );
+          setArchivedMonths(list.slice(0, MAX_ARCHIVED_MONTHS));
+          recordSyncSuccess("archives");
+        };
+
+        const subscribeArchives = (archivesQuery: Query): (() => void) =>
           onSnapshot(
-            query(archivesCol, where("ownerUid", "==", familyId)),
-            (snapshot) => {
-              const list = snapshot.docs.map(
-                (d: any) => ({ id: d.id, ...d.data() }) as ArchivedMonth
-              );
-              list.sort(
-                (a: any, b: any) =>
-                  (Number(b.archivedAtMs) || 0) - (Number(a.archivedAtMs) || 0)
-              );
-              setArchivedMonths(list.slice(0, MAX_ARCHIVED_MONTHS));
-              recordSyncSuccess("archives");
-            },
+            archivesQuery,
+            (snapshot) => publishArchives(snapshot.docs),
             (error) => {
+              // A freshly deployed composite index can still be building; fall
+              // back to the old unbounded read instead of dropping archives.
+              if (!usedUnlimitedFallback && isMissingIndexError(error)) {
+                usedUnlimitedFallback = true;
+                unsubscribers.push(subscribeArchives(unlimitedArchivesQuery));
+                return;
+              }
               if (!isCrossFamilyMember) {
                 reportFirestoreError(
                   error,
@@ -522,8 +548,9 @@ export function useFamilyCloudSync(
                 );
               }
             }
-          )
-        );
+          );
+
+        unsubscribers.push(subscribeArchives(limitedArchivesQuery));
       } else {
         setArchivedMonths([]);
       }

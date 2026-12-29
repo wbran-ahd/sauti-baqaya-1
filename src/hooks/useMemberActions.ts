@@ -89,6 +89,48 @@ export function useMemberActions({
   logAudit,
   enqueueSync,
 }: UseMemberActionsArgs) {
+  const ownerFamilyId = user?.uid || "";
+
+  /**
+   * Offline equivalents of writeInviteDoc/grants updates: the queue replays
+   * them, so a permission change or a new member made offline still reaches
+   * Firestore instead of leaving a stale invite/grant behind.
+   */
+  const queueInviteSync = (
+    operation: "create" | "update" | "delete",
+    member: FamilyMember
+  ) => {
+    if (!ownerFamilyId) return;
+    if (operation === "delete") {
+      enqueueSync("delete", "invites", member.inviteCode, {
+        inviteCode: member.inviteCode,
+      });
+      return;
+    }
+    enqueueSync(operation, "invites", member.inviteCode, {
+      inviteCode: member.inviteCode,
+      familyId: ownerFamilyId,
+      ownerUid: ownerFamilyId,
+      memberId: member.id,
+      memberName: member.name,
+      permissions: member.permissions,
+      active: member.active,
+    });
+  };
+
+  const queueGrantSync = (
+    memberId: string,
+    fields: { permissions?: MemberPermissions; active?: boolean }
+  ) => {
+    if (!ownerFamilyId) return;
+    enqueueSync("update", "grants", memberId, { memberId, ...fields });
+  };
+
+  const queueGrantDelete = (memberId: string) => {
+    if (!ownerFamilyId) return;
+    enqueueSync("delete", "grants", memberId, { memberId });
+  };
+
   const handleAddFamilyMember = async (e: FormEvent) => {
     e.preventDefault();
     const cleanName = sanitizeText(newMemberName, 40);
@@ -137,6 +179,7 @@ export function useMemberActions({
     } else {
       setMembers((prev) => [...prev, created]);
       enqueueSync("create", "members", created.id, created);
+      queueInviteSync("create", created);
       logAudit("member.add", created.name, created.id);
     }
 
@@ -191,6 +234,8 @@ export function useMemberActions({
         )
       );
       enqueueSync("update", "members", member.id, { permissions: safePerms });
+      queueInviteSync("update", { ...member, permissions: safePerms });
+      queueGrantSync(member.id, { permissions: safePerms });
     }
 
     logAudit("member.update-permissions", member.name);
@@ -251,12 +296,26 @@ export function useMemberActions({
         return;
       }
     } else {
+      const nextInviteCode = nextActive
+        ? member.inviteCode
+        : createInviteCode();
+      const rotated: FamilyMember = {
+        ...member,
+        active: nextActive,
+        inviteCode: nextInviteCode,
+      };
       setMembers((prev) =>
-        prev.map((m) =>
-          m.id === member.id ? { ...m, active: nextActive } : m
-        )
+        prev.map((m) => (m.id === member.id ? rotated : m))
       );
-      enqueueSync("update", "members", member.id, { active: nextActive });
+      enqueueSync("update", "members", member.id, {
+        active: nextActive,
+        inviteCode: nextInviteCode,
+      });
+      queueInviteSync(nextActive ? "update" : "create", rotated);
+      if (!nextActive && nextInviteCode !== member.inviteCode) {
+        queueInviteSync("delete", member);
+      }
+      queueGrantSync(member.id, { active: nextActive });
     }
 
     logAudit("member.toggle-active", member.name, nextActive ? "فعال" : "معطل");
@@ -306,6 +365,8 @@ export function useMemberActions({
     } else {
       setMembers((prev) => prev.filter((m) => m.id !== member.id));
       enqueueSync("delete", "members", member.id, { id: member.id });
+      queueInviteSync("delete", member);
+      queueGrantDelete(member.id);
     }
 
     if (selectedQrMember && selectedQrMember.id === member.id) {

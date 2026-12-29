@@ -7,7 +7,7 @@
 
 مشترکہ فیملی کھاتہ (جمع / خرچ / بقایا) کے لیے اردو‑فرسٹ PWA — آواز سے اندراج، دستی اندراج، فیملی ممبران و اختیارات، QR رسائی، ماہانہ آرکائیو اور Firebase پر ریئل ٹائم کلاؤڈ سنک۔
 
-> **نوٹ:** ایپ میں کوئی LLM/Gemini API استعمال نہیں ہوتی اور نہ کوئی API key درکار ہے۔ آواز سے اندراج براؤزر کی `SpeechRecognition` اور مقامی اردو نمبر/کیٹیگری پارسر (`src/utils/ledger.ts`) سے ہوتا ہے۔
+> **نوٹ:** ایپ میں کوئی LLM/Gemini API استعمال نہیں ہوتی اور نہ کوئی API key درکار ہے۔ آواز سے اندراج براؤزر کی `SpeechRecognition` اور مقامی اردو نمبر/کیٹیگری پارسر ([`src/utils/ledger.ts`](src/utils/ledger.ts)) سے ہوتا ہے۔
 
 ---
 
@@ -26,7 +26,7 @@
 
 | فیچر | تفصیل |
 | --- | --- |
-| **آواز سے اندراج** | اردو `SpeechRecognition` + مقامی پارسر (نام، رقم، قسم، کیٹیگری، تاریخ)۔ مائیک کی ناکامی پر واضح اردو وجہ (`src/utils/microphone.ts`) |
+| **آواز سے اندراج** | اردو `SpeechRecognition` + مقامی پارسر (نام، رقم، قسم، کیٹیگری، تاریخ)۔ مائیک کی ناکامی پر واضح اردو وجہ ([`src/utils/microphone.ts`](src/utils/microphone.ts)) |
 | **دستی اندراج** | رقم، قسم (جمع/خرچ)، ممبر، نوٹ اور تاریخ کے ساتھ مکمل فارم |
 | **فیملی ممبران و اجازتیں** | `canAddJama`، `canAddKharcha`، `canEditEntries`، `canDeleteEntries` — ایڈمن فوری طور پر تبدیل/منسوخ کر سکتا ہے |
 | **QR رسائی** | ممبر کے لیے QR کوڈ (`qrcode`) اور اسکین (`jsqr`) — QR منسوخ کرنے پر رسائی فوراً بند |
@@ -38,15 +38,15 @@
 | **بیک اپ / ریسٹور** | JSON بیک اپ ڈاؤن لوڈ، پریویو کے ساتھ بحالی (5 MB حد) |
 | **رپورٹ و شیئرنگ** | ماہانہ رپورٹ ٹیکسٹ، واٹس ایپ شیئر لنک، ڈاؤن لوڈ |
 | **PWA** | آف لائن کیش، انسٹال ایبل، اردو RTL manifest |
-| **ذہانت کے مددگار** | سمارٹ کیٹیگریز، ڈپلیکیٹ اندراج کی نشاندہی، اخراجات کی تجاویز، نیت/کانٹیکسٹ روٹر |
-| **مہمان → کلاؤڈ مائیگریشن** | سائن اِن سے پہلے کے اندراج ضائع نہیں ہوتے: ایک بار batch میں (rules-validated) کلاؤڈ پر منتقل ہو جاتے ہیں (`src/utils/guestMigration.ts`) |
+| **سمارٹ مددگار** | سمارٹ کیٹیگریز، ڈپلیکیٹ اندراج کی نشاندہی، اخراجات کی تجاویز، نیت/کانٹیکسٹ روٹر |
+| **مہمان → کلاؤڈ مائیگریشن** | سائن اِن سے پہلے کے اندراج ضائع نہیں ہوتے: ایک بار batch میں (rules-validated) کلاؤڈ پر منتقل ہو جاتے ہیں ([`src/utils/guestMigration.ts`](src/utils/guestMigration.ts)) |
 
 ---
 
 ## 3. ٹیکنالوجی اسٹیک
 
-- **React 19** + **TypeScript 5.x** (`strict`)
-- **Vite 6.x** + `@vitejs/plugin-react`
+- **React 19** + **TypeScript 7** (native compiler، `strict`)
+- **Vite 8** + `@vitejs/plugin-react`
 - **Tailwind CSS v4** (`@tailwindcss/vite`)
 - **Firebase 13** — Google Auth + Cloud Firestore (named database، persistent local cache)
 - **vite-plugin-pwa 2** — Workbox، autoUpdate، آف لائن شیلف
@@ -60,7 +60,7 @@
 
 ## 4. فولڈر اور فائل اسٹرکچر
 
-```
+```text
 .
 ├─ index.html                     # RTL ڈاکیومنٹ، فونٹس (Noto Naskh/Sans Arabic)، meta
 ├─ vite.config.ts                 # base path، PWA manifest، vendor chunking
@@ -70,7 +70,8 @@
 ├─ firebase-applet-config.example.json  # web config کا نمونہ (placeholder) — گٹ میں محفوظ
 ├─ firebase-applet-config.json    # اصل web config (git-ignored، مقامی/CI میں بنتا ہے)
 ├─ firebase-blueprint.json        # Firestore schemas
-├─ firestore.rules               # سیکیورٹی رولز
+├─ firestore.rules                # سیکیورٹی رولز
+├─ firestore.indexes.json         # composite indexes (archives)
 ├─ security_spec.md               # سیکیورٹی spec + "dirty dozen" payloads
 ├─ metadata.json                  # ایپ میٹاڈیٹا (mic/camera اجازتیں)
 ├─ .nvmrc                         # Node 24 (CI اور مقامی ترتیب)
@@ -123,6 +124,8 @@
 │     ├─ microphone.ts            # mic ایرر میپنگ + تشخیص
 │     ├─ featureFlags.ts
 │     ├─ intelligence.ts / intelligenceRuntime.ts / intentRouter.ts
+│     ├─ firestoreDocs.ts         # Firestore ڈاکیومنٹس کے typed parsers
+│     ├─ firestoreErrors.ts       # Firestore error classification helpers
 │     ├─ smartCategories.ts / duplicateCheck.ts / spendingSuggestions.ts
 │     └─ transcriptionHub.ts
 ├─ test/
@@ -132,7 +135,8 @@
    ├─ ci.yml                      # PR: tsc، یونٹ ٹیسٹ، build
    ├─ e2e.yml                     # PR: Playwright (chromium)
    ├─ deploy-firebase-hosting.yml # main push: Firebase Hosting
-   └─ deploy-rules.yml            # main push: Firestore rules
+   ├─ deploy-rules.yml            # main push: Firestore rules (+ indexes، اجازت ہو تو)
+   └─ firestore-backup.yml        # روزانہ Firestore بیک اپ (opt-in)
 ```
 
 ---
@@ -140,7 +144,7 @@
 ## 5. انسٹالیشن، سیٹ اپ اور چلانا
 
 ```bash
-# 1) ڈیپینڈنسیز
+# 1) ڈیپنڈنسیز
 npm ci
 
 # 2) Firebase web config (اصل keys کے بغیر ایپ «لوکل محفوظ» موڈ میں چلتی ہے)
@@ -158,29 +162,29 @@ npm run preview          # سادہ vite preview
 npm run serve:dist       # اصل Firebase Hosting headers (CSP وغیرہ) کے ساتھ، port 12001
 ```
 
-- Node **24** مطلوب ہے۔ ریپو میں `.nvmrc` موجود ہے: `nvm use` (یا `nvm install` پھر `nvm use`)۔
+- Node **24** مطلوب ہے۔ ریپو میں [`.nvmrc`](.nvmrc) موجود ہے: `nvm use` (یا `nvm install` پھر `nvm use`)۔
 - CI (تمام ورک فلو) بھی وہی ورژن `.nvmrc` سے لیتا ہے، تاکہ مقامی اور CI ماحول ایک جیسے رہیں۔
 - `npm install` کی بجائے `npm ci` ترجیحی ہے تاکہ `package-lock.json` برقرار رہے۔
 
 ### Firebase کنفیگریشن
 
-- پروجیکٹ: **`family-ai-management`** (`.firebaserc` میں ڈیفالٹ)، Firestore ڈیٹا بیس: **`(default)`**۔
+- پروجیکٹ: **`family-ai-management`** ([`.firebaserc`](.firebaserc) میں ڈیفالٹ)، Firestore ڈیٹا بیس: **`(default)`**۔
 - ایپ، Firestore rules اور Hosting — تینوں اسی ایک پروجیکٹ پر ہیں۔
 
 **اصل keys گٹ میں نہیں جاتیں۔** `firebase-applet-config.json` `.gitignore` میں ہے؛ ریپو میں صرف
-`firebase-applet-config.example.json` (placeholder) محفوظ ہے۔ config تین طریقوں سے بنتی ہے:
+[`firebase-applet-config.example.json`](firebase-applet-config.example.json) (placeholder) محفوظ ہے۔ config تین طریقوں سے بنتی ہے:
 
 | صورت | طریقہ |
 | --- | --- |
 | مقامی ڈویلپمنٹ (بغیر cloud) | `npm run config:init` — مثال سے placeholder بن جاتی ہے، ایپ «لوکل محفوظ» موڈ میں چلتی ہے |
 | مقامی ڈویلپمنٹ (cloud کے ساتھ) | `FIREBASE_WEB_CONFIG='{"apiKey":"…","projectId":"…","appId":"…","authDomain":"…"}' npm run config:init` |
-| CI / Hosting deploy | GitHub secret `FIREBASE_WEB_CONFIG` → `scripts/write-firebase-web-config.mjs` (placeholder یا خراب JSON مسترد) |
+| CI / Hosting deploy | GitHub secret `FIREBASE_WEB_CONFIG` → [`scripts/write-firebase-web-config.mjs`](scripts/write-firebase-web-config.mjs) (placeholder یا خراب JSON مسترد) |
 
 > `config:init` موجودہ فائل کو کبھی نہیں مٹاتا، اس لیے آپ کی مقامی keys محفوظ رہتی ہیں۔
 
 ### سخت CSP اور سیکیورٹی headers (Firebase Hosting)
 
-`firebase.json` میں ہر response پر یہ headers لگتے ہیں (اور `npm run serve:dist` مقامی طور پر انہی کو نافذ کرتا ہے):
+[`firebase.json`](firebase.json) میں ہر response پر یہ headers لگتے ہیں (اور `npm run serve:dist` مقامی طور پر انہی کو نافذ کرتا ہے):
 
 - `Content-Security-Policy`: `default-src 'self'` کے ساتھ صرف ضروری اجازتیں —
   `connect-src` میں `https://*.googleapis.com`، `https://firestore.googleapis.com`، `wss://firestore.googleapis.com`،
@@ -191,7 +195,7 @@ npm run serve:dist       # اصل Firebase Hosting headers (CSP وغیرہ) کے
 - `Permissions-Policy`: مائیک اور کیمرہ صرف اپنی ایپ کے لیے (`camera=(self), microphone=(self)`)، باقی بند۔
 - `Cross-Origin-Opener-Policy: same-origin-allow-popups` — Google سائن اِن پاپ اپ کے لیے ضروری۔
 
-CSP کی درستی `src/utils/deployConfig.test.ts` سے ٹیسٹ ہوتی ہے (کوئی بھی اہم origin ہٹنے پر ٹیسٹ فیل ہوگا)۔
+CSP کی درستی [`src/utils/deployConfig.test.ts`](src/utils/deployConfig.test.ts) سے ٹیسٹ ہوتی ہے (کوئی بھی اہم origin ہٹنے پر ٹیسٹ فیل ہوگا)۔
 
 ### Firebase Console — دستی چیک لسٹ (ایک بار)
 
@@ -201,7 +205,7 @@ CSP کی درستی `src/utils/deployConfig.test.ts` سے ٹیسٹ ہوتی ہے
 3. **Firestore**: `(default)` ڈیٹا بیس موجود ہو۔
 4. **Rules**: `npm run deploy:rules` (یا `firebase deploy --only firestore:rules`)۔
 5. **Hosting**: `npm run build && firebase deploy --only hosting` — یا `main` پر push، جو
-   `.github/workflows/deploy-firebase-hosting.yml` سے خود ڈپلائے ہوتا ہے۔
+   [`.github/workflows/deploy-firebase-hosting.yml`](.github/workflows/deploy-firebase-hosting.yml) سے خود ڈپلائے ہوتا ہے۔
 6. اختیاری: Google Cloud Console میں `apiKey` پر HTTP referrer restriction لگائیں۔
 
 ### ایک بار کا ڈیٹا مائیگریشن (پرانے پروجیکٹ سے)
@@ -244,20 +248,44 @@ cp .env.example .env.local   # اختیاری
 | سکرپٹ | کام |
 | --- | --- |
 | `npm run dev` | Vite ڈیو سرور (0.0.0.0:3000) |
-| `npm run build` | پروڈکشن بلڈ (`dist`، base path `/`) |
+| `npm run build` | پروڈکشن بلڈ (`dist`، base path `/`) — آخر میں bundle بجٹ گیٹ بھی چلاتا ہے اور حد بڑھنے پر fail ہوتا ہے |
+| `npm run budget` | موجودہ `dist` پر bundle بجٹ گیٹ (`scripts/check-bundle-budget.mjs`) — دوبارہ بلڈ کے بغیر |
 | `npm run preview` | بلڈ شدہ ایپ کا مقامی پریویو |
 | `npm run clean` | `dist` اور `server.js` ہٹانا |
 | `npm run config:init` | `firebase-applet-config.json` تیار کرنا (secret، موجودہ فائل، یا مثال) |
 | `npm run serve:dist` | `dist` کو `firebase.json` کے اصل headers (CSP وغیرہ) کے ساتھ پیش کرنا (port 12001) |
-| `npm run lint` | `tsc --noEmit` + `eslint .` (TypeScript فائلیں `eslint.config.mjs` میں مستثنیٰ ہیں — وجہ نیچے «ESLint کا دائرہ» میں) |
-| `npm run test:unit` | **21** یونٹ ٹیسٹ فائلیں، **161** ٹیسٹ (ledger، rollover، backup، sync، guest migration، intelligence، entry draft، deployConfig وغیرہ) |
+| `npm run lint` | `tsc --noEmit` + `eslint .` (TypeScript فائلیں [`eslint.config.mjs`](eslint.config.mjs) میں مستثنیٰ ہیں — وجہ نیچے [«ESLint کا دائرہ»](#eslint-scope) میں) |
+| `npm run test:unit` | **28** یونٹ/پراپرٹی ٹیسٹ فائلیں، **218** ٹیسٹ (ledger، rollover، backup، sync، guest migration، intelligence، entry draft، deployConfig، fast-check properties وغیرہ) |
+| `npm run test:coverage` | Node coverage + thresholds (lines 89، branches 78، functions 88) — CI کا لازمی یونٹ قدم |
 | `npm run test:e2e` | Playwright براؤزر ٹیسٹ (ممبر فلو، بیک اپ ریسٹور، اجازتیں اور رسائی کا خاتمہ) |
 | `npm run test:e2e:browserless` | Browserless managed browser پر Playwright (ٹوکن درکار) |
+| `npm run test:a11y` | axe-core WCAG 2.1 A/AA اسکین — `serious`/`critical` پر fail، `moderate`/`minor` صرف لاگ |
 | `npm run test:rules` | Firestore rules ٹیسٹ (emulator + JDK 25+) |
 | `npm test` | `test:unit` + `test:rules` |
 | `npm run deploy:rules` | `firestore.rules` کو named database پر ڈیپلائے |
 
 **نوٹ:** `test:rules` کے لیے **JDK 25+** درکار ہے (Firestore emulator کی شرط)۔ اگر Java نہ ہو تو یہ صرف ماحول کی کمی ہے، ایپ کی خرابی نہیں — CI میں Java 25 سیٹ اپ ہوتا ہے۔
+
+**نوٹ (ڈیو سرور lock):** Vite 8.4+ `node_modules/.vite/lock/` میں lock لکھتا ہے اور اگلا dev server شروع نہیں ہونے دیتا۔ سرور اگر بغیر SIGTERM بند ہو (Playwright کا webServer، IDE کا stop button) تو فائل رہ جاتی ہے اور `npm run dev` `vite:command-lock` پر رک جاتا ہے؛ `predev` ہک ([`scripts/clean-stale-vite-lock.mjs`](scripts/clean-stale-vite-lock.mjs)) مردہ یا zombie PID کی lock خود صاف کرتا ہے، اور E2E کا webServer `--bypass-lock` کے ساتھ چلتا ہے۔
+
+**نوٹ (emulator یتیم ہو جائے تو):** اگر `test:rules` «Could not start Firestore Emulator, port taken» دے تو کوئی پرانا emulator عمل ابھی زندہ ہے — `pkill -f 'cloud-firestore-emulator.*\.jar'` چلا کر دوبارہ کوشش کریں (CI پر ہر job نیا ماحول ہونے کی وجہ سے یہ مسئلہ نہیں آتا)۔
+
+<a id="bundle-budget"></a>
+
+### Bundle بجٹ — خاموش اضافے کو روکنے والا گیٹ
+
+`npm run build` کے آخر میں [`scripts/check-bundle-budget.mjs`](scripts/check-bundle-budget.mjs) چلتا ہے اور `dist/` میں پیدا شدہ فائلوں کے سائز جانچتا ہے۔ کوئی بھی حد بڑھے تو command غیر صفر کوڈ کے ساتھ fail ہوتی ہے، اس لیے CI (`ci.yml`) اور hosting deploy دونوں رک جاتے ہیں۔
+
+| پیمانہ | حد | baseline (2026-12-29) |
+| --- | --- | --- |
+| entry `index-*.js` (minified، kB=1000 bytes) | ≤ 215 kB | 204.6 kB |
+| `vendor-firebase-*.js` | ≤ 760 kB | 720.7 kB |
+| سب سے بڑی خام `.css` فائل | ≤ 55 kB | 47.8 kB |
+| precache اندراجات (`dist/sw.js`) | ≤ 32 | 29 |
+
+حد عبور ہو تو چنک توڑیں یا size کم کریں — حد بڑھانا صرف ریکارڈ شدہ استثنا کے ساتھ۔ عارضی جانچ کے لیے `BUDGET_MAX_INDEX_KB`، `BUDGET_MAX_VENDOR_FIREBASE_KB`، `BUDGET_MAX_CSS_KB` اور `BUDGET_MAX_PRECACHE` ماحولیاتی متغیرات سے حد بدلی جا سکتی ہے (مثلاً `BUDGET_MAX_INDEX_KB=1 node scripts/check-bundle-budget.mjs` ناکامی دکھاتا ہے)۔
+
+<a id="eslint-scope"></a>
 
 ### ESLint کا دائرہ — TypeScript فائلیں کیوں شامل نہیں؟
 
@@ -275,8 +303,12 @@ TypeScript کا احاطہ `tsc --noEmit` کرتا ہے (`tsconfig.json` میں 
 ## 8. ٹیسٹنگ
 
 - **یونٹ:** `src/utils/*.test.ts` — منطق، رول اوور، بیک اپ، قطار، کیٹیگریز
+- **Property-based tests:** `src/utils/property*.test.ts` — `fast-check`، مقررہ seeds (ہر رن یکساں): amount parser (range، lakh/hazar composition، missing amount کبھی fabricate نہیں ہوتا)، CSV escaping/round-trip (quotes، `=+-@`، CR/LF)، rollover determinism/completeness/byte-boundary (899999 vs 900001)، month key/date boundaries، اور JSON backup export→import round-trip (100 محفوظ مہینے بھی شامل)
+- **Coverage:** `test:coverage` — Node built-in coverage؛ floors lines 89 / branches 78 / functions 88 (ماپا گیا 90.5 / 80.1 / 89.6)۔ کوئی include/exclude فلٹر نہیں — یونٹ سوٹ جو ماڈیول لوڈ کرتا ہے سب گنے جاتے ہیں؛ UI Playwright + axe سے ڈھکی ہوئی ہے
+- **ٹیسٹ fixtures:** `test/fixtures/` (`INITIAL_MEMBERS`، `INITIAL_ENTRIES`، `voiceTestSet`) — صرف ٹیسٹ استعمال کرتے ہیں، پروڈکشن bundle میں شامل نہیں ہوتے
 - **E2E:** `test/e2e/*.spec.ts` — Playwright، مقامی `chromium` project (`npm run dev -- --port 4173` خود اٹھتا ہے)
   - `member-permissions.spec.ts` — ممبر اجازتیں (`canAddKharcha`، `canUseVoice`، `canDownloadReport`، ترمیم/حذف) اور رسائی کا خاتمہ (revocation)
+- **رسائی (a11y):** `test/e2e/a11y.spec.ts` — axe-core، WCAG 2.1 Level A/AA (`wcag2a`، `wcag2aa`، `wcag21a`، `wcag21aa`)۔ home (desktop/phone)، جمع/خرچ/بقایا پینل، ممبران/آڈٹ/سنک موڈل اسکین ہوتے ہیں؛ RTL (`dir=rtl`، `lang=ur`) اور کی بورڈ فوکس (موڈل میں فوکس، Escape، واپسی) الگ سے جانچی جاتی ہے۔ `serious`/`critical` پر ناکام، `moderate`/`minor` صرف لاگ
 - **Rules:** `test/rules/firestore.rules.test.ts` — emulator پر "dirty dozen" payloads
 - **Browserless (اختیاری):** `test/e2e/browserless.spec.ts` — `BROWSERLESS_TOKEN` نہ ہو تو خود skip
 
@@ -285,25 +317,29 @@ TypeScript کا احاطہ `tsc --noEmit` کرتا ہے (`tsconfig.json` میں 
 | گیٹ | کمانڈ | نتیجہ |
 | --- | --- | --- |
 | ٹائپ چیک | `npm run lint` | ✅ 0 غلطیاں |
-| یونٹ | `npm run test:unit` | ✅ 161/161 |
-| Firestore rules | `npm run test:rules` (JDK 25+) | ✅ 56/56 |
-| E2E (Chromium) | `npm run test:e2e` | ✅ 13/13 (browserless spec skips without a token) |
-| پروڈکشن بلڈ | `npm run build` | ✅ 0 وارننگ/ایرر |
+| یونٹ | `npm run test:unit` | ✅ 218/218 |
+| Coverage | `npm run test:coverage` | ✅ lines 90.82 / branches 81.06 / functions 90.07 (floors 89/78/88) |
+| Firestore rules | `npm run test:rules` (JDK 25+) | ✅ 62/62 |
+| E2E (Chromium) | `npm run test:e2e` | ✅ 27 passed / 1 skipped (a11y suite شامل؛ browserless token نہ ہو تو skip) |
+| رسائی (axe) | `npm run test:a11y` | ✅ 0 serious/critical (8 اسکین: home desktop/phone، جمع/خرچ/بقایا پینل، ممبران/آڈٹ/سنک موڈل) |
+| پروڈکشن بلڈ | `npm run build` | ✅ کامیاب (Vite کی chunk-size وارننگ برقرار؛ بجٹ کے اندر) |
+| Bundle بجٹ | `npm run budget` | ✅ index 204.8/215، vendor-firebase 720.7/760، css 47.8/55، precache 29/32 (kB) |
 
 ### CI چیکس (ہر pull request پر)
 
 | ورک فلو | کیا چلاتا ہے |
 | --- | --- |
-| `.github/workflows/ci.yml` — job «Lint, unit tests and build» | `npm run lint` (`tsc --noEmit`)، `npm run test:unit`، `npm run build` |
-| `.github/workflows/ci.yml` — job «Firestore rules tests» | `npm run test:rules` (Firestore emulator + JDK 25) |
-| `.github/workflows/e2e.yml` | `npm run test:e2e` (Chromium) — ناکامی پر `test-results/` artifact اپلوڈ ہوتا ہے |
+| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) — job «Lint, unit tests and build» | `npm run lint` (`tsc --noEmit`)، `npm run test:coverage` (floors 89/78/88)، `npm run build` |
+| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) — job «Accessibility (axe-core WCAG 2.1 A/AA)» | `npm run test:a11y` — serious/critical پر ناکام (merge-blocking) |
+| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) — job «Firestore rules tests» | `npm run test:rules` (Firestore emulator + JDK 25) |
+| [`.github/workflows/e2e.yml`](.github/workflows/e2e.yml) | `npm run test:e2e` (Chromium) — ناکامی پر `test-results/` artifact اپلوڈ ہوتا ہے |
 
 - `ci.yml` اور `e2e.yml` میں بلڈ سے پہلے `npm run config:init` چلتا ہے — اصل Firebase keys گٹ میں نہ ہونے کے باوجود بلڈ reproducible رہتا ہے (placeholder = لوکل موڈ)۔
 - یہ ورک فلو ہر `pull_request` پر خود چلتے ہیں اور Actions سے دستی (`workflow_dispatch`) بھی چلائے جا سکتے ہیں۔
 - کوئی secret درکار نہیں؛ Node ورژن `.nvmrc` (24) سے آتا ہے۔
 - Node 24 پر `npm ci` بغیر `EBADENGINE` وارننگ کے مکمل ہوتا ہے۔
 - `npm run test:rules` PR CI میں شامل ہے؛ ریپو میں JDK نہ ہو تو یہ مقامی طور پر نہیں چلے گا، مگر CI میں ہر PR پر چلتا ہے۔
-- `.github/workflows/deploy-rules.yml` میں «Firestore rules tests» job ڈیپلو سے **پہلے** چلتا ہے؛ ناکام ہونے پر rules ڈیپلائے نہیں ہوتے۔
+- [`.github/workflows/deploy-rules.yml`](.github/workflows/deploy-rules.yml) میں «Firestore rules tests» job ڈیپلو سے **پہلے** چلتا ہے؛ ناکام ہونے پر rules ڈیپلائے نہیں ہوتے۔
 
 ### `main` پر branch protection (required status checks)
 
@@ -315,17 +351,21 @@ TypeScript کا احاطہ `tsc --noEmit` کرتا ہے (`tsconfig.json` میں 
 
 مزید: force push اور deletion بند ہیں، conversation resolution لازمی ہے، اور admins بھی ان rules کے پابند ہیں۔
 
-- E2E specs: `member-flow.spec.ts`، `member-permissions.spec.ts`، `backup-restore.spec.ts`، `pwa-draft.spec.ts` (PWA update کے دوران unsaved draft کی حفاظت)۔
-- Unit: `src/utils/entryDraft.test.ts` (entry draft کا localStorage round-trip)۔
+- رسائی (a11y) گیٹ **پہلے ہی merge-blocking** ہے: لازمی job «Playwright (chromium)» `npm run test:e2e` چلاتا ہے جس میں `a11y.spec.ts` شامل ہے، سو serious/critical WCAG خلاف ورزی PR کو ناکام کرتی ہے۔ اضافی واضح رپورٹنگ کے لیے `ci.yml` کا مخصوص job «Accessibility (axe-core WCAG 2.1 A/AA)» بھی چلتا ہے۔ (اختیاری: مالک اس job کو بھی branch protection کی required list میں شامل کر سکتا ہے۔)
+
+### دیگر ٹیسٹ فائلز
+
+- E2E specs: [`member-flow.spec.ts`](test/e2e/member-flow.spec.ts)، [`member-permissions.spec.ts`](test/e2e/member-permissions.spec.ts)، [`backup-restore.spec.ts`](test/e2e/backup-restore.spec.ts)، [`pwa-draft.spec.ts`](test/e2e/pwa-draft.spec.ts) (PWA update کے دوران unsaved draft کی حفاظت)۔
+- Unit: [`src/utils/entryDraft.test.ts`](src/utils/entryDraft.test.ts) (entry draft کا localStorage round-trip)۔
 
 ---
 
 ## 9. Firebase Hosting ڈیپلائے
 
-`.github/workflows/deploy-firebase-hosting.yml` ہر `main` push پر چلتا ہے (اور Actions سے دستی بھی، `workflow_dispatch`):
+[`.github/workflows/deploy-firebase-hosting.yml`](.github/workflows/deploy-firebase-hosting.yml) ہر `main` push پر چلتا ہے (اور Actions سے دستی بھی، `workflow_dispatch`):
 
 1. `npm ci`
-2. `node scripts/write-firebase-web-config.mjs` — `FIREBASE_WEB_CONFIG` secret سے اصل config لکھی جاتی ہے
+2. [`scripts/write-firebase-web-config.mjs`](scripts/write-firebase-web-config.mjs) — `FIREBASE_WEB_CONFIG` secret سے اصل config لکھی جاتی ہے
    (secret نہ ہو یا placeholder ہو تو job فوراً فیل ہوتا ہے، تاکہ غلط بلڈ ڈپلائے نہ ہو)
 3. `npm run build` (base path `/`)
 4. سروس اکاؤنٹ سے `firebase deploy --only hosting` (project: `family-ai-management`)
@@ -337,18 +377,24 @@ TypeScript کا احاطہ `tsc --noEmit` کرتا ہے (`tsconfig.json` میں 
 | سیکرٹ | مقصد |
 | --- | --- |
 | `FIREBASE_WEB_CONFIG` | Firebase web config (JSON یا JS object) — بلڈ میں بھرتی ہے |
-| `FIREBASE_SERVICE_ACCOUNT` | service account JSON (**Firebase Hosting Admin** + rules کے لیے **Firebase Rules Admin**) |
+| `FIREBASE_SERVICE_ACCOUNT` | service account JSON (**Firebase Hosting Admin** + rules کے لیے **Firebase Rules Admin**؛ indexes کے لیے **Cloud Datastore Index Admin**) |
 | `FIREBASE_TOKEN` | متبادل: `firebase login:ci` سے ملا token |
 
 Google سائن اِن کے لیے Firebase Console → Authentication → Authorized domains میں `family-ai-management.web.app` شامل ہونا چاہیے۔
 
 > **نوٹ:** پرانا GitHub Pages workflow (`deploy-pages.yml`) ہٹا دیا گیا ہے۔ اب صرف Firebase Hosting استعمال ہوتا ہے۔
 
+### Rules اور indexes کا ڈپلائے
+
+`deploy-rules.yml` میں rules اور indexes **الگ steps** ہیں: rules کا step hard-fail ہے، جبکہ indexes کا step
+`roles/datastore.indexAdmin` نہ ہونے پر صرف **warning** دیتا ہے (job سرخ نہیں ہوتا)۔ index نہ بننے تک ایپ
+archives کے لیے unbounded fallback query استعمال کرتی ہے، اس لیے کوئی فیچر نہیں ٹوٹتا۔
+
 ---
 
 ## 10. ڈیٹا ماڈل (خلاصہ)
 
-```
+```text
 families/{ownerUid}                      # activeMonthKey/Label, monthlyBudget
 families/{ownerUid}/entries/{entryId}    # جمع/خرچ اندراج
 families/{ownerUid}/members/{memberId}   # فیملی ممبران + اختیارات
@@ -370,7 +416,15 @@ invites/{inviteCode}                     # صرف exact-code get (list نہیں)
 - تفصیل: [`security_spec.md`](security_spec.md)
 - پالیسی اور رابطہ: [`SECURITY.md`](SECURITY.md)
 - **Firebase `apiKey`** ایک عوامی web key ہے (browser میں استعمال ہوتی ہے)؛ اسے Firebase Console میں HTTP referrer restrictions کے ساتھ محدود رکھیں۔ کوئی سروس اکاؤنٹ/private key ریپو میں نہیں ہے۔
-- اصل web config فائل گٹ میں نہیں جاتی (`.gitignore` + `firebase-applet-config.example.json`)؛ CI میں keys `FIREBASE_WEB_CONFIG` secret سے آتی ہیں۔
+- اصل web config فائل گٹ میں نہیں جاتی (`.gitignore` + [`firebase-applet-config.example.json`](firebase-applet-config.example.json))؛ CI میں keys `FIREBASE_WEB_CONFIG` secret سے آتی ہیں۔
+
+### ڈیپینڈنسی overrides (سیکیورٹی)
+
+`package.json` کے `overrides` صرف دو ٹرانزیٹو پیکجز کو پن کرتے ہیں: `glob@^14.0.9` اور
+`minimatch@^11.0.30`۔ وجہ: `firebase-tools` اور `vite-plugin-pwa → workbox-build` پرانے
+`glob@10/11` لاتے تھے جن میں DoS ایڈوائزریاں تھیں؛ ان overrides سے `npm audit` **0 vulnerabilities**
+دکھاتا ہے۔ یہ صرف build/dev ٹولنگ ہے اور shipped bundle میں شامل نہیں۔ جب upstream خود نئے ورژن
+لے آئیں تو overrides ہٹا کر `npm audit` دوبارہ چیک کریں۔
 
 ### آڈٹ کے بعد کی درستگیاں (rules)
 
@@ -401,15 +455,15 @@ invites/{inviteCode}                     # صرف exact-code get (list نہیں)
 
 | کام | فائل |
 | --- | --- |
-| آواز کی زبان/پارسر | `src/utils/ledger.ts` (`parseVoiceCommand`) + `intentRouter.ts` |
-| مائیک کی نئی ناکامی/پیغام | `src/utils/microphone.ts` (`MIC_MESSAGES`) |
-| نیا موڈل | `src/components/Modals.tsx` (بھاری موڈلز `lazy` رکھیں) |
-| فیملی/ممبر منطق | `src/hooks/useFamilyCloudSync.ts` |
-| نیا ڈیٹا فیلڈ | `firestore.rules` + `firebase-blueprint.json` + validator |
-| ماہانہ رول اوور | `src/utils/rollover.ts` |
-| بیک اپ فارمیٹ | `src/utils/backup.ts` |
-| اندراج ڈرافٹ / PWA تحفظ | `src/hooks/useEntryForm.ts` + `src/utils/localStore.ts` |
-| نئی اسکرپٹ | `package.json` + README ٹیبل |
+| آواز کی زبان/پارسر | [`src/utils/ledger.ts`](src/utils/ledger.ts) (`parseVoiceCommand`) + [`intentRouter.ts`](src/utils/intentRouter.ts) |
+| مائیک کی نئی ناکامی/پیغام | [`src/utils/microphone.ts`](src/utils/microphone.ts) (`MIC_MESSAGES`) |
+| نیا موڈل | [`src/components/Modals.tsx`](src/components/Modals.tsx) (بھاری موڈلز `lazy` رکھیں) |
+| فیملی/ممبر منطق | [`src/hooks/useFamilyCloudSync.ts`](src/hooks/useFamilyCloudSync.ts) |
+| نیا ڈیٹا فیلڈ | [`firestore.rules`](firestore.rules) + [`firebase-blueprint.json`](firebase-blueprint.json) + validator |
+| ماہانہ رول اوور | [`src/utils/rollover.ts`](src/utils/rollover.ts) |
+| بیک اپ فارمیٹ | [`src/utils/backup.ts`](src/utils/backup.ts) |
+| اندراج ڈرافٹ / PWA تحفظ | [`src/hooks/useEntryForm.ts`](src/hooks/useEntryForm.ts) + [`src/utils/localStore.ts`](src/utils/localStore.ts) |
+| نیا اسکرپٹ | [`package.json`](package.json) + [README ٹیبل](#7-سکرپٹس) |
 
 **اصول:**
 
@@ -423,15 +477,26 @@ invites/{inviteCode}                     # صرف exact-code get (list نہیں)
 
 ## 13. باقی کام (P2 / P3)
 
-**P2 (اگلی ترجیح):**
+### دستاویزات (Architecture & Ops)
+
+- [docs/adr/](docs/adr/) — فیصلوں کا ریکارڈ: [0001 quality gates & static analysis](docs/adr/0001-quality-gates-and-static-analysis.md)، [0002 resolved findings & Firebase invariants](docs/adr/0002-resolved-findings-and-firebase-invariants.md)
+- [docs/runbooks/](docs/runbooks/) — [release verification & rollback](docs/runbooks/release-verification-and-rollback.md)، [P0-2 App Check](docs/runbooks/p0-2-app-check-and-invite-abuse.md) (`PENDING_OWNER_ACTION`)، [P0-4 index IAM](docs/runbooks/p0-4-composite-index-iam-and-fallback-removal.md) (`PENDING_OWNER_ACTION`)
+- [`docs/fixed-issues.md`](docs/fixed-issues.md) — حل شدہ مسائل کی واحد سند؛ [`docs/security-audit-exceptions.md`](docs/security-audit-exceptions.md) — dev/build advisories کا ریکارڈ
+
+### P2 — اگلی ترجیح
 
 - Firebase Console میں `apiKey` پر **HTTP referrer restriction** (localhost + `family-ai-management.web.app`)
-- **App Check** (reCAPTCHA v3) فعال کرنا — script شدہ abuse روکنے کے لیے
+- **App Check** (reCAPTCHA v3) **enforce** کرنا — کوڈ تیار ہے: `firebase-applet-config.json` میں
+  `recaptchaSiteKey` ڈالتے ہی App Check خود شروع ہو جاتا ہے؛ پھر Console سے Firestore پر Enforce کریں
 - کلاؤڈ آڈٹ لاگ صرف مالک پڑھ سکتا ہے (ڈیزائن کے مطابق)؛ ممبر اپنا مقامی لاگ دیکھتا ہے
 - JSON بیک اپ سادہ (غیر مرموز) ہے، 5 MB حد کے ساتھ — صارف خود ڈاؤن لوڈ کرتا ہے
-- `firestore.indexes.json` موجود نہیں؛ ابھی تک کوئی composite index درکار نہیں ہوا
+- [`firestore.indexes.json`](firestore.indexes.json) میں archives کا composite index (`ownerUid` + `archivedAtMs`) شامل ہے؛
+  `Deploy Firestore rules and indexes` workflow rules ضرور ڈپلائے کرتا ہے اور indexes الگ step میں
+  (deploy identity کو `roles/datastore.indexAdmin` چاہیے، ورنہ warning + Console سے index بنائیں)
+- روزانہ Firestore managed backup ([`.github/workflows/firestore-backup.yml`](.github/workflows/firestore-backup.yml)) — opt-in:
+  repo variable `FIREBASE_BACKUP_BUCKET` (+ `FIREBASE_SERVICE_ACCOUNT`) سیٹ کریں
 
-**P3 (بہتری):**
+### P3 — بہتری
 
 - E2E صرف Chromium پر چلتا ہے (Firefox/WebKit نہیں)
 - Browserless spec اختیاری ہے (`BROWSERLESS_TOKEN` نہ ہو تو skip)

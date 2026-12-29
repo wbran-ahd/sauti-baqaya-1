@@ -1,0 +1,31 @@
+version: 2
+
+# Weekly dependency PRs: Firebase packages travel together (they must be
+# upgraded in lockstep), other patch/minor bumps arrive as one PR, and majors
+# come as individual PRs so each can be verified on its own.
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    # @types/node is pinned to the runtime major (Node 24 — see `.nvmrc`).
+    # The types for 25.x/26.x describe Node APIs the deployed runtime does not
+    # have, so major bumps are held back until the runtime itself is upgraded;
+    # minors/patches inside 24.x still arrive normally.
+    ignore:
+      - dependency-name: "@types/node"
+        update-types:
+          - "version-update:semver-major"
+    groups:
+      firebase:
+        patterns:
+          - firebase
+          - firebase-admin
+          - firebase-tools
+      patch-and-minor:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch

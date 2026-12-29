@@ -18,6 +18,7 @@ import {
   type Firestore,
 } from "firebase/firestore";
 import firebaseConfig from "../firebase-applet-config.json";
+import { initializeAppCheck, ReCaptchaV3Provider } from "firebase/app-check";
 
 interface FirebaseWebConfig {
   apiKey?: string;
@@ -27,6 +28,7 @@ interface FirebaseWebConfig {
   storageBucket?: string;
   messagingSenderId?: string;
   firestoreDatabaseId?: string;
+  recaptchaSiteKey?: string;
 }
 
 function isPlaceholderConfigValue(value: unknown): boolean {
@@ -64,6 +66,33 @@ export const FIREBASE_CONFIG_DIAGNOSTIC: string = IS_FIREBASE_CONFIGURED
     )}) — firebase-applet-config.json میں اصل project keys درج کریں۔ کلاؤڈ سنک بند رہے گا اور ایپ لوکل محفوظ موڈ میں چلے گی۔`;
 
 const app = initializeApp(firebaseConfig);
+
+// App Check attests that requests really come from this app. Without it any
+// signed-in account can script Firestore calls, so the client-written invite
+// throttle is advisory only. It stays opt-in: a placeholder or missing
+// reCAPTCHA key leaves local-only builds exactly as they were.
+const recaptchaSiteKey =
+  typeof configRecord.recaptchaSiteKey === "string"
+    ? configRecord.recaptchaSiteKey
+    : "";
+if (!isPlaceholderConfigValue(recaptchaSiteKey)) {
+  try {
+    if (import.meta.env.DEV || import.meta.env.VITE_FIREBASE_EMULATOR === "1") {
+      // Registers a debug token instead of talking to reCAPTCHA during local
+      // development; harmless on builds that never ship.
+      Object.assign(globalThis, { FIREBASE_APPCHECK_DEBUG_TOKEN: true });
+    }
+    initializeAppCheck(app, {
+      provider: new ReCaptchaV3Provider(recaptchaSiteKey),
+      isTokenAutoRefreshEnabled: true,
+    });
+  } catch (error) {
+    console.warn(
+      "Firebase App Check initialization failed; continuing without it.",
+      error
+    );
+  }
+}
 
 // خالی (یا غیر موجود) ID کا مطلب ہے پروجیکٹ کا ڈیفالٹ ڈیٹا بیس «(default)»۔
 // named database صرف اسی صورت استعمال ہوتا ہے جب config میں ID دیا گیا ہو۔
@@ -264,11 +293,13 @@ export function classifyFirestoreError(
 
 export async function testConnection(): Promise<void> {
   if (!IS_FIREBASE_CONFIGURED) return;
+  // Probing a denied path logged a rule violation on every start. The owner's
+  // own family document is always readable by them, so a not-found response
+  // still proves the backend is reachable.
+  const currentUser = auth.currentUser;
+  if (!currentUser) return;
   try {
-    // Lightweight connectivity check: read a document that may not exist.
-    // not-found means Firestore responded (connectivity OK).
-    // unavailable / network-request-failed means connectivity is broken.
-    await getDocFromServer(doc(db, "_health", "connection"));
+    await getDocFromServer(doc(db, "families", currentUser.uid));
   } catch (error) {
     if (
       error instanceof Error &&
@@ -299,25 +330,36 @@ export async function signOutUser() {
  * reloads the page afterwards to get a fresh client.
  * Returns true when the cache was actually cleared.
  */
-export async function purgeLocalFirestoreCache(): Promise<boolean> {
-  if (!IS_FIREBASE_CONFIGURED) return false;
+export interface CachePurgeResult {
+  /** The Firestore client was terminated, so the page must reload. */
+  terminated: boolean;
+  /** The IndexedDB cache was actually removed. */
+  cleared: boolean;
+}
+
+export async function purgeLocalFirestoreCache(): Promise<CachePurgeResult> {
+  if (!IS_FIREBASE_CONFIGURED) return { terminated: false, cleared: false };
   // Both functions are re-exported by `firebase/firestore` at runtime but are
   // missing from its bundled typings, so they are read through a narrow cast.
   const { terminate, clearIndexedDbPersistence } = firestoreSdk as unknown as {
     terminate: (firestore: Firestore) => Promise<void>;
     clearIndexedDbPersistence: (firestore: Firestore) => Promise<void>;
   };
-  if (typeof terminate !== "function") return false;
+  if (typeof terminate !== "function") {
+    return { terminated: false, cleared: false };
+  }
   try {
     await terminate(db);
   } catch {
-    return false;
+    return { terminated: false, cleared: false };
   }
-  try {
-    await clearIndexedDbPersistence(db);
-    return true;
-  } catch {
-    // The client is terminated either way, so the caller still reloads.
-    return true;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await clearIndexedDbPersistence(db);
+      return { terminated: true, cleared: true };
+    } catch {
+      // Retry once; the client is terminated either way so the caller reloads.
+    }
   }
+  return { terminated: true, cleared: false };
 }

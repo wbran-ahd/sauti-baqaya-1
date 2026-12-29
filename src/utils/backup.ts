@@ -137,7 +137,7 @@ function restoreMember(raw: unknown): FamilyMember | null {
     id: SAFE_DOC_ID.test(rawId) ? rawId : createEntryId(),
     name,
     role: src.role === "ایڈمن" ? "ایڈمن" : "رکن",
-    joinedAt: sanitizeText(src.joinedAt, 64),
+    joinedAt: sanitizeText(src.joinedAt, 64) || "شروع سے فعال",
     inviteCode: SAFE_INVITE_CODE.test(rawInviteCode)
       ? rawInviteCode
       : createInviteCode(),
@@ -345,6 +345,14 @@ export function previewLedgerBackup(
   }
   if (data.skippedEntries > 0) {
     conflicts.push(`${data.skippedEntries} اندراجات ناقص ہونے کی وجہ سے چھوڑ دیے گئے`);
+  }
+  const membersWithInviteCodes = data.members.filter(
+    (member) => member.inviteCode
+  ).length;
+  if (membersWithInviteCodes > 0) {
+    conflicts.push(
+      `${membersWithInviteCodes} ممبران کے انوائٹ کوڈ اس فائل میں شامل ہیں — بیک اپ محفوظ جگہ رکھیں کیونکہ کوڈ رکھنے والا ممبر بن سکتا ہے`
+    );
   }
   const extrasTotal =
     plan.extras.entries.length + plan.extras.members.length + plan.extras.archives.length;

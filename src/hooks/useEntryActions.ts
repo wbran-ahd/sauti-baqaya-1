@@ -10,9 +10,9 @@ import {
 import { db, OperationType } from "../firebase";
 import {
   EntryType,
-  FAMILY_MEMBERS,
   LedgerEntry,
   createEntryId,
+  detectMemberFromList,
   formatEntryTimestamp,
   formatPKR,
   parseVoiceCommand,
@@ -33,6 +33,7 @@ export interface UseEntryActionsArgs {
   entries: LedgerEntry[];
   activePermissions: MemberPermissions;
   activeMemberSession: ActiveMemberSession | null;
+  memberOptions: string[];
   form: EntryFormState;
   setEntries: Dispatch<SetStateAction<LedgerEntry[]>>;
   setActiveTab: Dispatch<SetStateAction<LedgerTab | null>>;
@@ -64,6 +65,7 @@ export function useEntryActions({
   entries,
   activePermissions,
   activeMemberSession,
+  memberOptions,
   form,
   setEntries,
   setActiveTab,
@@ -130,7 +132,7 @@ export function useEntryActions({
       return;
     }
 
-    const safeMember = sanitizeText(newMember, 64) || FAMILY_MEMBERS[0];
+    const safeMember = sanitizeText(newMember, 64) || "دیگر";
     // An empty note stays empty: the user must be able to clear it again.
     const safeNote = sanitizeText(newNote, 240);
     const entryType: EntryType = newType === "jama" ? "jama" : "kharcha";
@@ -181,7 +183,9 @@ export function useEntryActions({
           title: safeTitle,
           amount: Math.round(parsedAmount),
           memberName: safeMember,
-          note: safeNote || undefined,
+          // An empty string must be queued too, otherwise the old note
+          // survives in Firestore and reappears after reconnect.
+          note: safeNote,
         });
         logAudit("entry.update", editingEntryId, safeTitle);
       }
@@ -339,9 +343,10 @@ export function useEntryActions({
 
     // Never bill a specific person who was not named: unknown members fall back
     // to the neutral "دیگر" label instead of the old hardcoded "نبیل" default.
+    const spokenMember = detectMemberFromList(rawText, memberOptions);
     const memberDisplay = activeMemberSession
       ? activeMemberSession.memberName
-      : parsed.detectedMember || "دیگر";
+      : spokenMember || parsed.detectedMember || "دیگر";
 
     const newItem: LedgerEntry = {
       id: createEntryId(),

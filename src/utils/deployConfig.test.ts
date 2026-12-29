@@ -37,15 +37,27 @@ test("content security policy blocks inline scripts and framing", () => {
 
 test("content security policy still allows the app's real dependencies", () => {
   const csp = headerValue("Content-Security-Policy");
-  // Fonts are fetched by the service worker too, so connect-src needs them.
-  assert.match(csp, /connect-src[^;]*fonts\.gstatic\.com/);
   assert.match(csp, /connect-src[^;]*firestore\.googleapis\.com/);
   // Firebase Auth's gapi helper beacons back to apis.google.com.
   assert.match(csp, /connect-src[^;]*apis\.google\.com/);
-  assert.match(csp, /font-src[^;]*fonts\.gstatic\.com/);
-  assert.match(csp, /style-src[^;]*fonts\.googleapis\.com/);
+  assert.match(csp, /connect-src[^;]*https:\/\/\*\.googleapis\.com/);
   assert.match(csp, /frame-src[^;]*accounts\.google\.com/);
+  // App Check (reCAPTCHA v3) is opt-in but must work when enabled.
+  assert.match(csp, /script-src[^;]*https:\/\/www\.google\.com/);
+  assert.match(csp, /frame-src[^;]*recaptcha\.google\.com/);
   assert.match(csp, /worker-src[^;]*blob:/);
+});
+
+test("content security policy no longer allows unused third-party hosts", () => {
+  const csp = headerValue("Content-Security-Policy");
+  // Fonts are self-hosted (index.html preloads /fonts/*.woff2).
+  assert.doesNotMatch(csp, /fonts\.googleapis\.com/);
+  assert.doesNotMatch(csp, /fonts\.gstatic\.com/);
+  // Realtime Database and Cloud Functions are not part of this app.
+  assert.doesNotMatch(csp, /firebaseio\.com/);
+  assert.doesNotMatch(csp, /cloudfunctions\.net/);
+  // Images are local (QR data URLs and icons), not arbitrary web hosts.
+  assert.doesNotMatch(csp, /img-src[^;]*https:/);
 });
 
 test("index.html stays compatible with the strict policy", () => {
@@ -54,7 +66,13 @@ test("index.html stays compatible with the strict policy", () => {
   assert.equal((html.match(/name="twitter:card"/g) ?? []).length, 1);
   assert.doesNotMatch(html, /\son[a-z]+=/, "inline event handlers are blocked by CSP");
   assert.match(html, /<html lang="ur" dir="rtl">/);
-  assert.match(html, /property="og:image" content="pwa-512x512\.png"/);
+  // Self-hosted fonts: no Google Fonts <link> may come back.
+  assert.match(html, /href="\/fonts\/noto-sans-arabic-arabic\.woff2"/);
+  assert.doesNotMatch(html, /fonts\.googleapis\.com/);
+  assert.match(
+    html,
+    /property="og:image" content="https:\/\/family-ai-management\.web\.app\/pwa-512x512\.png"/
+  );
 });
 
 test("package metadata describes this app, not the template", () => {
