@@ -1,12 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  INITIAL_ENTRIES,
-  INITIAL_MEMBERS,
   ArchivedMonth,
   MAX_ARCHIVED_MONTHS,
   buildLedgerBackupJson,
 } from "./ledger";
+import { INITIAL_ENTRIES, INITIAL_MEMBERS } from "../../test/fixtures/ledgerFixtures";
 import {
   MAX_ARCHIVE_RESTORE_ENTRIES,
   MAX_BACKUP_ARCHIVES,

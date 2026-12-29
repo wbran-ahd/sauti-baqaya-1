@@ -301,6 +301,7 @@ TypeScript کا احاطہ `tsc --noEmit` کرتا ہے (`tsconfig.json` میں 
 ## 8. ٹیسٹنگ
 
 - **یونٹ:** `src/utils/*.test.ts` — منطق، رول اوور، بیک اپ، قطار، کیٹیگریز
+- **ٹیسٹ fixtures:** `test/fixtures/` (`INITIAL_MEMBERS`، `INITIAL_ENTRIES`، `voiceTestSet`) — صرف ٹیسٹ استعمال کرتے ہیں، پروڈکشن bundle میں شامل نہیں ہوتے
 - **E2E:** `test/e2e/*.spec.ts` — Playwright، مقامی `chromium` project (`npm run dev -- --port 4173` خود اٹھتا ہے)
   - `member-permissions.spec.ts` — ممبر اجازتیں (`canAddKharcha`، `canUseVoice`، `canDownloadReport`، ترمیم/حذف) اور رسائی کا خاتمہ (revocation)
 - **Rules:** `test/rules/firestore.rules.test.ts` — emulator پر "dirty dozen" payloads

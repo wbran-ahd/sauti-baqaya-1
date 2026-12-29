@@ -156,8 +156,6 @@ export const URDU_MONTHS = [
   "دسمبر",
 ] as const;
 
-export const INITIAL_ENTRIES: LedgerEntry[] = [];
-
 // Five years of monthly archives stay reachable in the UI; older ones used to be
 // dropped silently at 12.
 export const MAX_ARCHIVED_MONTHS = 60;
@@ -169,45 +167,6 @@ export const FAMILY_MEMBERS: string[] = [
   "چھوٹا بھائی",
   "وائف",
   "امی جان",
-];
-
-export const INITIAL_MEMBERS: FamilyMember[] = [
-  {
-    id: "mem-nabeel",
-    name: "نبیل (ایڈمن)",
-    role: "ایڈمن",
-    joinedAt: "شروع سے فعال",
-    inviteCode: "SB-FAM-8821",
-    active: true,
-    permissions: ADMIN_PERMISSIONS,
-  },
-  {
-    id: "mem-walid",
-    name: "والد صاحب",
-    role: "رکن",
-    joinedAt: "10 نومبر",
-    inviteCode: "SB-FAM-4109",
-    active: true,
-    permissions: DEFAULT_MEMBER_PERMISSIONS,
-  },
-  {
-    id: "mem-brother-saudi",
-    name: "بڑے بھائی (سعودیہ)",
-    role: "رکن",
-    joinedAt: "12 نومبر",
-    inviteCode: "SB-FAM-9304",
-    active: true,
-    permissions: DEFAULT_MEMBER_PERMISSIONS,
-  },
-  {
-    id: "mem-brother-small",
-    name: "چھوٹا بھائی",
-    role: "رکن",
-    joinedAt: "15 نومبر",
-    inviteCode: "SB-FAM-5520",
-    active: true,
-    permissions: DEFAULT_MEMBER_PERMISSIONS,
-  },
 ];
 
 const PERM_BIT_ORDER: Array<keyof MemberPermissions> = [

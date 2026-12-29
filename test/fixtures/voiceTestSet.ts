@@ -4,9 +4,9 @@
 // ہر جملہ یا تو رقم/قسم بتاتا ہے، یا حوالہ (اُس نے / پچھلا اندراج)۔
 // کوئی نیٹ ورک، AI یا مائیک استعمال نہیں ہوتا۔
 
-import { parseVoiceCommand } from "./ledger";
-import { normalizeVoiceText } from "./urduNormalizer";
-import { detectSessionReference, type SessionReference } from "./sessionContext";
+import { parseVoiceCommand } from "../../src/utils/ledger";
+import { normalizeVoiceText } from "../../src/utils/urduNormalizer";
+import { detectSessionReference, type SessionReference } from "../../src/utils/sessionContext";
 
 export interface VoiceTestExpectation {
   type?: "jama" | "kharcha";
