@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import {
   VOICE_TEST_SENTENCES,
   runVoiceTestSet,
-} from "./voiceTestSet";
+} from "../../test/fixtures/voiceTestSet";
 
 test("the voice test set has exactly 50 sentences", () => {
   assert.equal(VOICE_TEST_SENTENCES.length, 50);

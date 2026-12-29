@@ -3,8 +3,6 @@ import assert from "node:assert/strict";
 import {
   ADMIN_PERMISSIONS,
   DEFAULT_MEMBER_PERMISSIONS,
-  INITIAL_ENTRIES,
-  INITIAL_MEMBERS,
   buildGrantClaim,
   buildReportText,
   buildWhatsAppShareUrl,
@@ -23,6 +21,7 @@ import {
   parseVoiceCommand,
   sanitizeText,
 } from "./ledger";
+import { INITIAL_ENTRIES, INITIAL_MEMBERS } from "../../test/fixtures/ledgerFixtures";
 
 // Local test seed derived from the former shipped demo data. It exists only in
 // tests so the demo-centred assertions stay meaningful while the runtime demo
