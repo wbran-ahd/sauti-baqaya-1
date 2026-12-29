@@ -102,7 +102,7 @@
    {
     "id": "db763f2f-aba8-447f-a757-567f8b5b09bd",
     "severity": "high",
-    "summary": "A Firestore rule once rate-limited invite reads using a user-writable rate_limits doc whose lastRequest had to be a number, and real Firebase config was replaced by placeholders. Later commits made the stamps server time and added placeholder detection. Do not reintroduce client-controlled or misty…",
+    "summary": "A Firestore rule once rate-limited invite reads using a user-writable rate_limits doc whose lastRequest had to be a number, and real Firebase config was replaced by placeholders. Later commits made the stamps server time and added placeholder detection; the config file is now git-ignored and genera…",
     "file": ".codela/lessons/firestore-rate-limit-rule-reads-a-client-written-t-4f38b0.md",
     "keys": [
      "rate_limits",
@@ -112,11 +112,11 @@
      "serverTimestamp",
      "isRateLimited",
      "rateLimitLastRequest",
+     "security_spec",
+     "FIREBASE_WEB_CONFIG",
      "isPlaceholderConfigValue",
      "MISSING_FIREBASE_CONFIG_KEYS",
-     "IS_FIREBASE_CONFIGURED",
-     "projectId",
-     "appId"
+     "IS_FIREBASE_CONFIGURED"
     ],
     "topics": [
      "invite lookup",
@@ -124,7 +124,7 @@
      "firebase config",
      "family join"
     ],
-    "check": "Does this change enforce any Firestore rate limit using a client-writable timestamp or counter, and does it keep the real Firebase config values unchanged?"
+    "check": "Does this change keep rate-limit timestamps trusted, server-written, and type-matched to request.time, and leave real Firebase config out of committed placeholder replacements? (lastRequest written as serverTimestamp, compared as timestamp → yes)"
    },
    {
     "id": "078dfdc3-e422-4031-ad99-6043e56da255",
@@ -368,7 +368,7 @@
    {
     "id": "db763f2f-aba8-447f-a757-567f8b5b09bd",
     "severity": "high",
-    "summary": "A Firestore rule once rate-limited invite reads using a user-writable rate_limits doc whose lastRequest had to be a number, and real Firebase config was replaced by placeholders. Later commits made the stamps server time and added placeholder detection. Do not reintroduce client-controlled or misty…",
+    "summary": "A Firestore rule once rate-limited invite reads using a user-writable rate_limits doc whose lastRequest had to be a number, and real Firebase config was replaced by placeholders. Later commits made the stamps server time and added placeholder detection; the config file is now git-ignored and genera…",
     "file": ".codela/lessons/firestore-rate-limit-rule-reads-a-client-written-t-4f38b0.md",
     "keys": [
      "rate_limits",
@@ -378,11 +378,11 @@
      "serverTimestamp",
      "isRateLimited",
      "rateLimitLastRequest",
+     "security_spec",
+     "FIREBASE_WEB_CONFIG",
      "isPlaceholderConfigValue",
      "MISSING_FIREBASE_CONFIG_KEYS",
-     "IS_FIREBASE_CONFIGURED",
-     "projectId",
-     "appId"
+     "IS_FIREBASE_CONFIGURED"
     ],
     "topics": [
      "invite lookup",
@@ -390,14 +390,14 @@
      "firebase config",
      "family join"
     ],
-    "check": "Does this change enforce any Firestore rate limit using a client-writable timestamp or counter, and does it keep the real Firebase config values unchanged?"
+    "check": "Does this change keep rate-limit timestamps trusted, server-written, and type-matched to request.time, and leave real Firebase config out of committed placeholder replacements? (lastRequest written as serverTimestamp, compared as timestamp → yes)"
    }
   ],
   "src/firebase.ts": [
    {
     "id": "db763f2f-aba8-447f-a757-567f8b5b09bd",
     "severity": "high",
-    "summary": "A Firestore rule once rate-limited invite reads using a user-writable rate_limits doc whose lastRequest had to be a number, and real Firebase config was replaced by placeholders. Later commits made the stamps server time and added placeholder detection. Do not reintroduce client-controlled or misty…",
+    "summary": "A Firestore rule once rate-limited invite reads using a user-writable rate_limits doc whose lastRequest had to be a number, and real Firebase config was replaced by placeholders. Later commits made the stamps server time and added placeholder detection; the config file is now git-ignored and genera…",
     "file": ".codela/lessons/firestore-rate-limit-rule-reads-a-client-written-t-4f38b0.md",
     "keys": [
      "rate_limits",
@@ -407,11 +407,11 @@
      "serverTimestamp",
      "isRateLimited",
      "rateLimitLastRequest",
+     "security_spec",
+     "FIREBASE_WEB_CONFIG",
      "isPlaceholderConfigValue",
      "MISSING_FIREBASE_CONFIG_KEYS",
-     "IS_FIREBASE_CONFIGURED",
-     "projectId",
-     "appId"
+     "IS_FIREBASE_CONFIGURED"
     ],
     "topics": [
      "invite lookup",
@@ -419,7 +419,7 @@
      "firebase config",
      "family join"
     ],
-    "check": "Does this change enforce any Firestore rate limit using a client-writable timestamp or counter, and does it keep the real Firebase config values unchanged?"
+    "check": "Does this change keep rate-limit timestamps trusted, server-written, and type-matched to request.time, and leave real Firebase config out of committed placeholder replacements? (lastRequest written as serverTimestamp, compared as timestamp → yes)"
    },
    {
     "id": "453c845c-818e-4d15-a09e-c45b75d9ca94",
@@ -446,6 +446,49 @@
      "firestore listeners"
     ],
     "check": "Does my diff keep Firestore write and listener errors out of render, handling them via classifyFirestoreError into a dismissible notice, with the error screen's default reload leaving localStorage intact? (offline → non-fatal notice)"
+   }
+  ],
+  "src/hooks/useAuthSession.ts": [
+   {
+    "id": "bc13445c-b3eb-411d-94ed-304321285ca5",
+    "severity": "high",
+    "summary": "Clearing local state when the signed-in user disappears also deleted queued offline writes; keep the queue on expired or revoked sessions, purge only on sign-out or account switch.",
+    "file": ".codela/lessons/session-loss-must-not-purge-the-offline-sync-queue-f0e6be.md",
+    "keys": [
+     "localStorage",
+     "keepSyncQueue",
+     "purgeCloudDerivedLocalState",
+     "useAuthSession"
+    ],
+    "topics": [
+     "offline sync",
+     "sign in session",
+     "local storage",
+     "sign out"
+    ],
+    "check": "When the user becomes null without an explicit sign-out, does the purge keep the offline sync queue, while sign-out and account switch still clear it? (token expired → queue kept)"
+   }
+  ],
+  "src/hooks/useBackupTransfer.ts": [
+   {
+    "id": "16bdee8b-1f12-4ad8-a7e9-e63f4ad31561",
+    "severity": "high",
+    "summary": "Restore overwrote cloud documents and deleted ones missing from the backup; it must upsert only rule-allowed fields, skip immutable archives, and make deletes opt-in.",
+    "file": ".codela/lessons/backup-restore-deleted-and-rewrote-cloud-data-0a9afd.md",
+    "keys": [
+     "createdAt",
+     "getDocs",
+     "createdAtMs",
+     "dateTime",
+     "chunkWrites"
+    ],
+    "topics": [
+     "backup restore",
+     "backup preview",
+     "cloud sync",
+     "archives"
+    ],
+    "check": "Does restore update existing documents with only rule-allowed fields, skip existing archives, and delete cloud-only records only after an explicit opt-in? (doc missing from backup → kept)"
    }
   ],
   "src/hooks/useFamilyCloudSync.ts": [
@@ -536,6 +579,28 @@
     "check": "Does every new message that says data is saved in the cloud depend on IS_FIREBASE_CONFIGURED (and canWriteCloud for toasts), with local wording otherwise? (no Firebase config → 'on this device')"
    }
   ],
+  "src/utils/backup.ts": [
+   {
+    "id": "16bdee8b-1f12-4ad8-a7e9-e63f4ad31561",
+    "severity": "high",
+    "summary": "Restore overwrote cloud documents and deleted ones missing from the backup; it must upsert only rule-allowed fields, skip immutable archives, and make deletes opt-in.",
+    "file": ".codela/lessons/backup-restore-deleted-and-rewrote-cloud-data-0a9afd.md",
+    "keys": [
+     "createdAt",
+     "getDocs",
+     "createdAtMs",
+     "dateTime",
+     "chunkWrites"
+    ],
+    "topics": [
+     "backup restore",
+     "backup preview",
+     "cloud sync",
+     "archives"
+    ],
+    "check": "Does restore update existing documents with only rule-allowed fields, skip existing archives, and delete cloud-only records only after an explicit opt-in? (doc missing from backup → kept)"
+   }
+  ],
   "src/utils/lazyWithRetry.ts": [
    {
     "id": "30092fb6-824c-4115-a63e-2c4ef47c62a4",
@@ -611,6 +676,27 @@
     "check": "Does my diff fix the lakh-plus-thousand accumulation generically, with no phrase-specific checks or added constant offsets?"
    }
   ],
+  "src/utils/localStore.ts": [
+   {
+    "id": "bc13445c-b3eb-411d-94ed-304321285ca5",
+    "severity": "high",
+    "summary": "Clearing local state when the signed-in user disappears also deleted queued offline writes; keep the queue on expired or revoked sessions, purge only on sign-out or account switch.",
+    "file": ".codela/lessons/session-loss-must-not-purge-the-offline-sync-queue-f0e6be.md",
+    "keys": [
+     "localStorage",
+     "keepSyncQueue",
+     "purgeCloudDerivedLocalState",
+     "useAuthSession"
+    ],
+    "topics": [
+     "offline sync",
+     "sign in session",
+     "local storage",
+     "sign out"
+    ],
+    "check": "When the user becomes null without an explicit sign-out, does the purge keep the offline sync queue, while sign-out and account switch still clear it? (token expired → queue kept)"
+   }
+  ],
   "src/utils/rollover.ts": [
    {
     "id": "36825066-4c47-46f1-b8a9-e7da0fb55c0c",
@@ -636,14 +722,14 @@
    {
     "id": "1ce902d5-5b0d-4400-bd31-f660219c41f7",
     "severity": "high",
-    "summary": "Monthly rollover must delete exactly the entries it archived. The ids to delete once came from all entries while archiving was capped at 500, so the overflow was lost. Today oldIds comes from archiveEntries, and a month with more than 500 entries is blocked with no ids to delete.",
+    "summary": "Monthly rollover must delete exactly the entries it archived. The ids to delete once came from all entries while archiving was capped at 500, so the overflow was lost. Today oldIds comes from archiveEntries, and a month with more than MAX_ARCHIVE_ENTRIES (now 1000) entries is blocked with no ids to…",
     "file": ".codela/lessons/rollover-deleted-all-entries-though-only-the-first-e2cccb.md",
     "keys": [
      "oldIds",
      "archiveEntries",
+     "MAX_ARCHIVE_ENTRIES",
      "buildMonthlyRolloverPlan",
      "/utils/rollover.ts",
-     "MAX_ARCHIVE_ENTRIES",
      "performMonthlyArchiveAndRollover",
      "entriesCount",
      "currentEntries",
@@ -655,7 +741,7 @@
      "ledger archive",
      "entry deletion"
     ],
-    "check": "Does this change derive the ids to delete from the same collection that is archived, with any cap applied to both, so overflow entries are never deleted unarchived?"
+    "check": "Does every id this change deletes come from the same collection that was archived, with no cap or slice applied to only one of them?"
    },
    {
     "id": "ae9bfbb0-c7c5-4c40-ae60-9ba019330226",
