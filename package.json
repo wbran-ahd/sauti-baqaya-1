@@ -11,7 +11,8 @@
   "scripts": {
     "predev": "node scripts/clean-stale-vite-lock.mjs",
     "dev": "vite --port=3000 --host=0.0.0.0",
-    "build": "vite build",
+    "build": "vite build && node scripts/check-bundle-budget.mjs",
+    "budget": "node scripts/check-bundle-budget.mjs",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "config:init": "node scripts/init-firebase-config.mjs",
