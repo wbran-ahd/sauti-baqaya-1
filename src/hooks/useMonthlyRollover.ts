@@ -156,6 +156,19 @@ export function useMonthlyRollover({
       const canWriteCloud = Boolean(user && user.emailVerified);
 
       let plan: Awaited<ReturnType<typeof runMonthlyArchiveRollover>>;
+      // A retry after an interrupted rollover must reconcile the immutable
+      // archive instead of re-archiving the leftovers with new totals.
+      const savedArchive = archivedMonths.find(
+        (archive) => archive.monthKey === input.closingMonthKey
+      );
+      const staleArchive =
+        savedArchive &&
+        Array.isArray(savedArchive.entries) &&
+        savedArchive.entries.some((archived) =>
+          entries.some((entry) => entry.id === archived.id)
+        )
+          ? savedArchive
+          : undefined;
       try {
         plan = await runMonthlyArchiveRollover(
           {
@@ -166,6 +179,7 @@ export function useMonthlyRollover({
             nextMonthLabel: input.nextMonthLabel,
             defaultMemberName:
               input.defaultMemberName ?? defaultMemberNameRef.current,
+            existingArchive: staleArchive,
           },
           canWriteCloud
             ?               {
@@ -332,10 +346,16 @@ export function useMonthlyRollover({
     [
       isAdminMode,
       entries,
+      archivedMonths,
       user,
       showToast,
       reportFirestoreError,
       logAudit,
+      setArchivedMonths,
+      setEntries,
+      setActiveMonthKey,
+      setCurrentMonthLabel,
+      setCardKey,
     ]
   );
 

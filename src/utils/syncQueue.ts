@@ -20,10 +20,18 @@ export interface SyncQueueItem<TPayload = unknown> {
   payloadHash?: string;
   /** The family this item belongs to; items never flush to another family. */
   familyId?: string;
+  /** Failed items wait until this time before the next automatic attempt. */
+  nextAttemptAt?: number;
 }
 
 /** Maximum automatic attempts for a failed item before it is parked. */
 export const MAX_SYNC_ATTEMPTS = 5;
+
+/** Exponential backoff (1s, 2s, 4s, 8s, capped at 60s). */
+export function syncBackoffMs(attempts: number): number {
+  const safe = Math.max(1, Math.floor(attempts));
+  return Math.min(60_000, 1000 * 2 ** (safe - 1));
+}
 
 /** پرانے آئٹم جو ہیش کے بغیر محفوظ ہوئے تھے۔ */
 export const PAYLOAD_MISMATCH_ERROR = "payload hash mismatch";
@@ -111,7 +119,8 @@ function belongsToFamily<TPayload>(
 
 export function getNextPendingItem<TPayload>(
   queue: SyncQueueItem<TPayload>[],
-  familyId?: string
+  familyId?: string,
+  nowMs: number = Date.now()
 ): SyncQueueItem<TPayload> | undefined {
   // ترتیب وقت سے ہے، اس لیے سب سے پرانا آئٹم پہلے جاتا ہے۔
   // اسی دستاویز کا نیا آئٹم پرانے سے آگے نہیں نکل سکتا۔
@@ -121,7 +130,8 @@ export function getNextPendingItem<TPayload>(
         belongsToFamily(q, familyId) &&
         (q.status === "pending" ||
           (q.status === "failed" && q.attempts < MAX_SYNC_ATTEMPTS)) &&
-        q.lastError !== PAYLOAD_MISMATCH_ERROR
+        q.lastError !== PAYLOAD_MISMATCH_ERROR &&
+        (typeof q.nextAttemptAt !== "number" || q.nextAttemptAt <= nowMs)
     )
     .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))[0];
 }
@@ -139,7 +149,7 @@ export function recoverStaleSyncing<TPayload>(
     changed = true;
     return q.attempts >= MAX_SYNC_ATTEMPTS
       ? { ...q, status: "failed" as const, lastError: q.lastError || "interrupted" }
-      : { ...q, status: "pending" as const, lastError: undefined };
+      : { ...q, status: "pending" as const, lastError: undefined, nextAttemptAt: undefined };
   });
   return changed ? next : queue;
 }
@@ -152,7 +162,13 @@ export function resetFailedAttempts<TPayload>(
   const next = queue.map((q) => {
     if (q.status !== "failed" || q.lastError === PAYLOAD_MISMATCH_ERROR) return q;
     changed = true;
-    return { ...q, status: "pending" as const, attempts: 0, lastError: undefined };
+    return {
+      ...q,
+      status: "pending" as const,
+      attempts: 0,
+      lastError: undefined,
+      nextAttemptAt: undefined,
+    };
   });
   return changed ? next : queue;
 }
@@ -163,16 +179,18 @@ export function markSyncItemStatus<TPayload>(
   status: SyncQueueItem<TPayload>["status"],
   error?: string
 ): SyncQueueItem<TPayload>[] {
-  return queue.map((q) =>
-    q.id === id
-      ? {
-          ...q,
-          status,
-          attempts: status === "syncing" ? q.attempts + 1 : q.attempts,
-          lastError: error,
-        }
-      : q
-  );
+  return queue.map((q) => {
+    if (q.id !== id) return q;
+    const attempts = status === "syncing" ? q.attempts + 1 : q.attempts;
+    const retryable = status === "failed" && error !== PAYLOAD_MISMATCH_ERROR;
+    return {
+      ...q,
+      status,
+      attempts,
+      lastError: error,
+      nextAttemptAt: retryable ? Date.now() + syncBackoffMs(attempts) : undefined,
+    };
+  });
 }
 
 export function pruneCompleted<TPayload>(
@@ -232,13 +250,14 @@ export function readSyncQueueFromStorage(
 export function writeSyncQueueToStorage(
   queue: SyncQueueItem[],
   key: string = SYNC_QUEUE_STORAGE_KEY_DEFAULT
-): void {
+): boolean {
   try {
     if (typeof window !== "undefined") {
       window.localStorage.setItem(key, JSON.stringify(queue));
     }
+    return true;
   } catch {
-    // ignore storage errors
+    return false;
   }
 }
 

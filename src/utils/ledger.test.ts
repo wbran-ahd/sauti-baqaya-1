@@ -18,6 +18,7 @@ import {
   getNextMonthKeyAndLabel,
   getNextUrduMonthLabel,
   parseUrduSpokenNumber,
+  detectMemberFromList,
   parseVoiceCommand,
   sanitizeText,
 } from "./ledger";
@@ -384,4 +385,49 @@ test("buildGrantClaim rejects payloads without a usable uid or family", () => {
   );
   assert.equal(buildGrantClaim(null, "member-uid-002"), null);
   assert.equal(buildGrantClaim(invite, "member-uid-002")?.memberName, "والد صاحب");
+});
+
+test("amount selection prefers the rupee amount over counts, dates and times", () => {
+  const cases: Array<[string, number]> = [
+    ["چھوٹے بھائی نے 2 بوری راشن پر 3500 روپے خرچ کیے", 3500],
+    ["5 بجے 3500 روپے راشن پر خرچ کیے", 3500],
+    ["23 تاریخ کو 3500 روپے خرچ کیے", 3500],
+    ["2 کلو 3500 روپے", 3500],
+    ["دو کلو تین ہزار روپے", 3000],
+    ["3500 روپے 2 بوری", 3500],
+    ["Rs. 5000 rashan", 5000],
+  ];
+  for (const [text, amount] of cases) {
+    assert.equal(extractSafeAmount(text, 0), amount, text);
+    assert.equal(parseVoiceCommand(text)?.extractedAmount, amount, text);
+  }
+});
+
+test("a sentence with only a count never becomes a rupee amount", () => {
+  assert.equal(parseUrduSpokenNumber("دو کلو"), null);
+  assert.equal(parseUrduSpokenNumber("2 بوری"), null);
+  assert.equal(extractSafeAmount("2 بوری", 0), 0);
+});
+
+test("multipliers compose generically: thousand, crore, sava, pone, derh", () => {
+  assert.equal(parseUrduSpokenNumber("5 lakh 52 thousand"), 552000);
+  assert.equal(parseUrduSpokenNumber("ایک کروڑ روپے"), 10000000);
+  assert.equal(parseUrduSpokenNumber("1 crore 50 lakh"), 15000000);
+  assert.equal(parseUrduSpokenNumber("سوا دو ہزار"), 2250);
+  assert.equal(parseUrduSpokenNumber("پونے دو ہزار"), 1750);
+  assert.equal(parseUrduSpokenNumber("ڈیڑھ ہزار"), 1500);
+  assert.equal(parseUrduSpokenNumber("ساڑھے تین ہزار"), 3500);
+  assert.equal(parseUrduSpokenNumber("پانچ سو اور دو ہزار"), 2500);
+});
+
+test("doubtful dictionary words are not silently treated as numbers", () => {
+  assert.equal(parseUrduSpokenNumber("asar"), null);
+  assert.equal(parseUrduSpokenNumber("baech"), null);
+});
+
+test("detectMemberFromList matches only real member names", () => {
+  const names = ["نبیل", "علی رضا", "فاطمہ"];
+  assert.equal(detectMemberFromList("علی رضا نے 5000 روپے دیے", names), "علی رضا");
+  assert.equal(detectMemberFromList("کسی نے 5000 روپے دیے", names), "");
+  assert.equal(detectMemberFromList("FATIMAH ne 5000 diye", []), "");
 });

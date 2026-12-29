@@ -9,6 +9,7 @@ import {
   signOutUser,
 } from "../firebase";
 import { purgeCloudDerivedLocalState } from "../utils/localStore";
+import { readSyncQueueFromStorage } from "../utils/syncQueue";
 
 /**
  * Firebase Auth state plus the Google sign-in / sign-out handlers and the
@@ -27,6 +28,19 @@ export function useAuthSession(
   const [googleDomainHint, setGoogleDomainHint] = useState("");
 
   const lastUidRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      if (window.sessionStorage.getItem("sb_cache_clear_failed") !== "1") return;
+      window.sessionStorage.removeItem("sb_cache_clear_failed");
+      showToast(
+        "ڈیوائس کا کلاؤڈ کیش صاف نہیں ہو سکا — براؤزر کا ڈیٹا صاف کریں تاکہ پرانا اکاؤنٹ محفوظ نہ رہے۔"
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [showToast]);
 
   // Firebase Auth listener
   useEffect(() => {
@@ -89,6 +103,21 @@ export function useAuthSession(
   };
 
   const handleGoogleSignOut = async () => {
+    // An explicit sign-out purges the offline queue: warn first when unsynced
+    // work would be lost instead of discarding it silently.
+    const pendingWrites = readSyncQueueFromStorage().filter(
+      (item) => item.status !== "done" && item.status !== "failed"
+    ).length;
+    if (
+      pendingWrites > 0 &&
+      typeof window !== "undefined" &&
+      typeof window.confirm === "function" &&
+      !window.confirm(
+        `${pendingWrites} تبدیلیاں ابھی کلاؤڈ میں محفوظ نہیں ہوئیں۔ لاگ آؤٹ کرنے سے یہ ضائع ہو جائیں گی۔ پھر بھی لاگ آؤٹ کریں؟`
+      )
+    ) {
+      return;
+    }
     try {
       await signOutUser();
       seededUidRef.current = null;
@@ -96,8 +125,15 @@ export function useAuthSession(
       purgeCloudDerivedLocalState();
       // The Firestore cache lives in IndexedDB and survives a localStorage
       // purge. Clearing it needs a terminated client, so reload once cleared.
-      const cacheCleared = await purgeLocalFirestoreCache();
-      if (cacheCleared && typeof window !== "undefined") {
+      const purge = await purgeLocalFirestoreCache();
+      if (purge.terminated && typeof window !== "undefined") {
+        if (!purge.cleared) {
+          try {
+            window.sessionStorage.setItem("sb_cache_clear_failed", "1");
+          } catch {
+            // ignore storage errors
+          }
+        }
         window.location.reload();
         return;
       }

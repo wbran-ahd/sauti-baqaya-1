@@ -37,6 +37,11 @@ export interface MonthlyRolloverInput {
   defaultMemberName?: string;
   /** ٹیسٹوں میں وقت مقرر کرنے کے لیے (ڈیفالٹ Date.now())۔ */
   now?: number;
+  /**
+   * ایک پہلے سے محفوظ شدہ مہینہ (ادھورے رول اوور کی دوبارہ کوشش)۔ موجود ہونے
+   * پر وہی آرکائیو استعمال ہوتی ہے اور صرف بچے ہوئے اندراجات حذف ہوتے ہیں۔
+   */
+  existingArchive?: ArchivedMonth;
 }
 
 export interface MonthlyRolloverPlan {
@@ -58,6 +63,33 @@ export interface MonthlyRolloverPlan {
   outcomeNote?: string;
 }
 
+function buildOpeningEntryFor(
+  carryAmount: number,
+  openingEntryId: string,
+  closingMonthLabel: string,
+  nextMonthLabel: string,
+  memberName: string,
+  now: number
+): LedgerEntry | null {
+  if (carryAmount === 0) return null;
+  return {
+    id: openingEntryId,
+    type: carryAmount > 0 ? "jama" : "kharcha",
+    title: sanitizeText(
+      `پچھلے مہینے (${closingMonthLabel}) کا بقایا بیلنس`,
+      140
+    ),
+    amount: Math.abs(carryAmount),
+    memberName: sanitizeText(memberName, 48) || "نبیل",
+    dateTime: sanitizeText(formatEntryTimestamp(new Date(now)), 64),
+    note: sanitizeText(
+      `${closingMonthLabel} کے اختتام پر بچنے والی رقم خودکار طور پر ${nextMonthLabel} میں منتقل ہوئی`,
+      240
+    ),
+    createdAtMs: now,
+  };
+}
+
 /**
  * صرف حساب کتاب: کسی ذخیرے (local یا cloud) کو نہیں چھوتا۔
  * `performMonthlyArchiveAndRollover` اسی پلان کو نافذ کرتا ہے۔
@@ -66,8 +98,8 @@ export interface MonthlyRolloverPlan {
  * - پرانے ریکارڈ میں محفوظ/total گنتی کے لیے صرف وہی اندراجات لیتے ہیں جو
  *   واقعی اِس آرکائیو میں داخل ہوتے ہیں۔
  * - carryAmount (بقایا) بھی صرف آرکائیو شدہ حصے سے گنا جاتا ہے، تاکہ
- *   ذخیرے میں 500 سے زیادہ اندراجات ہونے پر گنتی غلط نہ بنے۔
- * - 500 سے زیادہ اندراجات کی صورت میں رول اوور روک دیا جاتا ہے تاکہ کوئی
+ *   ذخیرے میں حد سے زیادہ اندراجات ہونے پر گنتی غلط نہ بنے۔
+ * - حد (MAX_ARCHIVE_ENTRIES = 1000) سے زیادہ اندراجات کی صورت میں رول اوور روک دیا جاتا ہے تاکہ کوئی
  *   اندراج ادھورا نہ رہے اور کوئی اندراج دو بار گنا نہ جائے۔
  */
 export function buildMonthlyRolloverPlan(
@@ -85,10 +117,57 @@ export function buildMonthlyRolloverPlan(
   // opening balance entry instead of creating duplicates.
   const archiveId = safeArchiveIdBase;
   const openingEntryId = `${safeArchiveIdBase}-open`;
+  const safeNextMonthKey = sanitizeText(input.nextMonthKey, 32) || "next";
+  const safeNextMonthLabel =
+    sanitizeText(input.nextMonthLabel, 64) || "نیا مہینہ";
+  const safeClosingMonthKey = sanitizeText(input.closingMonthKey, 32) || "month";
+  const safeClosingMonthLabel =
+    sanitizeText(input.closingMonthLabel, 64) || "ماہانہ ریکارڈ";
+  const defaultMemberName =
+    sanitizeText(input.defaultMemberName, 48) || "نبیل";
 
   // A stale opening entry from an interrupted rollover belongs to the next
   // month, so never archive it or count it in this month's totals.
   const currentEntries = input.entries.filter((e) => e.id !== openingEntryId);
+
+  // Retry of an interrupted rollover: the archive document is immutable and
+  // already carries the month's totals, so reuse it as-is rather than
+  // recomputing totals from the leftover entries. Delete only the entries that
+  // archive actually contains; entries created afterwards are kept.
+  const existing = input.existingArchive;
+  if (existing && Array.isArray(existing.entries) && existing.entries.length > 0) {
+    const archivedIds = new Set(existing.entries.map((entry) => entry.id));
+    const leftoverIds = currentEntries
+      .filter((entry) => archivedIds.has(entry.id))
+      .map((entry) => entry.id);
+    const carryAmount = Number(existing.closingBaqi) || 0;
+    return {
+      archiveId: sanitizeText(existing.id, 128) || archiveId,
+      archiveRecord: existing,
+      openingEntry: buildOpeningEntryFor(
+        carryAmount,
+        openingEntryId,
+        sanitizeText(existing.monthLabel, 64) || safeClosingMonthLabel,
+        safeNextMonthLabel,
+        defaultMemberName,
+        now
+      ),
+      oldIds: leftoverIds,
+      carryAmount,
+      nextMonthKey: safeNextMonthKey,
+      nextMonthLabel: safeNextMonthLabel,
+      totals: {
+        totalJama: Number(existing.totalJama) || 0,
+        totalKharcha: Number(existing.totalKharcha) || 0,
+        totalBaqi: carryAmount,
+      },
+      blocked: false,
+      alreadyApplied: false,
+      outcomeNote:
+        "پچھلی نامکمل رول اوور مکمل کی جا رہی ہے — محفوظ شدہ مہینہ برقرار ہے۔",
+    };
+  }
+
   const totalInput = currentEntries.length;
   const overCap = totalInput > MAX_ARCHIVE_ENTRIES;
   const archiveBytes = archiveEntriesByteSize(currentEntries);
@@ -110,13 +189,6 @@ export function buildMonthlyRolloverPlan(
   const archivedTotals = computeTotals(archiveEntries);
   const carryAmount = archivedTotals.totalBaqi;
 
-  const safeClosingMonthKey = sanitizeText(input.closingMonthKey, 32) || "month";
-  const safeClosingMonthLabel =
-    sanitizeText(input.closingMonthLabel, 64) || "ماہانہ ریکارڈ";
-  const safeNextMonthKey = sanitizeText(input.nextMonthKey, 32) || "next";
-  const safeNextMonthLabel =
-    sanitizeText(input.nextMonthLabel, 64) || "نیا مہینہ";
-
   const archiveRecord: ArchivedMonth = {
     id: archiveId,
     monthKey: safeClosingMonthKey,
@@ -132,26 +204,14 @@ export function buildMonthlyRolloverPlan(
 
   const oldIds = archiveEntries.map((item) => item.id);
 
-  const openingEntry: LedgerEntry | null =
-    carryAmount !== 0
-      ? {
-          id: openingEntryId,
-          type: carryAmount > 0 ? "jama" : "kharcha",
-          title: sanitizeText(
-            `پچھلے مہینے (${safeClosingMonthLabel}) کا بقایا بیلنس`,
-            140
-          ),
-          amount: Math.abs(carryAmount),
-          memberName:
-            sanitizeText(input.defaultMemberName, 48) || "نبیل",
-          dateTime: sanitizeText(formatEntryTimestamp(new Date(now)), 64),
-          note: sanitizeText(
-            `${safeClosingMonthLabel} کے اختتام پر بچنے والی رقم خودکار طور پر ${safeNextMonthLabel} میں منتقل ہوئی`,
-            240
-          ),
-          createdAtMs: now,
-        }
-      : null;
+  const openingEntry: LedgerEntry | null = buildOpeningEntryFor(
+    carryAmount,
+    openingEntryId,
+    safeClosingMonthLabel,
+    safeNextMonthLabel,
+    defaultMemberName,
+    now
+  );
 
   if (overCap || overBytes) {
     const blockedReason = overCap

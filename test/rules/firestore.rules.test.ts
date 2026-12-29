@@ -1281,6 +1281,27 @@ describe("append-only audit log (families/{id}/audit)", () => {
     );
   });
 
+  test("voice/agent audit entries are owner-only (no member spam)", async () => {
+    await assertSucceeds(
+      setDoc(
+        doc(ownerDb(), "families", OWNER_UID, "audit", "a-agent-owner"),
+        auditPayload(OWNER_UID, { action: "agent.preview" })
+      )
+    );
+    await assertFails(
+      setDoc(
+        doc(fullMemberDb(), "families", OWNER_UID, "audit", "a-agent-member"),
+        auditPayload(FULL_MEMBER_UID, { action: "agent.preview" })
+      )
+    );
+    await assertFails(
+      setDoc(
+        doc(noViewDb(), "families", OWNER_UID, "audit", "a-agent-readonly"),
+        auditPayload(NO_VIEW_UID, { action: "agent.confirm" })
+      )
+    );
+  });
+
   test("stranger and unverified users cannot append", async () => {
     await assertFails(
       setDoc(

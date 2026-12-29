@@ -1,5 +1,6 @@
 import React from "react";
 import { captureError } from "../utils/observability";
+import { purgeCloudDerivedLocalState } from "../utils/localStore";
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -60,14 +61,13 @@ export class ErrorBoundary extends React.Component<
               type="button"
               onClick={() => {
                 const confirmed = window.confirm(
-                  "مقامی (آف لائن) کھاتہ واقعی ری سیٹ کرنا ہے؟ اندراجات، ممبران اور محفوظ مہینے مٹ جائیں گے۔"
+                  "مقامی ڈیٹا واقعی ری سیٹ کرنا ہے؟ کھاتہ، ممبران، محفوظ مہینے، نامکمل اندراج اور آف لائن قطار مٹ جائیں گے۔"
                 );
                 if (!confirmed) return;
                 try {
-                  window.localStorage.removeItem("sb_local_entries_v1");
-                  window.localStorage.removeItem("sb_local_members_v1");
-                  window.localStorage.removeItem("sb_local_archives_v1");
-                  window.localStorage.removeItem("sb_local_month_meta_v1");
+                  // Purge every key the app can crash on (draft, member
+                  // session, queue, budget), not just the ledger arrays.
+                  purgeCloudDerivedLocalState(false);
                 } catch {
                   // ignore
                 }

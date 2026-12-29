@@ -133,3 +133,27 @@ test("sync history keeps newest first and respects the limit", () => {
   assert.equal(history.length, 20);
   assert.equal(history[0].id, "x24");
 });
+
+test("a failed item waits for its backoff before the next attempt", () => {
+  const item = createSyncQueueItem(
+    {
+      id: "a",
+      idempotencyKey: "ka",
+      operation: "create",
+      collection: "entries",
+      documentId: "e1",
+      payload: { amount: 10 },
+    },
+    { now: 1 }
+  );
+  let queue = markSyncItemStatus([item], "a", "syncing");
+  queue = markSyncItemStatus(queue, "a", "failed", "boom");
+  const failed = queue[0];
+  assert.equal(failed.attempts, 1);
+  assert.ok((failed.nextAttemptAt ?? 0) > Date.now());
+  assert.equal(getNextPendingItem(queue), undefined);
+  assert.equal(
+    getNextPendingItem(queue, undefined, (failed.nextAttemptAt ?? 0) + 1)?.id,
+    "a"
+  );
+});

@@ -314,125 +314,305 @@ const URDU_WORD_NUMBERS: Record<string, number> = {
   ستر: 70,
   اسی: 80,
   نوے: 90,
-  ڈھیڑ: 1000,
-  dehri: 1000,
-  ڈھائی: 2500,
-  dhai: 2500,
-  pāchāz: 52,
-  baech: 52,
+  ڈیڑھ: 1.5,
+  derh: 1.5,
+  dairh: 1.5,
+  ڈھائی: 2.5,
+  dhai: 2.5,
+  dhae: 2.5,
   باچ: 52,
   باون: 52,
   baawn: 52,
   baun: 52,
-  asar: 80,
 };
 
-export function parseUrduSpokenNumber(rawText: string): number | null {
-  const normalized = convertUrduDigits(rawText).toLowerCase().replace(/,/g, "");
+/**
+ * Multiplier words. Values are certain, so no phrase-specific handling is
+ * needed: "5 lakh 52 thousand" and "پانچ لاکھ باون ہزار" both go through the
+ * same accumulation loop.
+ */
+const AMOUNT_MULTIPLIERS: Record<string, number> = {
+  سو: 100,
+  sau: 100,
+  so: 100,
+  hundred: 100,
+  ہزار: 1000,
+  hazar: 1000,
+  hazaar: 1000,
+  thousand: 1000,
+  thousands: 1000,
+  لاکھ: 100000,
+  lakh: 100000,
+  lakhs: 100000,
+  lac: 100000,
+  کروڑ: 10000000,
+  crore: 10000000,
+  crores: 10000000,
+  krore: 10000000,
+  kror: 10000000,
+  million: 1000000,
+};
 
-  // Special Urdu fractional words: ڈیڑھ (1.5) and ڈھائی (2.5)
-  if (/ڈیڑھ\s*لاکھ|derh\s*lakh/.test(normalized)) return 150000;
-  if (/ڈھائی\s*لاکھ|dhai\s*lakh/.test(normalized)) return 250000;
-  if (/ڈیڑھ\s*ہزار|derh\s*hazar/.test(normalized)) return 1500;
-  if (/ڈھائی\s*ہزار|dhai\s*hazar/.test(normalized)) return 2500;
-  if (/ڈیڑھ\s*سو|derh\s*sau/.test(normalized)) return 150;
-  if (/ڈھائی\s*سو|dhai\s*sau/.test(normalized)) return 250;
+/** Words that follow a number but describe a count, not a rupee amount. */
+const QUANTITY_UNITS = new Set([
+  "بوری",
+  "بوریاں",
+  "بورے",
+  "کلو",
+  "کلوگرام",
+  "kilo",
+  "kilos",
+  "kg",
+  "گرام",
+  "gram",
+  "grams",
+  "بجے",
+  "baje",
+  "bajay",
+  "تاریخ",
+  "tareekh",
+  "tarikh",
+  "دن",
+  "din",
+  "روز",
+  "roz",
+  "سال",
+  "saal",
+  "مہینہ",
+  "مہینے",
+  "mahina",
+  "mahine",
+  "ہفتہ",
+  "ہفتے",
+  "hafta",
+  "لوگ",
+  "log",
+  "آدمی",
+  "aadmi",
+  "عدد",
+  "adad",
+  "بار",
+  "baar",
+  "دفعہ",
+  "dafa",
+  "گھنٹہ",
+  "گھنٹے",
+  "ghanta",
+  "ghante",
+  "منٹ",
+  "minute",
+  "minutes",
+  "لٹر",
+  "لیٹر",
+  "liter",
+  "litre",
+  "درجن",
+  "dozen",
+  "پیکٹ",
+  "packet",
+  "تھیلی",
+  "thaili",
+  "بکس",
+  "box",
+  "نمبر",
+  "number",
+]);
 
-  // Check digit + multiplier e.g. "5 hazar", "2.5 lakh", "3000"
-  const digitMultMatch = normalized.match(
-    /(\d+(?:\.\d+)?)\s*(لاکھ|lakh|ہزار|hazar|سو|sau)?/
+/** Currency words that mark the rupee amount in a spoken sentence. */
+const CURRENCY_WORDS = new Set([
+  "روپے",
+  "روپیہ",
+  "روپئے",
+  "روپوں",
+  "rupay",
+  "rupaye",
+  "rupees",
+  "rupee",
+  "rs",
+  "ریال",
+  "riyal",
+  "dollar",
+  "ڈالر",
+  "درہم",
+  "dirham",
+]);
+
+const AMOUNT_PUNCTUATION = /[،۔!?"'()]/g;
+
+function isAmountNumberWord(tok: string): boolean {
+  return (
+    /^\d+(?:\.\d+)?$/.test(tok) ||
+    tok in URDU_WORD_NUMBERS ||
+    tok in AMOUNT_MULTIPLIERS
   );
-  if (digitMultMatch) {
-    const base = Number(digitMultMatch[1]);
-    const multWord = digitMultMatch[2] || "";
-    let factor = 1;
-    if (multWord === "لاکھ" || multWord === "lakh") factor = 100000;
-    else if (multWord === "ہزار" || multWord === "hazar") factor = 1000;
-    else if (multWord === "سو" || multWord === "sau") factor = 100;
+}
 
-    // Also look for trailing compound e.g. "5 hazar 500" or "5 lakh 52 hazar"
-    let total = Math.round(base * factor);
-    const rest = normalized.slice(
-      (digitMultMatch.index || 0) + digitMultMatch[0].length
-    );
-    const restMatch = rest.match(
-      /^\s*(?:اور|aur)?\s*(\d+(?:\.\d+)?)\s*(لاکھ|lakh|ہزار|hazar|سو|sau)?/
-    );
-    if (restMatch) {
-      const rBase = Number(restMatch[1]);
-      const rMult = restMatch[2] || "";
-      let rFactor = 1;
-      if (rMult === "لاکھ" || rMult === "lakh") rFactor = 100000;
-      else if (rMult === "ہزار" || rMult === "hazar") rFactor = 1000;
-      else if (rMult === "سو" || rMult === "sau") rFactor = 100;
-      total += Math.round(rBase * rFactor);
-    }
-    if (Number.isFinite(total) && total > 0 && total <= 100000000) {
-      return total;
-    }
-  }
+function isAmountModifier(tok: string): boolean {
+  return (
+    tok === "ساڑھے" ||
+    tok === "sarhay" ||
+    tok === "سوا" ||
+    tok === "sawa" ||
+    tok === "پونے" ||
+    tok === "pone"
+  );
+}
 
-  // Word-based compound parsing: e.g. "پانچ ہزار دو سو پچاس", "پچاس ہزار", "دو سو"
-  const tokens = normalized
-    .replace(/[،۔!?'"()]/g, " ")
+function tokenizeAmountText(normalized: string): string[] {
+  return normalized
+    .replace(AMOUNT_PUNCTUATION, " ")
     .split(/\s+/)
     .filter(Boolean);
+}
 
+/**
+ * Picks the numeric phrase that is most likely the rupee amount.
+ *
+ * A spoken sentence can contain several numbers ("2 بوری … 3500 روپے",
+ * "5 بجے 3500", "23 تاریخ کو 3500"). Taking the first number silently booked a
+ * wrong amount, so candidates are scored: a number next to a currency word
+ * wins, a number followed by a count unit (بوری/کلو/بجے/تاریخ…) loses.
+ * Returns null when every candidate is only a count (e.g. "دو کلو").
+ */
+export function selectAmountPhrase(rawText: string): string | null {
+  const normalized = convertUrduDigits(String(rawText || ""))
+    .toLowerCase()
+    .replace(/,/g, "");
+  const tokens = tokenizeAmountText(normalized);
+  const candidates: Array<{ text: string; score: number }> = [];
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const first = tokens[i];
+    if (!isAmountNumberWord(first) && !isAmountModifier(first)) continue;
+
+    let j = i;
+    let hasMultiplier = first in AMOUNT_MULTIPLIERS;
+    while (j + 1 < tokens.length) {
+      const next = tokens[j + 1];
+      if (next === "اور" || next === "aur") {
+        if (j + 2 < tokens.length && isAmountNumberWord(tokens[j + 2])) {
+          j += 1;
+          continue;
+        }
+        break;
+      }
+      if (isAmountNumberWord(next) || isAmountModifier(next)) {
+        if (next in AMOUNT_MULTIPLIERS) hasMultiplier = true;
+        j += 1;
+        continue;
+      }
+      break;
+    }
+
+    const nextTok = tokens[j + 1] || "";
+    const afterNextTok = tokens[j + 2] || "";
+
+    let score = hasMultiplier ? 5 : 0;
+    if (CURRENCY_WORDS.has(nextTok) || CURRENCY_WORDS.has(afterNextTok)) {
+      score += 50;
+    }
+    if (QUANTITY_UNITS.has(nextTok)) {
+      score -= 50;
+    }
+    candidates.push({ text: tokens.slice(i, j + 1).join(" "), score });
+  }
+
+  if (candidates.length === 0) return null;
+  let best = candidates[0];
+  for (const candidate of candidates) {
+    if (candidate.score > best.score) best = candidate;
+  }
+  return best.score < 0 ? null : best.text;
+}
+
+function parseAmountPhrase(phrase: string): number | null {
+  const tokens = tokenizeAmountText(phrase);
   let total = 0;
   let current = 0;
+  let hasCurrent = false;
   let matchedAny = false;
   let halfNext = false;
+  let adjust = 0;
 
   for (const tok of tokens) {
     if (tok === "ساڑھے" || tok === "sarhay") {
       halfNext = true;
       continue;
     }
-    if (tok in URDU_WORD_NUMBERS) {
-      const val = URDU_WORD_NUMBERS[tok] + (halfNext ? 0.5 : 0);
-      halfNext = false;
-      current += val;
-      matchedAny = true;
+    if (tok === "سوا" || tok === "sawa") {
+      adjust += 0.25;
       continue;
     }
-    if (tok === "سو" || tok === "sau" || tok === "so") {
-      const base = current > 0 ? current : 1;
-      current = base * 100;
-      matchedAny = true;
+    if (tok === "پونے" || tok === "pone") {
+      adjust -= 0.25;
       continue;
     }
-    if (tok === "ہزار" || tok === "hazar" || tok === "hazaar") {
-      // If current is already >= 1000 (e.g. from "ڈھیڑ"), just add it without multiplying by 1000
-      if (current >= 1000) {
+    if (tok === "اور" || tok === "aur") {
+      if (hasCurrent) {
         total += current;
-      } else {
-        const base = current > 0 ? current : 1;
-        total += Math.round(base * 1000);
+        current = 0;
+        hasCurrent = false;
       }
+      continue;
+    }
+    if (tok in AMOUNT_MULTIPLIERS) {
+      const base = hasCurrent ? current + adjust : 1 + adjust;
+      total += Math.round(base * AMOUNT_MULTIPLIERS[tok]);
       current = 0;
+      hasCurrent = false;
+      adjust = 0;
       matchedAny = true;
       continue;
     }
-    if (tok === "لاکھ" || tok === "lakh") {
-      const base = current > 0 ? current : 1;
-      total += Math.round(base * 100000);
-      current = 0;
+    if (tok in URDU_WORD_NUMBERS) {
+      current += URDU_WORD_NUMBERS[tok] + (halfNext ? 0.5 : 0) + adjust;
+      hasCurrent = true;
+      halfNext = false;
+      adjust = 0;
       matchedAny = true;
       continue;
     }
     if (/^\d+(?:\.\d+)?$/.test(tok)) {
-      current += Number(tok);
+      current += Number(tok) + adjust;
+      hasCurrent = true;
+      adjust = 0;
       matchedAny = true;
     }
   }
 
   const finalAmount = Math.round(total + current);
-
   if (matchedAny && finalAmount > 0 && finalAmount <= 100000000) {
     return finalAmount;
   }
-
   return null;
+}
+
+export function parseUrduSpokenNumber(rawText: string): number | null {
+  try {
+    const phrase = selectAmountPhrase(rawText);
+    if (!phrase) return null;
+    return parseAmountPhrase(phrase);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Matches a family member name that was actually spoken, so a voice entry is
+ * attributed to the right person instead of the neutral "دیگر" label.
+ */
+export function detectMemberFromList(rawText: string, names: string[]): string {
+  const text = convertUrduDigits(String(rawText || "")).toLowerCase();
+  let best = "";
+  for (const raw of names || []) {
+    const name = sanitizeText(raw, 64);
+    if (!name) continue;
+    const needle = name.toLowerCase();
+    if (needle.length > best.length && text.includes(needle)) {
+      best = name;
+    }
+  }
+  return best;
 }
 
 export function extractSafeAmount(rawText: string, fallback = 0): number {
@@ -441,11 +621,10 @@ export function extractSafeAmount(rawText: string, fallback = 0): number {
     if (spoken !== null && spoken > 0 && spoken <= 100000000) {
       return spoken;
     }
-    const normalized = convertUrduDigits(String(rawText || "")).replace(
-      /,/g,
-      ""
-    );
-    const match = normalized.match(/\d+(?:\.\d+)?/);
+    // Fall back to a plain digit run, but never to a count ("2 بوری" is not ₹2).
+    const phrase = selectAmountPhrase(rawText);
+    if (!phrase) return fallback;
+    const match = phrase.replace(/,/g, "").match(/\d+(?:\.\d+)?/);
     if (!match) return fallback;
     const parsed = Math.round(Number(match[0]));
     if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 100000000) {
