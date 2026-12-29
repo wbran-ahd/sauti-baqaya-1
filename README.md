@@ -386,6 +386,14 @@ invites/{inviteCode}                     # صرف exact-code get (list نہیں)
 - **Firebase `apiKey`** ایک عوامی web key ہے (browser میں استعمال ہوتی ہے)؛ اسے Firebase Console میں HTTP referrer restrictions کے ساتھ محدود رکھیں۔ کوئی سروس اکاؤنٹ/private key ریپو میں نہیں ہے۔
 - اصل web config فائل گٹ میں نہیں جاتی (`.gitignore` + [`firebase-applet-config.example.json`](firebase-applet-config.example.json))؛ CI میں keys `FIREBASE_WEB_CONFIG` secret سے آتی ہیں۔
 
+### ڈیپینڈنسی overrides (سیکیورٹی)
+
+`package.json` کے `overrides` صرف دو ٹرانزیٹو پیکجز کو پن کرتے ہیں: `glob@^14.0.9` اور
+`minimatch@^11.0.30`۔ وجہ: `firebase-tools` اور `vite-plugin-pwa → workbox-build` پرانے
+`glob@10/11` لاتے تھے جن میں DoS ایڈوائزریاں تھیں؛ ان overrides سے `npm audit` **0 vulnerabilities**
+دکھاتا ہے۔ یہ صرف build/dev ٹولنگ ہے اور shipped bundle میں شامل نہیں۔ جب upstream خود نئے ورژن
+لے آئیں تو overrides ہٹا کر `npm audit` دوبارہ چیک کریں۔
+
 ### آڈٹ کے بعد کی درستگیاں (rules)
 
 | مسئلہ | اب کیا ہے |

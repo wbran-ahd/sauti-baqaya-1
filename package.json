@@ -27,18 +27,18 @@
   "dependencies": {
     "firebase": "^13.4.0",
     "jsqr": "^1.4.0",
-    "lucide-react": "^0.546.0",
+    "lucide-react": "^1.96.0",
     "qrcode": "^1.5.4",
     "react": "^19.0.1",
     "react-dom": "^19.0.1"
   },
   "devDependencies": {
-    "@eslint/js": "^9.39.5",
+    "@eslint/js": "^10.0.1",
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@firebase/rules-unit-testing": "^6.0.0",
     "@playwright/test": "^1.65.2",
     "@tailwindcss/vite": "^4.3.3",
-    "@types/node": "^22.14.0",
+    "@types/node": "^24.19.5",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
@@ -46,12 +46,16 @@
     "eslint": "^10.15.0",
     "firebase-admin": "^14.6.0",
     "firebase-tools": "^16.0.1",
-    "globals": "^16.5.0",
+    "globals": "^17.15.1",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.0",
     "vite-plugin-pwa": "^2.0.0"
   },
-  "description": "صوتی بقیہ — Urdu-first family ledger PWA (جمع / خرچ / بقایا) with voice entry and Firebase cloud sync"
+  "description": "صوتی بقیہ — Urdu-first family ledger PWA (جمع / خرچ / بقایا) with voice entry and Firebase cloud sync",
+  "overrides": {
+    "glob": "^14.0.9",
+    "minimatch": "^11.0.30"
+  }
 }
