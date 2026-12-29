@@ -49,7 +49,7 @@
 
 **درستی:** دو پرانے audit findings غلط تھے — `families/{id}` list rule میں `isVerified()` پہلے ہی موجود تھا، اور backup archives پہلے ہی `collectAllArchives` سے paginate ہوتے تھے۔
 
-Gates (PR #81): unit **218/218** · rules **62/62** · E2E **27 passed / 1 skipped** · coverage lines 90.82 / branches 81.06 / functions 90.07 · build + bundle budget PASS۔
+Gates (PR #81 + tests): unit **231/231** · rules **62/62** · E2E **27 passed / 1 skipped** · coverage lines 90.82 / branches 81.06 / functions 90.07 · build + bundle budget PASS۔
 
 ## 2026-12-28 hardening batch (merged + deployed)
 
@@ -78,7 +78,7 @@ index نہ ہونے تک ایپ unbounded fallback query سے چلتی ہے (د�
 npm run verify:fixes      # ہر fix کا code marker چیک کرتا ہے → ALL TRACKED FIXES PRESENT
 npx tsc --noEmit          # types
 npm run lint              # tsc + eslint
-npm run test:unit         # 218 tests
+npm run test:unit         # 231 tests
 npm run test:rules        # 62 rules tests (Java درکار)
 npm run build             # production build
 ```
