@@ -35,6 +35,22 @@
 | H3 | Invite trial کی مکمل روک تھام rules میں نہیں۔ | **CONSOLE/BEST-EFFORT** | مکمل تحفظ Firebase Console میں **App Check + API-key restriction** سے آتا ہے (کوڈ/ریپو سے نہیں)۔ |
 | M4 | `*.ts` / `*.tsx` پر ESLint نہیں چلتا۔ | **KNOWN LIMITATION** | `typescript-eslint` اس repo کے native TypeScript 7 build سے مطابقت نہیں رکھتا؛ اسی لیے `tsc --noEmit` (strict) لازمی gate ہے۔ `eslint.config.mjs` میں واضح طور پر درج ہے۔ |
 
+## 2026-12-29 audit batch (PR #81 — merge/deploy pending)
+
+یہ batch ابھی `main` پر مرج نہیں ہوا، اس لیے اوپر والا "آخری تصدیق" سیکشن اب بھی پچھلی deployed حالت بتاتا ہے۔
+
+| ID | مسئلہ / شعبہ | حیثیت | شواہد (کوڈ + ٹیسٹ) |
+| --- | --- | --- | --- |
+| H1 | اردو رقم parser units/تاریخ/بجے کو رقم سمجھ لیتا تھا اور "دو کلو تین ہزار" کا 1000 بناتا تھا۔ | **FIXED (PR #81)** | `src/utils/ledger.ts` — generic `parseUrduSpokenNumber` + `selectAmountPhrase`؛ `ledger.test.ts` میں 7 cases |
+| H2 | بولا گیا ممبر نام اندراج میں نہیں جاتا تھا (demo نام کا خطرہ)۔ | **FIXED (PR #81)** | `detectMemberFromList` + `useEntryActions.ts` / `useVoiceAssistant.ts` wiring |
+| H3/H4 | آف لائن ممبر/permission تبدیلی invite اور grant میں سنک نہیں ہوتی تھی۔ | **FIXED (PR #81)** | `useMemberActions.ts` queue + `useOfflineSyncQueue.ts` invites/grants replay |
+| H5 | دوسرے ڈیوائس سے join پر موجودہ grant update ہوتا تھا (rules deny)۔ | **FIXED (PR #81)** | `useMemberSession.ts` — active grant reuse / deactivated grant refresh |
+| M1–M9, L1–L11 | notice inset، guest budget merge، sign-out warning، joinedAt، rollover reconcile، sync backoff، local purge، cache purge result، backup warning، audit spam (rules)، 404 assets وغیرہ۔ | **FIXED (PR #81)** | PR #81 description میں file-wise تفصیل |
+
+**درستی:** دو پرانے audit findings غلط تھے — `families/{id}` list rule میں `isVerified()` پہلے ہی موجود تھا، اور backup archives پہلے ہی `collectAllArchives` سے paginate ہوتے تھے۔
+
+Gates (PR #81): unit **218/218** · rules **62/62** · E2E **27 passed / 1 skipped** · coverage lines 90.82 / branches 81.06 / functions 90.07 · build + bundle budget PASS۔
+
 ## 2026-12-28 hardening batch (merged + deployed)
 
 PR #68 (`a1cb4de`) merge ہوا؛ `Deploy to Firebase Hosting` اور `Deploy Firestore rules`
@@ -62,8 +78,8 @@ index نہ ہونے تک ایپ unbounded fallback query سے چلتی ہے (د�
 npm run verify:fixes      # ہر fix کا code marker چیک کرتا ہے → ALL TRACKED FIXES PRESENT
 npx tsc --noEmit          # types
 npm run lint              # tsc + eslint
-npm run test:unit         # 174 tests
-npm run test:rules        # 57 rules tests (Java درکار)
+npm run test:unit         # 218 tests
+npm run test:rules        # 62 rules tests (Java درکار)
 npm run build             # production build
 ```
 
