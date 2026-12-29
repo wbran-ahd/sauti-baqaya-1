@@ -265,6 +265,8 @@ cp .env.example .env.local   # اختیاری
 
 **نوٹ (ڈیو سرور lock):** Vite 8.4+ `node_modules/.vite/lock/` میں lock لکھتا ہے اور اگلا dev server شروع نہیں ہونے دیتا۔ سرور اگر بغیر SIGTERM بند ہو (Playwright کا webServer، IDE کا stop button) تو فائل رہ جاتی ہے اور `npm run dev` `vite:command-lock` پر رک جاتا ہے؛ `predev` ہک ([`scripts/clean-stale-vite-lock.mjs`](scripts/clean-stale-vite-lock.mjs)) مردہ یا zombie PID کی lock خود صاف کرتا ہے، اور E2E کا webServer `--bypass-lock` کے ساتھ چلتا ہے۔
 
+**نوٹ (emulator یتیم ہو جائے تو):** اگر `test:rules` «Could not start Firestore Emulator, port taken» دے تو کوئی پرانا emulator عمل ابھی زندہ ہے — `pkill -f 'cloud-firestore-emulator.*\.jar'` چلا کر دوبارہ کوشش کریں (CI پر ہر job نیا ماحول ہونے کی وجہ سے یہ مسئلہ نہیں آتا)۔
+
 <a id="eslint-scope"></a>
 
 ### ESLint کا دائرہ — TypeScript فائلیں کیوں شامل نہیں؟
