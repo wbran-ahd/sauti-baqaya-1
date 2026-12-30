@@ -140,6 +140,64 @@
      "rule tests"
     ],
     "check": "Does every function used in the changed firestore.rules exist in Firestore rules and have an emulator test? (a rule calling list.all() fails every create)"
+   },
+   {
+    "id": "a074ba76-ed46-483b-a8dd-8ae2691c4ae4",
+    "severity": "medium",
+    "summary": "Each archive document embeds a whole month of entries, so an unbounded archives listener re-downloaded all history; limit to newest months and deploy the composite index with a fallback.",
+    "file": ".codela/lessons/archive-listener-downloaded-full-history-on-every--0e27fb.md",
+    "keys": [
+     "ownerUid",
+     "archivedAtMs",
+     "orderBy",
+     "MAX_ARCHIVED_MONTHS"
+    ],
+    "topics": [
+     "monthly archives",
+     "cloud sync",
+     "firestore indexes",
+     "deploy rules"
+    ],
+    "check": "Does every archive query that orders by another field have limit(), a matching entry in the indexes file deployed by the workflow, and a one-time missing-index fallback?"
+   },
+   {
+    "id": "0f16d77f-eb36-4743-b34c-9a20396de00e",
+    "severity": "medium",
+    "summary": "A member's setDoc on an existing grant is an update that only the owner may do; offline member changes must also queue invite and grant writes.",
+    "file": ".codela/lessons/member-re-join-wrote-an-existing-grant-and-offline-15175c.md",
+    "keys": [
+     "setDoc",
+     "memberId",
+     "useMemberSession"
+    ],
+    "topics": [
+     "member join",
+     "offline sync",
+     "member permissions",
+     "invite codes"
+    ],
+    "check": "Does a member-side setDoc on a grant first read it, and do offline member edits also queue invite and grant writes? (grant already exists → no setDoc)"
+   }
+  ],
+  "scripts/verify-fixes.mjs": [
+   {
+    "id": "a074ba76-ed46-483b-a8dd-8ae2691c4ae4",
+    "severity": "medium",
+    "summary": "Each archive document embeds a whole month of entries, so an unbounded archives listener re-downloaded all history; limit to newest months and deploy the composite index with a fallback.",
+    "file": ".codela/lessons/archive-listener-downloaded-full-history-on-every--0e27fb.md",
+    "keys": [
+     "ownerUid",
+     "archivedAtMs",
+     "orderBy",
+     "MAX_ARCHIVED_MONTHS"
+    ],
+    "topics": [
+     "monthly archives",
+     "cloud sync",
+     "firestore indexes",
+     "deploy rules"
+    ],
+    "check": "Does every archive query that orders by another field have limit(), a matching entry in the indexes file deployed by the workflow, and a one-time missing-index fallback?"
    }
   ],
   "src/App.tsx": [
@@ -446,6 +504,24 @@
      "firestore listeners"
     ],
     "check": "Does my diff keep Firestore write and listener errors out of render, handling them via classifyFirestoreError into a dismissible notice, with the error screen's default reload leaving localStorage intact? (offline → non-fatal notice)"
+   },
+   {
+    "id": "0f16d77f-eb36-4743-b34c-9a20396de00e",
+    "severity": "medium",
+    "summary": "A member's setDoc on an existing grant is an update that only the owner may do; offline member changes must also queue invite and grant writes.",
+    "file": ".codela/lessons/member-re-join-wrote-an-existing-grant-and-offline-15175c.md",
+    "keys": [
+     "setDoc",
+     "memberId",
+     "useMemberSession"
+    ],
+    "topics": [
+     "member join",
+     "offline sync",
+     "member permissions",
+     "invite codes"
+    ],
+    "check": "Does a member-side setDoc on a grant first read it, and do offline member edits also queue invite and grant writes? (grant already exists → no setDoc)"
    }
   ],
   "src/hooks/useAuthSession.ts": [
@@ -477,6 +553,8 @@
     "file": ".codela/lessons/backup-restore-deleted-and-rewrote-cloud-data-0a9afd.md",
     "keys": [
      "createdAt",
+     "MAX_BACKUP_ARCHIVES",
+     "MAX_ARCHIVED_MONTHS",
      "getDocs",
      "createdAtMs",
      "dateTime",
@@ -488,7 +566,7 @@
      "cloud sync",
      "archives"
     ],
-    "check": "Does restore update existing documents with only rule-allowed fields, skip existing archives, and delete cloud-only records only after an explicit opt-in? (doc missing from backup → kept)"
+    "check": "Does my diff leave cloud documents missing from the backup untouched unless an explicit opt-in delete is set, and skip immutable archives that already exist? (backup has A,B; cloud has A,B,C; no opt-in → C kept)"
    }
   ],
   "src/hooks/useFamilyCloudSync.ts": [
@@ -510,6 +588,43 @@
     "check": "Does first-run sync create or confirm the families/{uid} document before any entries, members or archives query? (new account with no family doc → create doc, then query)"
    },
    {
+    "id": "a074ba76-ed46-483b-a8dd-8ae2691c4ae4",
+    "severity": "medium",
+    "summary": "Each archive document embeds a whole month of entries, so an unbounded archives listener re-downloaded all history; limit to newest months and deploy the composite index with a fallback.",
+    "file": ".codela/lessons/archive-listener-downloaded-full-history-on-every--0e27fb.md",
+    "keys": [
+     "ownerUid",
+     "archivedAtMs",
+     "orderBy",
+     "MAX_ARCHIVED_MONTHS"
+    ],
+    "topics": [
+     "monthly archives",
+     "cloud sync",
+     "firestore indexes",
+     "deploy rules"
+    ],
+    "check": "Does every archive query that orders by another field have limit(), a matching entry in the indexes file deployed by the workflow, and a one-time missing-index fallback?"
+   },
+   {
+    "id": "0f16d77f-eb36-4743-b34c-9a20396de00e",
+    "severity": "medium",
+    "summary": "A member's setDoc on an existing grant is an update that only the owner may do; offline member changes must also queue invite and grant writes.",
+    "file": ".codela/lessons/member-re-join-wrote-an-existing-grant-and-offline-15175c.md",
+    "keys": [
+     "setDoc",
+     "memberId",
+     "useMemberSession"
+    ],
+    "topics": [
+     "member join",
+     "offline sync",
+     "member permissions",
+     "invite codes"
+    ],
+    "check": "Does a member-side setDoc on a grant first read it, and do offline member edits also queue invite and grant writes? (grant already exists → no setDoc)"
+   },
+   {
     "id": "2b172bd6-4f71-4a98-8ec0-123f2c447349",
     "severity": "medium",
     "summary": "CSV export must double embedded quotes and neutralize cells starting with =, +, -, @, tab or carriage return, or user text runs as spreadsheet formulas.",
@@ -521,6 +636,46 @@
      "family ledger"
     ],
     "check": "Does the CSV cell escaper double embedded quotes and neutralize values starting with =, +, -, @, tab or CR?"
+   }
+  ],
+  "src/hooks/useMemberActions.ts": [
+   {
+    "id": "0f16d77f-eb36-4743-b34c-9a20396de00e",
+    "severity": "medium",
+    "summary": "A member's setDoc on an existing grant is an update that only the owner may do; offline member changes must also queue invite and grant writes.",
+    "file": ".codela/lessons/member-re-join-wrote-an-existing-grant-and-offline-15175c.md",
+    "keys": [
+     "setDoc",
+     "memberId",
+     "useMemberSession"
+    ],
+    "topics": [
+     "member join",
+     "offline sync",
+     "member permissions",
+     "invite codes"
+    ],
+    "check": "Does a member-side setDoc on a grant first read it, and do offline member edits also queue invite and grant writes? (grant already exists → no setDoc)"
+   }
+  ],
+  "src/hooks/useMemberSession.ts": [
+   {
+    "id": "0f16d77f-eb36-4743-b34c-9a20396de00e",
+    "severity": "medium",
+    "summary": "A member's setDoc on an existing grant is an update that only the owner may do; offline member changes must also queue invite and grant writes.",
+    "file": ".codela/lessons/member-re-join-wrote-an-existing-grant-and-offline-15175c.md",
+    "keys": [
+     "setDoc",
+     "memberId",
+     "useMemberSession"
+    ],
+    "topics": [
+     "member join",
+     "offline sync",
+     "member permissions",
+     "invite codes"
+    ],
+    "check": "Does a member-side setDoc on a grant first read it, and do offline member edits also queue invite and grant writes? (grant already exists → no setDoc)"
    }
   ],
   "src/hooks/useMonthlyRollover.ts": [
@@ -579,6 +734,26 @@
     "check": "Does every new message that says data is saved in the cloud depend on IS_FIREBASE_CONFIGURED (and canWriteCloud for toasts), with local wording otherwise? (no Firebase config → 'on this device')"
    }
   ],
+  "src/hooks/useOfflineSyncQueue.ts": [
+   {
+    "id": "0f16d77f-eb36-4743-b34c-9a20396de00e",
+    "severity": "medium",
+    "summary": "A member's setDoc on an existing grant is an update that only the owner may do; offline member changes must also queue invite and grant writes.",
+    "file": ".codela/lessons/member-re-join-wrote-an-existing-grant-and-offline-15175c.md",
+    "keys": [
+     "setDoc",
+     "memberId",
+     "useMemberSession"
+    ],
+    "topics": [
+     "member join",
+     "offline sync",
+     "member permissions",
+     "invite codes"
+    ],
+    "check": "Does a member-side setDoc on a grant first read it, and do offline member edits also queue invite and grant writes? (grant already exists → no setDoc)"
+   }
+  ],
   "src/utils/backup.ts": [
    {
     "id": "16bdee8b-1f12-4ad8-a7e9-e63f4ad31561",
@@ -587,6 +762,8 @@
     "file": ".codela/lessons/backup-restore-deleted-and-rewrote-cloud-data-0a9afd.md",
     "keys": [
      "createdAt",
+     "MAX_BACKUP_ARCHIVES",
+     "MAX_ARCHIVED_MONTHS",
      "getDocs",
      "createdAtMs",
      "dateTime",
@@ -598,7 +775,28 @@
      "cloud sync",
      "archives"
     ],
-    "check": "Does restore update existing documents with only rule-allowed fields, skip existing archives, and delete cloud-only records only after an explicit opt-in? (doc missing from backup → kept)"
+    "check": "Does my diff leave cloud documents missing from the backup untouched unless an explicit opt-in delete is set, and skip immutable archives that already exist? (backup has A,B; cloud has A,B,C; no opt-in → C kept)"
+   }
+  ],
+  "src/utils/firestoreDocs.ts": [
+   {
+    "id": "a074ba76-ed46-483b-a8dd-8ae2691c4ae4",
+    "severity": "medium",
+    "summary": "Each archive document embeds a whole month of entries, so an unbounded archives listener re-downloaded all history; limit to newest months and deploy the composite index with a fallback.",
+    "file": ".codela/lessons/archive-listener-downloaded-full-history-on-every--0e27fb.md",
+    "keys": [
+     "ownerUid",
+     "archivedAtMs",
+     "orderBy",
+     "MAX_ARCHIVED_MONTHS"
+    ],
+    "topics": [
+     "monthly archives",
+     "cloud sync",
+     "firestore indexes",
+     "deploy rules"
+    ],
+    "check": "Does every archive query that orders by another field have limit(), a matching entry in the indexes file deployed by the workflow, and a one-time missing-index fallback?"
    }
   ],
   "src/utils/lazyWithRetry.ts": [
