@@ -207,11 +207,11 @@ def fix_task(task_id, root):
 
 
 def copy_id(root):
-    """Tells this copy of the repo from a teammate's, and nothing else about it: a hash. The agent Codela's Autopilot started runs in GitHub Actions."""
+    """Tells this copy of the repo from a teammate's, and nothing else about it: a hash. In GitHub Actions every run is a new copy, so they share one name."""
     import hashlib
     import socket
     if os.environ.get("GITHUB_ACTIONS") == "true":
-        return "autopilot"
+        return "actions"
     return hashlib.sha1("|".join([socket.gethostname(), os.path.realpath(root), _git(root, "config", "user.email")]).encode()).hexdigest()[:16]
 
 
